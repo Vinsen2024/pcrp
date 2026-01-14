@@ -8,6 +8,8 @@ import { PermanentPassPage } from './ui/pages/PermanentPassPage'
 import { MobileUploadPage } from './ui/pages/MobileUploadPage'
 import { LoginPage } from './ui/pages/LoginPage'
 import { AdminUsersPage } from './ui/pages/AdminUsersPage'
+import { ReviewPage } from './ui/pages/ReviewPage'
+import { AdminAiConfigPage } from './ui/pages/AdminAiConfigPage'
 import { isLoggedIn } from './utils/auth'
 
 function RequireAuth() {
@@ -29,8 +31,10 @@ export function AppRouter() {
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/order" element={<OrderPage />} />
           <Route path="/physical" element={<PhysicalPage />} />
+          <Route path="/review/:taskId" element={<ReviewPage />} />
           <Route path="/books/permanent-pass" element={<PermanentPassPage />} />
           <Route path="/admin/users" element={<AdminUsersPage />} />
+          <Route path="/admin/ai-config" element={<AdminAiConfigPage />} />
         </Route>
       </Route>
 

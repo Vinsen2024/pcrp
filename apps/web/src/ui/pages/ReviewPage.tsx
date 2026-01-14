@@ -1,0 +1,710 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import QRCode from 'qrcode.react'
+import { apiGet, apiPost } from '../../api/client'
+import type { AiConfig, Attachment, DictItem, RiskSignal, TaskItem, UploadSessionResp } from '../../types/dto'
+import { parsePages } from '../../utils/parsePages'
+
+type DictsResp = Record<string, DictItem[]>
+
+type RecordHistoryItem = {
+  id: number
+  humanResult: string
+  passType: string
+  sensitiveReason?: string | null
+  reviewer: string
+  createdAt: string
+  remark?: string | null
+}
+
+type SensitiveTerm = { term: string; context?: string }
+
+type SensitiveEntity = { type: string; value: string }
+
+const defaultAiPrompt = '你是审读系统的AI助手，请基于图书信息、风险点与历史记录，给出风险概要、可能问题与建议处置。'
+
+export function ReviewPage() {
+  const { taskId } = useParams()
+  const nav = useNavigate()
+
+  const [task, setTask] = useState<TaskItem | null>(null)
+  const [dicts, setDicts] = useState<DictsResp>({})
+  const [uploadSession, setUploadSession] = useState<UploadSessionResp | null>(null)
+  const [attachments, setAttachments] = useState<Attachment[]>([])
+  const [coverOpen, setCoverOpen] = useState(false)
+
+  const [humanResult, setHumanResult] = useState('')
+  const [decision, setDecision] = useState<'PASS' | 'PASS_AFTER_HANDLE' | 'REJECT'>('PASS')
+  const [sensitiveReason, setSensitiveReason] = useState('')
+  const [sensitiveTerms, setSensitiveTerms] = useState<SensitiveTerm[]>([])
+  const [activeTerm, setActiveTerm] = useState<SensitiveTerm | null>(null)
+  const [sensitiveEntities, setSensitiveEntities] = useState<SensitiveEntity[]>([])
+  const [passType, setPassType] = useState('ONCE')
+  const [remark, setRemark] = useState('')
+
+  const [useRedact, setUseRedact] = useState(false)
+  const [useTear, setUseTear] = useState(false)
+  const [useStamp, setUseStamp] = useState(false)
+  const [redactRows, setRedactRows] = useState<Array<{ page: number; text: string; note?: string }>>([])
+  const [tearPagesText, setTearPagesText] = useState('')
+
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState<string>('')
+
+  const [history, setHistory] = useState<RecordHistoryItem[]>([])
+  const [historyErr, setHistoryErr] = useState('')
+
+  const [signals, setSignals] = useState<RiskSignal[]>([])
+  const [signalsErr, setSignalsErr] = useState('')
+
+  const [aiLoading, setAiLoading] = useState(false)
+  const [aiErr, setAiErr] = useState('')
+  const [aiSummary, setAiSummary] = useState('')
+  const [aiConfig, setAiConfig] = useState<AiConfig | null>(null)
+
+  const handleEnabled = decision === 'PASS_AFTER_HANDLE'
+
+  const machineRisk = useMemo(() => toRiskLevel(task?.machineResult || ''), [task?.machineResult])
+
+  const entityOptions = useMemo(() => {
+    if (!task?.book) return []
+    const options: SensitiveEntity[] = []
+    if (task.book.author) options.push({ type: '作者', value: task.book.author })
+    if (task.book.publisher) options.push({ type: '出版社', value: task.book.publisher })
+    return options
+  }, [task?.book])
+
+  const aiSignals = useMemo(() => signals.filter((s) => s.dimension === 'AI_SEMANTIC'), [signals])
+
+  useEffect(() => {
+    let cancelled = false
+    async function init() {
+      if (!taskId) return
+      try {
+        setErr('')
+        setSignalsErr('')
+        const t = await apiGet<TaskItem>(`/api/tasks/${taskId}`)
+        if (cancelled) return
+        setTask(t)
+
+        const d = await apiGet<DictsResp>('/api/dicts?types=human_result,pass_type,sensitive_reason')
+        if (!cancelled) setDicts(d)
+
+        await apiPost(`/api/tasks/${taskId}/lock`, {})
+
+        const us = await apiPost<UploadSessionResp>('/api/upload-sessions', { taskId: Number(taskId) })
+        if (cancelled) return
+        setUploadSession(us)
+        const list = await apiGet<Attachment[]>(`/api/upload-sessions/${us.sessionId}/files`)
+        if (!cancelled) setAttachments(list)
+
+        const resp = await apiGet<{ items: any[] }>(`/api/decisions?isbn=${encodeURIComponent(t.isbn)}&page=1&pageSize=10`)
+        if (!cancelled) {
+          setHistory(
+            (resp.items || []).map((r) => ({
+              id: r.id,
+              humanResult: r.decision,
+              passType: r.passType,
+              sensitiveReason: r.remark,
+              reviewer: r.reviewer,
+              createdAt: r.createdAt,
+              remark: r.remark,
+            }))
+          )
+        }
+
+        try {
+          const signalResp = await apiGet<{ items: RiskSignal[] }>(`/api/signals?isbn=${encodeURIComponent(t.isbn)}&page=1&pageSize=200`)
+          if (!cancelled) setSignals(signalResp.items || [])
+        } catch (signalError: any) {
+          if (!cancelled) setSignalsErr(signalError?.message || '加载风险信号失败')
+        }
+
+        apiGet<AiConfig>('/api/ai/config')
+          .then((cfg) => {
+            if (!cancelled) setAiConfig(cfg)
+          })
+          .catch(() => {})
+      } catch (e: any) {
+        if (!cancelled) setErr(String(e?.message || e))
+      }
+    }
+
+    init()
+
+    return () => {
+      cancelled = true
+      if (taskId) {
+        apiPost(`/api/tasks/${taskId}/unlock`, {}).catch(() => {})
+      }
+    }
+  }, [taskId])
+
+  useEffect(() => {
+    if (!handleEnabled) {
+      setUseRedact(false)
+      setUseTear(false)
+      setUseStamp(false)
+    }
+  }, [handleEnabled])
+
+  useEffect(() => {
+    if (signals.length === 0) return
+    const termSignals = signals.filter((s) => s.dimension === 'SENSITIVE_TERM')
+    if (termSignals.length > 0 && sensitiveTerms.length === 0) {
+      const next = termSignals
+        .map((s) => ({
+          term: String((s.evidence as any)?.term || ''),
+          context: (s.evidence as any)?.context ? String((s.evidence as any).context) : '',
+        }))
+        .filter((t) => t.term)
+      if (next.length > 0) setSensitiveTerms(next)
+    }
+
+    const entitySignals = signals.filter((s) => s.dimension === 'SENSITIVE_ENTITY')
+    if (entitySignals.length > 0 && sensitiveEntities.length === 0) {
+      const next = entitySignals
+        .map((s) => ({
+          type: String((s.evidence as any)?.type || ''),
+          value: String((s.evidence as any)?.value || ''),
+        }))
+        .filter((t) => t.type && t.value)
+      if (next.length > 0) setSensitiveEntities(next)
+    }
+  }, [signals, sensitiveEntities.length, sensitiveTerms.length])
+
+  useEffect(() => {
+    if (aiSignals.length === 0) return
+    const latest = aiSignals[0]
+    const text = String((latest.evidence as any)?.text || '')
+    if (text) setAiSummary(text)
+  }, [aiSignals])
+
+  async function submit() {
+    if (!task) return
+    setSaving(true)
+    setErr('')
+    try {
+      const handleActions: any = {}
+      if (handleEnabled) {
+        if (useRedact) handleActions.redact = redactRows
+        if (useTear) handleActions.tear = parsePages(tearPagesText)
+        if (useStamp) handleActions.stamp = true
+      }
+      const payload = {
+        machineResult: task.machineResult,
+        humanResult,
+        decision,
+        sensitiveReason: sensitiveReason || null,
+        sensitiveTerms: sensitiveTerms.filter((t) => t.term).map((t) => ({ term: t.term, context: t.context || '' })),
+        sensitiveEntities: sensitiveEntities.filter((e) => e.type && e.value),
+        handleActions,
+        passType,
+        remark,
+        uploadSessionId: uploadSession?.sessionId || null,
+      }
+      await apiPost(`/api/tasks/${task.id}/submit`, payload)
+      nav(-1)
+    } catch (e: any) {
+      setErr(String(e?.message || e))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function uploadLocal(file: File | null) {
+    if (!file || !uploadSession) return
+    const base64 = await fileToDataUrl(file)
+    await apiPost(`/api/upload-sessions/${uploadSession.sessionId}/files`, {
+      fileBase64: base64,
+      fileName: file.name,
+      mime: file.type || 'image/jpeg',
+    })
+    const list = await apiGet<Attachment[]>(`/api/upload-sessions/${uploadSession.sessionId}/files`)
+    setAttachments(list)
+  }
+
+  async function generateAiSummary() {
+    if (!task) return
+    setAiLoading(true)
+    setAiErr('')
+    try {
+      const resp = await apiPost<{ text: string }>(`/api/ai/semantic`, { taskId: task.id })
+      setAiSummary(resp.text)
+      const refreshed = await apiGet<{ items: RiskSignal[] }>(`/api/signals?isbn=${encodeURIComponent(task.isbn)}&page=1&pageSize=200`)
+      setSignals(refreshed.items || [])
+    } catch (e: any) {
+      setAiErr(String(e?.message || e))
+    } finally {
+      setAiLoading(false)
+    }
+  }
+
+  return (
+    <div>
+      <div className="pageHeader">
+        <div>
+          <div className="title">审读任务 - {task?.isbn || '-'}</div>
+          <div className="small">{task?.book?.title || '-'} / {task?.book?.author || '-'} / {task?.book?.publisher || '-'}</div>
+        </div>
+        <div className="row">
+          <button onClick={() => nav(-1)}>返回</button>
+          <button className="primary" disabled={saving} onClick={submit}>{saving ? '提交中…' : '提交'}</button>
+        </div>
+      </div>
+
+      {err && <div className="card" style={{ borderColor: '#f5c2c7', background: '#fff5f5' }}>{err}</div>}
+
+      <div className="reviewGrid">
+        <div className="reviewColumn">
+          <div className="card">
+            <div className="sectionTitle">图书基本信息</div>
+            <div className="row" style={{ alignItems: 'flex-start' }}>
+              <div>
+                {task?.book?.coverUrl ? (
+                  <img
+                    className="thumb"
+                    src={task.book.coverUrl}
+                    alt="封面"
+                    style={{ cursor: 'zoom-in' }}
+                    onClick={() => setCoverOpen(true)}
+                  />
+                ) : (
+                  <div
+                    className="thumb"
+                    style={{
+                      width: 96,
+                      height: 96,
+                      border: '1px dashed #ddd',
+                      borderRadius: 10,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#888'
+                    }}
+                  >
+                    无封面
+                  </div>
+                )}
+              </div>
+              <div style={{ flex: 1, minWidth: 260 }}>
+                <div className="grid2">
+                  <div>
+                    <div className="small">书名</div>
+                    <div style={{ fontWeight: 700 }}>{task?.book?.title || '-'}</div>
+                  </div>
+                  <div>
+                    <div className="small">ISBN</div>
+                    <div style={{ fontWeight: 700 }}>{task?.isbn || '-'}</div>
+                  </div>
+                  <div>
+                    <div className="small">作者</div>
+                    <div>{task?.book?.author || '-'}</div>
+                  </div>
+                  <div>
+                    <div className="small">出版社</div>
+                    <div>{task?.book?.publisher || '-'}</div>
+                  </div>
+                  <div>
+                    <div className="small">出版时间</div>
+                    <div>{task?.book?.publishDate || '-'}</div>
+                  </div>
+                  <div>
+                    <div className="small">装帧</div>
+                    <div>{task?.book?.binding || '-'}</div>
+                  </div>
+                </div>
+
+                <div className="row" style={{ marginTop: 10 }}>
+                  <span className="badge">来源：{task?.source || '-'}</span>
+                  <span className="badge">机审：{task?.machineResult || '-'}</span>
+                  <span className="badge">状态：{task?.status || '-'}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <div className="sectionTitle">历史审读记录</div>
+              <div className="small">最近 10 条</div>
+            </div>
+            {historyErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{historyErr}</div>}
+            {!historyErr && history.length === 0 && (
+              <div className="small" style={{ marginTop: 6 }}>暂无历史记录</div>
+            )}
+
+            {history.length > 0 && (
+              <div style={{ marginTop: 6, border: '1px solid #eee', borderRadius: 12, overflow: 'hidden' }}>
+                <table className="table" style={{ margin: 0 }}>
+                  <thead>
+                    <tr>
+                      <th style={{ width: 120 }}>时间</th>
+                      <th style={{ width: 120 }}>审读结果</th>
+                      <th style={{ width: 120 }}>通过方式</th>
+                      <th style={{ width: 140 }}>审读人</th>
+                      <th>备注</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {history.map((h) => (
+                      <tr key={h.id}>
+                        <td className="small">{String(h.createdAt).slice(0, 19).replace('T', ' ')}</td>
+                        <td><span className="badge">{h.humanResult}</span></td>
+                        <td><span className="badge">{h.passType}</span></td>
+                        <td>{h.reviewer}</td>
+                        <td className="small">{h.remark || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <div className="sectionTitle">风险点</div>
+
+            <div style={{ marginTop: 8 }}>
+              <div className="subTitle">敏感词</div>
+              <div className="row" style={{ marginTop: 6 }}>
+                {sensitiveTerms.length === 0 && <div className="small">暂无敏感词</div>}
+                {sensitiveTerms.map((t, idx) => (
+                  <button key={`${t.term}-${idx}`} className="pill" onClick={() => setActiveTerm(t)}>
+                    {t.term}
+                  </button>
+                ))}
+              </div>
+              {activeTerm && (
+                <div className="softPanel" style={{ marginTop: 8 }}>
+                  <div className="small" style={{ fontWeight: 700 }}>上下文</div>
+                  <div className="small" style={{ marginTop: 4 }}>{activeTerm.context || '暂无上下文'}</div>
+                </div>
+              )}
+              <SensitiveTermEditor rows={sensitiveTerms} onChange={setSensitiveTerms} />
+            </div>
+
+            <div style={{ marginTop: 16 }}>
+              <div className="subTitle">敏感实体</div>
+              <div className="row" style={{ marginTop: 6 }}>
+                {entityOptions.map((option) => {
+                  const checked = sensitiveEntities.some((e) => e.type === option.type && e.value === option.value)
+                  return (
+                    <label key={`${option.type}-${option.value}`} className="pill" style={{ cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSensitiveEntities((prev) => [...prev, option])
+                          } else {
+                            setSensitiveEntities((prev) => prev.filter((x) => !(x.type === option.type && x.value === option.value)))
+                          }
+                        }}
+                      />
+                      <span>{option.type}：{option.value}</span>
+                    </label>
+                  )
+                })}
+                {entityOptions.length === 0 && <div className="small">暂无可选实体</div>}
+              </div>
+              <SensitiveEntityEditor rows={sensitiveEntities} onChange={setSensitiveEntities} />
+            </div>
+
+            <div style={{ marginTop: 16 }}>
+              <div className="subTitle">图片证据</div>
+              <div className="small" style={{ marginTop: 4 }}>可本地上传，也可用手机扫码拍照上传（推荐）。</div>
+
+              <div style={{ marginTop: 10 }} className="row">
+                <input type="file" accept="image/*" onChange={(e) => uploadLocal(e.target.files?.[0] || null)} />
+                {uploadSession && (
+                  <div style={{ marginLeft: 'auto' }} className="small">
+                    会话有效期至：{new Date(uploadSession.expireAt).toLocaleTimeString()}
+                  </div>
+                )}
+              </div>
+
+              {uploadSession && (
+                <div style={{ marginTop: 12 }}>
+                  <div className="small">手机微信扫一扫：</div>
+                  <div style={{ marginTop: 8, display: 'inline-block', padding: 10, border: '1px solid #eee', borderRadius: 12 }}>
+                    <QRCode value={uploadSession.mobileUrl} size={140} />
+                  </div>
+                  <div className="small" style={{ marginTop: 8, wordBreak: 'break-all' }}>{uploadSession.mobileUrl}</div>
+                </div>
+              )}
+
+              <div style={{ marginTop: 12 }} className="row">
+                {attachments.map((a) => (
+                  <a key={a.id} href={a.url} target="_blank" rel="noreferrer">
+                    <img className="thumb" src={a.url} />
+                  </a>
+                ))}
+                {attachments.length === 0 && <div className="small">暂无图片</div>}
+              </div>
+            </div>
+
+            <div style={{ marginTop: 16 }}>
+              <div className="subTitle">AI语义分析</div>
+              <div className="small" style={{ marginTop: 4 }}>模型提示词：{aiConfig?.prompt || defaultAiPrompt}</div>
+              {signalsErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{signalsErr}</div>}
+              {aiErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{aiErr}</div>}
+              <div className="softPanel" style={{ marginTop: 8 }}>
+                <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{aiSummary || '暂无分析内容，可点击生成。'}</div>
+              </div>
+              <div className="row" style={{ marginTop: 8 }}>
+                <button className="primary" disabled={aiLoading} onClick={generateAiSummary}>
+                  {aiLoading ? '生成中…' : '生成AI语义分析'}
+                </button>
+                {aiSignals.length > 0 && (
+                  <div className="small">最近生成：{String(aiSignals[0].createdAt).slice(0, 19).replace('T', ' ')}</div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="reviewColumn">
+          <div className="card">
+            <div className="sectionTitle">风险等级</div>
+            <div className="row" style={{ marginTop: 10 }}>
+              <div style={{ flex: 1 }}>
+                <div className="small">机审定级</div>
+                <div style={{ fontWeight: 700 }}>{machineRisk.level}</div>
+                <div className="small">{machineRisk.code}</div>
+              </div>
+              <div style={{ flex: 1 }}>
+                <div className="small">人工定级</div>
+                <select value={humanResult} onChange={(e) => setHumanResult(e.target.value)} style={{ width: '100%' }}>
+                  <option value="">请选择</option>
+                  {(dicts.human_result || []).map((d) => (
+                    <option key={d.code} value={d.code}>{d.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="sectionTitle">审读结果</div>
+            <div className="row" style={{ marginTop: 10 }}>
+              <div style={{ flex: 1 }}>
+                <div className="small">审读结果*</div>
+                <select value={decision} onChange={(e) => setDecision(e.target.value as any)} style={{ width: '100%' }}>
+                  <option value="PASS">通过</option>
+                  <option value="PASS_AFTER_HANDLE">处置后通过</option>
+                  <option value="REJECT">不通过</option>
+                </select>
+              </div>
+              <div style={{ flex: 1 }}>
+                <div className="small">通过方式*</div>
+                <select value={passType} onChange={(e) => setPassType(e.target.value)} style={{ width: '100%' }}>
+                  {(dicts.pass_type || []).map((d) => (
+                    <option key={d.code} value={d.code}>{d.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="row" style={{ marginTop: 10 }}>
+              <div style={{ flex: 1 }}>
+                <div className="small">敏感原因</div>
+                <select value={sensitiveReason} onChange={(e) => setSensitiveReason(e.target.value)} style={{ width: '100%' }}>
+                  <option value="">请选择</option>
+                  {(dicts.sensitive_reason || []).map((d) => (
+                    <option key={d.code} value={d.code}>{d.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="sectionTitle" style={{ marginTop: 16 }}>处理方式</div>
+            <div className="small">当审读结果选择“处置后通过”时可勾选</div>
+
+            <label className="row" style={{ marginTop: 8, opacity: handleEnabled ? 1 : 0.5 }}>
+              <input type="checkbox" disabled={!handleEnabled} checked={useRedact} onChange={(e) => setUseRedact(e.target.checked)} />
+              <span>涂改</span>
+            </label>
+            {useRedact && handleEnabled && (
+              <div style={{ marginTop: 8 }}>
+                <RedactEditor rows={redactRows} onChange={setRedactRows} />
+              </div>
+            )}
+
+            <label className="row" style={{ marginTop: 8, opacity: handleEnabled ? 1 : 0.5 }}>
+              <input type="checkbox" disabled={!handleEnabled} checked={useTear} onChange={(e) => setUseTear(e.target.checked)} />
+              <span>撕页</span>
+            </label>
+            {useTear && handleEnabled && (
+              <div className="row" style={{ marginTop: 8 }}>
+                <div className="small" style={{ width: 120 }}>页码</div>
+                <input style={{ flex: 1 }} placeholder="例如 13,14-16" value={tearPagesText} onChange={(e) => setTearPagesText(e.target.value)} />
+              </div>
+            )}
+
+            <label className="row" style={{ marginTop: 8, opacity: handleEnabled ? 1 : 0.5 }}>
+              <input type="checkbox" disabled={!handleEnabled} checked={useStamp} onChange={(e) => setUseStamp(e.target.checked)} />
+              <span>盖章</span>
+            </label>
+
+            <div style={{ marginTop: 12 }}>
+              <div className="small">备注</div>
+              <textarea style={{ width: '100%', minHeight: 80 }} value={remark} onChange={(e) => setRemark(e.target.value)} />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {coverOpen && task?.book?.coverUrl ? (
+        <div className="modalMask" onMouseDown={() => setCoverOpen(false)}>
+          <div className="modal" style={{ width: 'min(880px, 100%)', padding: 10 }} onMouseDown={(e) => e.stopPropagation()}>
+            <div className="modalHeader">
+              <div style={{ fontWeight: 800 }}>封面预览</div>
+              <button onClick={() => setCoverOpen(false)}>关闭</button>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'center' }}>
+              <img src={task.book.coverUrl} alt="封面大图" style={{ maxWidth: '100%', maxHeight: '70vh', borderRadius: 12, border: '1px solid #eee' }} />
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function toRiskLevel(code: string) {
+  if (!code) return { level: '-', code: '-' }
+  const v = String(code).toUpperCase()
+  if (v.includes('HIGH') || v.includes('BLACK')) return { level: '高', code }
+  if (v.includes('MEDIUM') || v.includes('GRAY') || v.includes('YELLOW')) return { level: '中', code }
+  return { level: '低', code }
+}
+
+function SensitiveTermEditor(props: {
+  rows: SensitiveTerm[]
+  onChange: (rows: SensitiveTerm[]) => void
+}) {
+  const rows = props.rows
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div className="row small" style={{ fontWeight: 700 }}>
+        <div style={{ width: 140 }}>敏感词</div>
+        <div style={{ flex: 1 }}>上下文</div>
+        <div style={{ width: 80 }} />
+      </div>
+      {rows.map((r, idx) => (
+        <div key={idx} className="row" style={{ marginTop: 6 }}>
+          <input
+            style={{ width: 140 }}
+            value={r.term}
+            onChange={(e) => {
+              const next = [...rows]
+              next[idx] = { ...next[idx], term: e.target.value }
+              props.onChange(next)
+            }}
+            placeholder="敏感词"
+          />
+          <input
+            style={{ flex: 1 }}
+            placeholder="上下文"
+            value={r.context || ''}
+            onChange={(e) => {
+              const next = [...rows]
+              next[idx] = { ...next[idx], context: e.target.value }
+              props.onChange(next)
+            }}
+          />
+          <button onClick={() => props.onChange(rows.filter((_, i) => i !== idx))}>删除</button>
+        </div>
+      ))}
+      <button style={{ marginTop: 8 }} onClick={() => props.onChange([...rows, { term: '', context: '' }])}>+ 添加敏感词</button>
+    </div>
+  )
+}
+
+function SensitiveEntityEditor(props: {
+  rows: SensitiveEntity[]
+  onChange: (rows: SensitiveEntity[]) => void
+}) {
+  const rows = props.rows
+  const [type, setType] = useState('')
+  const [value, setValue] = useState('')
+
+  function addEntity() {
+    if (!type.trim() || !value.trim()) return
+    props.onChange([...rows, { type: type.trim(), value: value.trim() }])
+    setType('')
+    setValue('')
+  }
+
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div className="row">
+        <input style={{ width: 120 }} placeholder="实体类型" value={type} onChange={(e) => setType(e.target.value)} />
+        <input style={{ flex: 1 }} placeholder="实体内容" value={value} onChange={(e) => setValue(e.target.value)} />
+        <button onClick={addEntity}>添加</button>
+      </div>
+      {rows.length > 0 && (
+        <div style={{ marginTop: 8 }}>
+          {rows.map((r, idx) => (
+            <div key={`${r.type}-${r.value}-${idx}`} className="row" style={{ marginTop: 6 }}>
+              <div className="pill">{r.type}：{r.value}</div>
+              <button onClick={() => props.onChange(rows.filter((_, i) => i !== idx))}>移除</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function RedactEditor(props: {
+  rows: Array<{ page: number; text: string; note?: string }>
+  onChange: (rows: Array<{ page: number; text: string; note?: string }>) => void
+}) {
+  const rows = props.rows
+  return (
+    <div>
+      <div className="row small" style={{ fontWeight: 700 }}>
+        <div style={{ width: 70 }}>页码</div>
+        <div style={{ flex: 1 }}>涂改内容</div>
+        <div style={{ width: 80 }} />
+      </div>
+      {rows.map((r, idx) => (
+        <div key={idx} className="row" style={{ marginTop: 6 }}>
+          <input
+            style={{ width: 70 }}
+            value={String(r.page)}
+            onChange={(e) => {
+              const n = Number(e.target.value)
+              const next = [...rows]
+              next[idx] = { ...next[idx], page: Number.isFinite(n) ? n : 0 }
+              props.onChange(next)
+            }}
+          />
+          <input
+            style={{ flex: 1 }}
+            placeholder="涂改内容"
+            value={r.text}
+            onChange={(e) => {
+              const next = [...rows]
+              next[idx] = { ...next[idx], text: e.target.value }
+              props.onChange(next)
+            }}
+          />
+          <button onClick={() => props.onChange(rows.filter((_, i) => i !== idx))}>删除</button>
+        </div>
+      ))}
+      <button style={{ marginTop: 8 }} onClick={() => props.onChange([...rows, { page: 0, text: '' }])}>+ 添加一行</button>
+    </div>
+  )
+}
+
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  })
+}

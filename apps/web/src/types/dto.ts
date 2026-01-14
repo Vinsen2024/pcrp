@@ -37,3 +37,23 @@ export type RecordItem = {
 export type UploadSessionResp = { sessionId: string; mobileUrl: string; expireAt: string }
 
 export type Attachment = { id: number; url: string; mime?: string | null; size?: number | null; createdAt: string }
+
+export type RiskSignal = {
+  id: number
+  isbn: string
+  recordId?: number | null
+  dimension: string
+  evidence?: any
+  source: string
+  severity?: string | null
+  createdAt: string
+}
+
+export type AiConfig = {
+  apiUrl: string
+  apiKey: string
+  model: string
+  prompt: string
+  temperature: number
+  maxTokens: number
+}

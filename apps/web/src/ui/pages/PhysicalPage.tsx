@@ -1,15 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { getStoredUser } from '../../utils/auth'
 import { apiDownload, apiGet, apiPost, apiUpload } from '../../api/client'
-import type { Paged, RecordItem, TaskItem } from '../../types/dto'
-import { ReviewModal } from '../review/ReviewModal'
+import type { Paged, RecordItem } from '../../types/dto'
 import { EditRecordModal } from '../review/EditRecordModal'
 
 type Tab = 'OPS' | 'RECORDS'
 
 export function PhysicalPage() {
   const me = getStoredUser()
+  const nav = useNavigate()
 
   const [sp, setSp] = useSearchParams()
   const tab = (sp.get('tab') as Tab) || 'OPS'
@@ -20,7 +20,6 @@ export function PhysicalPage() {
 
   const [code, setCode] = useState('')
   const [opsResult, setOpsResult] = useState<any>(null)
-  const [reviewTask, setReviewTask] = useState<TaskItem | null>(null)
   const [editRecord, setEditRecord] = useState<RecordItem | null>(null)
 
   // records
@@ -85,20 +84,8 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
     const resp = await apiPost<any>('/api/physical/search', { code })
     setOpsResult(resp)
 
-    // convert to TaskItem for modal
     if (resp?.openTask?.taskId) {
-      setReviewTask({
-        id: resp.openTask.taskId,
-        taskType: 'PHYSICAL',
-        source: 'PHYSICAL',
-        status: resp.openTask.status,
-        isbn: code,
-        book: resp.book,
-        machineResult: null,
-        lockedBy: null,
-        lockedAt: null,
-        createdAt: new Date().toISOString(),
-      })
+      nav(`/review/${resp.openTask.taskId}`)
     }
   }
 
@@ -282,17 +269,6 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
           )}
         </div>
       )}
-
-      {reviewTask ? (
-        <ReviewModal
-          task={reviewTask}
-          onClose={() => setReviewTask(null)}
-          onSubmitted={() => {
-            setReviewTask(null)
-            searchOps()
-          }}
-        />
-      ) : null}
 
       {editRecord ? (
         <EditRecordModal

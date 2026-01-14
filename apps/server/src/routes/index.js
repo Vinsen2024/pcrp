@@ -15,6 +15,7 @@ import uploadSessionsPublic from "./uploadSessionsPublic.js";
 import files from "./files.js";
 import dashboard from "./dashboard.js";
 import imports from "./imports.js";
+import ai from "./ai.js";
 
 const router = express.Router();
 
@@ -38,5 +39,6 @@ router.use("/files", files);
 router.use("/dashboard", dashboard);
 router.use("/import", imports);
 router.use("/import", imports);
+router.use("/ai", ai);
 
 export default router;

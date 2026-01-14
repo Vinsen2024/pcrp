@@ -164,7 +164,7 @@ router.post("/:recordId/update", async (req, res) => {
     return res.status(403).json({ error: "forbidden" });
   }
 
-  const { humanResult, decision, sensitiveReason, sensitiveTerms, handleActions, passType, remark, updateReason } = req.body;
+  const { humanResult, decision, sensitiveReason, sensitiveTerms, sensitiveEntities, handleActions, passType, remark, updateReason } = req.body;
   if (!updateReason || String(updateReason).trim().length < 2) {
     return res.status(400).json({ error: "updateReason required" });
   }
@@ -176,6 +176,7 @@ router.post("/:recordId/update", async (req, res) => {
       decision: decision ?? before.decision,
       sensitiveReason: sensitiveReason ?? before.sensitiveReason,
       sensitiveTerms: sensitiveTerms ?? before.sensitiveTerms,
+      sensitiveEntities: sensitiveEntities ?? before.sensitiveEntities,
       handleActions: handleActions ?? before.handleActions,
       passType: passType ?? before.passType,
       remark: remark ?? before.remark,
