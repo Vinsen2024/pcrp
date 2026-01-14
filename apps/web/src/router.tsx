@@ -10,6 +10,7 @@ import { LoginPage } from './ui/pages/LoginPage'
 import { AdminUsersPage } from './ui/pages/AdminUsersPage'
 import { ReviewPage } from './ui/pages/ReviewPage'
 import { AdminAiConfigPage } from './ui/pages/AdminAiConfigPage'
+import { RiskFactorsPage } from './ui/pages/RiskFactorsPage'
 import { isLoggedIn } from './utils/auth'
 
 function RequireAuth() {
@@ -35,6 +36,7 @@ export function AppRouter() {
           <Route path="/books/permanent-pass" element={<PermanentPassPage />} />
           <Route path="/admin/users" element={<AdminUsersPage />} />
           <Route path="/admin/ai-config" element={<AdminAiConfigPage />} />
+          <Route path="/admin/risk-factors" element={<RiskFactorsPage />} />
         </Route>
       </Route>
 

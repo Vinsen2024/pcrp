@@ -62,6 +62,10 @@ export function AppLayout() {
               <span className="navTitle">AI Configuration</span>
               <span className="navSub">AI配置</span>
             </NavLink>
+            <NavLink to="/admin/risk-factors" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">Risk Factors</span>
+              <span className="navSub">风险要素管理</span>
+            </NavLink>
           </>
         ) : null}
       </aside>
