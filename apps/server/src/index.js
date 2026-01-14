@@ -1,0 +1,32 @@
+import express from "express";
+import cors from "cors";
+import path from "path";
+import { fileURLToPath } from "url";
+import { createServer } from "http";
+
+import apiRouter from "./routes/index.js";
+import { initWs } from "./ws.js";
+
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: "25mb" }));
+
+app.get("/healthz", (_req, res) => res.json({ ok: true }));
+
+app.use("/api", apiRouter);
+
+// static web (Vite build output)
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const webDist = path.resolve(__dirname, "../../web/dist");
+
+app.use(express.static(webDist));
+app.get("*", (req, res) => res.sendFile(path.join(webDist, "index.html")));
+
+const port = Number(process.env.PORT || 3000);
+const httpServer = createServer(app);
+initWs(httpServer);
+
+httpServer.listen(port, () => {
+  console.log(`[server] listening on ${port}`);
+});

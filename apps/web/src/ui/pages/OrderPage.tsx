@@ -1,0 +1,319 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { getStoredUser } from '../../utils/auth'
+import { apiDownload, apiGet, apiUpload } from '../../api/client'
+import type { Paged, TaskItem, RecordItem } from '../../types/dto'
+import { ReviewModal } from '../review/ReviewModal'
+import { EditRecordModal } from '../review/EditRecordModal'
+
+type Tab = 'RBS_PENDING' | 'ERP_PENDING' | 'DONE'
+
+export function OrderPage() {
+  const me = getStoredUser()
+
+  const [sp, setSp] = useSearchParams()
+  const tab = (sp.get('tab') as Tab) || 'RBS_PENDING'
+  const scope = sp.get('scope') || ''
+  const mine = sp.get('mine') || ''
+
+  const [isbn, setIsbn] = useState('')
+  const [title, setTitle] = useState('')
+  const [author, setAuthor] = useState('')
+  const [publisher, setPublisher] = useState('')
+
+  const [page, setPage] = useState(1)
+  const [data, setData] = useState<Paged<TaskItem> | null>(null)
+  const [done, setDone] = useState<Paged<RecordItem> | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({})
+
+  const [reviewTask, setReviewTask] = useState<TaskItem | null>(null)
+  const [editRecord, setEditRecord] = useState<RecordItem | null>(null)
+
+  const fileRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    setPage(1)
+    setSelectedIds({})
+  }, [tab])
+
+  const query = useMemo(() => {
+    const q = new URLSearchParams()
+    q.set('isbn', isbn)
+    q.set('title', title)
+    q.set('author', author)
+    q.set('publisher', publisher)
+    q.set('page', String(page))
+    q.set('pageSize', '20')
+    return q
+  }, [isbn, title, author, publisher, page])
+
+  function applyScopeMine(q: URLSearchParams) {
+    if (scope === 'month') {
+      const now = new Date()
+      const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0)
+      q.set('timeFrom', start.toISOString())
+      q.set('timeTo', now.toISOString())
+    }
+    if (mine === '1' && me?.username) {
+      q.set('reviewer', me.username)
+    }
+  }
+
+function toggleOne(id: number, checked: boolean) {
+  setSelectedIds((prev) => ({ ...prev, [String(id)]: checked }))
+}
+
+function isSelected(id: number) {
+  return !!selectedIds[String(id)]
+}
+
+function selectedCount() {
+  return Object.values(selectedIds).filter(Boolean).length
+}
+
+function toggleAllOnPage(ids: number[], checked: boolean) {
+  setSelectedIds((prev) => {
+    const next = { ...prev }
+    for (const id of ids) next[String(id)] = checked
+    return next
+  })
+}
+
+  async function load() {
+    setLoading(true)
+    try {
+      if (tab === 'DONE') {
+        const q = new URLSearchParams(query)
+        q.set('taskType', 'ORDER')
+        applyScopeMine(q)
+        const resp = await apiGet<Paged<RecordItem>>(`/api/records?${q.toString()}`)
+        setDone(resp)
+        setData(null)
+      } else {
+        const q = new URLSearchParams(query)
+        q.set('taskType', 'ORDER')
+        q.set('status', 'PENDING')
+        q.set('source', tab === 'RBS_PENDING' ? 'RBS' : 'ERP')
+        const resp = await apiGet<Paged<TaskItem>>(`/api/tasks?${q.toString()}`)
+        setData(resp)
+        setDone(null)
+      }
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, query.toString(), scope, mine])
+
+  async function downloadTemplate() {
+    const source = tab === 'RBS_PENDING' ? 'RBS' : 'ERP'
+    await apiDownload(`/api/import/template?taskType=ORDER&source=${source}`, `订单-${source}-导入模板.xlsx`)
+  }
+
+  async function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]
+    e.target.value = ''
+    if (!f) return
+    const source = tab === 'RBS_PENDING' ? 'RBS' : 'ERP'
+    const form = new FormData()
+    form.append('file', f)
+    const resp = await apiUpload<any>(`/api/import/tasks?taskType=ORDER&source=${source}`, form)
+    alert(`导入完成：新增 ${resp.created}，跳过 ${resp.skipped}，错误 ${resp.errorCount}`)
+    await load()
+  }
+
+  async function exportDone() {
+    const q = new URLSearchParams()
+    q.set('taskType', 'ORDER')
+    q.set('isbn', isbn)
+    q.set('title', title)
+    q.set('author', author)
+    q.set('publisher', publisher)
+    applyScopeMine(q)
+    const ids = Object.keys(selectedIds).filter((k) => selectedIds[k]).join(',')
+    if (ids) q.set('ids', ids)
+    const name = `订单审读结果_${new Date().toISOString().slice(0, 10)}.xlsx`
+    await apiDownload(`/api/records/export?${q.toString()}`, name)
+  }
+
+  return (
+    <div>
+      <div className="card">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <div>
+            <div style={{ fontSize: 18, fontWeight: 700 }}>订单图书审读</div>
+            <div className="small">RBS待审 / ERP待审 / 已审读</div>
+          </div>
+          <div className="row">
+            {me?.role === 'ADMIN' && tab !== 'DONE' ? (
+              <>
+                <button onClick={downloadTemplate}>下载导入模板</button>
+                <button className="primary" onClick={() => fileRef.current?.click()}>导入待审任务</button>
+                <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={onPickFile} />
+              </>
+            ) : null}
+            {tab === 'DONE' ? (
+              <button className="primary" onClick={exportDone}>导出审读结果{selectedCount() ? `（已选 ${selectedCount()} 条）` : ``}</button>
+            ) : null}
+            <button onClick={load}>刷新</button>
+          </div>
+        </div>
+
+        <div className="tabs" style={{ marginTop: 12 }}>
+          <button className={`tab ${tab === 'RBS_PENDING' ? 'active' : ''}`} onClick={() => setSp({ tab: 'RBS_PENDING' })}>
+            RBS待审
+          </button>
+          <button className={`tab ${tab === 'ERP_PENDING' ? 'active' : ''}`} onClick={() => setSp({ tab: 'ERP_PENDING' })}>
+            ERP待审
+          </button>
+          <button className={`tab ${tab === 'DONE' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE' })}>
+            已审读
+          </button>
+        </div>
+
+        <div className="row" style={{ marginTop: 8 }}>
+          <input placeholder="ISBN" value={isbn} onChange={(e) => setIsbn(e.target.value)} />
+          <input placeholder="书名" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <input placeholder="作者" value={author} onChange={(e) => setAuthor(e.target.value)} />
+          <input placeholder="出版社" value={publisher} onChange={(e) => setPublisher(e.target.value)} />
+          <button className="primary" onClick={() => { setPage(1); load() }}>搜索</button>
+          <button onClick={() => { setIsbn(''); setTitle(''); setAuthor(''); setPublisher(''); setPage(1) }}>重置</button>
+        </div>
+
+        {tab === 'DONE' ? (
+          <div className="row" style={{ marginTop: 8 }}>
+            <button className={`tab ${scope === 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope: 'month', mine })}>本月</button>
+            <button className={`tab ${scope !== 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', mine })}>全部</button>
+            <button className={`tab ${mine === '1' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope, mine: mine === '1' ? '' : '1' })}>只看我</button>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="card">
+        {loading && <div className="small">加载中…</div>}
+
+        {tab !== 'DONE' && data && (
+          <>
+            <table>
+              <thead>
+                <tr>
+                  <th>ISBN</th>
+                  <th>书名</th>
+                  <th>作者</th>
+                  <th>出版社</th>
+                  <th>机审结果</th>
+                  <th>锁定</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((t) => (
+                  <tr key={t.id}>
+                    <td>{t.isbn}</td>
+                    <td>{t.book?.title || '-'}</td>
+                    <td>{t.book?.author || '-'}</td>
+                    <td>{t.book?.publisher || '-'}</td>
+                    <td><span className="badge">{t.machineResult || '-'}</span></td>
+                    <td>{t.lockedBy ? `🔒 ${t.lockedBy}` : '-'}</td>
+                    <td>
+                      <button className="primary" onClick={() => setReviewTask(t)}>去审读</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <Pager page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} />
+          </>
+        )}
+
+        {tab === 'DONE' && done && (
+          <>
+            <table>
+              <thead>
+                <tr>
+                  <th style={{ width: 36 }}>
+                    <input
+                      type="checkbox"
+                      checked={done.items.length > 0 && done.items.every((r) => isSelected(r.id))}
+                      onChange={(e) => toggleAllOnPage(done.items.map((r) => r.id), e.target.checked)}
+                    />
+                  </th>
+                  <th>ISBN</th>
+                  <th>书名</th>
+                  <th>来源</th>
+                  <th>机审</th>
+                  <th>风险等级</th>
+                  <th>结果应用</th>
+                  <th>通过方式</th>
+                  <th>审读员</th>
+                  <th>时间</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {done.items.map((r) => (
+                  <tr key={r.id}>
+                    <td>
+                      <input type="checkbox" checked={isSelected(r.id)} onChange={(e) => toggleOne(r.id, e.target.checked)} />
+                    </td>
+                    <td>{r.isbn}</td>
+                    <td>{r.book?.title || '-'}</td>
+                    <td><span className="badge">{r.source}</span></td>
+                    <td><span className="badge">{r.machineResult || '-'}</span></td>
+                        <td><span className="badge">{r.humanResult}</span></td>
+                        <td><span className="badge">{r.decision || '-'}</span></td>
+                    <td><span className="badge">{r.passType}</span></td>
+                    <td>{r.reviewer}</td>
+                    <td>{new Date(r.createdAt).toLocaleString()}</td>
+                    <td><button onClick={() => setEditRecord(r)}>修改</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <Pager page={done.page} pageSize={done.pageSize} total={done.total} onPage={setPage} />
+          </>
+        )}
+      </div>
+
+      {reviewTask ? (
+        <ReviewModal
+          task={reviewTask}
+          onClose={() => setReviewTask(null)}
+          onSubmitted={() => {
+            setReviewTask(null)
+            load()
+          }}
+        />
+      ) : null}
+
+      {editRecord ? (
+        <EditRecordModal
+          record={editRecord}
+          onClose={() => setEditRecord(null)}
+          onSaved={() => {
+            setEditRecord(null)
+            load()
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function Pager(props: { page: number; pageSize: number; total: number; onPage: (p: number) => void }) {
+  const maxPage = Math.max(1, Math.ceil(props.total / props.pageSize))
+  return (
+    <div className="row" style={{ justifyContent: 'space-between', marginTop: 10 }}>
+      <div className="small">共 {props.total} 条</div>
+      <div className="row">
+        <button disabled={props.page <= 1} onClick={() => props.onPage(props.page - 1)}>上一页</button>
+        <div className="small">{props.page} / {maxPage}</div>
+        <button disabled={props.page >= maxPage} onClick={() => props.onPage(props.page + 1)}>下一页</button>
+      </div>
+    </div>
+  )
+}

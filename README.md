@@ -1,0 +1,73 @@
+# 进口图书订单/实物审读系统（可运行 Demo）
+
+## 功能覆盖（与原型一致）
+- 订单图书审读：RBS待审 / ERP待审 / 已审读
+- 实物图书审读：操作（输入书号）/ 记录
+- 审读浮层：审读结果、敏感原因、敏感词、处理方式（涂改/撕页）、备注
+- 图片证据：PC 本地上传 + **手机微信扫码上传**（H5 /m/upload）
+- WebSocket：手机上传后 PC 浮层实时更新图片缩略图
+- MySQL + Prisma：包含迁移与测试数据 seed
+
+> 说明：不配置 COS_* 时，上传文件默认落到容器内 `/tmp/import-review-uploads`，通过 `/api/files/:name` 访问；配置 COS_* 后会上传到 COS。
+
+---
+
+## 一键启动（推荐：Docker Compose）
+```bash
+cd deploy
+docker compose -f docker-compose.local.yml up --build
+```
+
+启动后访问：
+- Web： http://localhost:3000
+- Health： http://localhost:3000/healthz
+
+---
+
+## 本地开发（前后端分开）
+### 1) 启动 MySQL（本地或 Docker）
+例如用 Docker：
+```bash
+docker run --name irs-mysql -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=import_review -p 3306:3306 -d mysql:8.0 --default-authentication-plugin=mysql_native_password
+```
+
+### 2) 配置环境变量
+在 `apps/server` 下创建 `.env`：
+```env
+DATABASE_URL="mysql://root:root@localhost:3306/import_review"
+PUBLIC_BASE_URL="http://localhost:3000"
+```
+
+### 3) 安装依赖 & 迁移 & seed
+```bash
+npm install
+cd apps/server
+npx prisma generate
+npx prisma migrate dev
+node prisma/seed.js
+```
+
+### 4) 启动
+- 后端（含静态托管 web build）
+```bash
+npm run dev -w apps/server
+```
+- 前端（Vite dev + 代理 /api 和 /ws）
+```bash
+npm run dev -w apps/web
+```
+
+---
+
+## Demo 用户（简化鉴权）
+后端使用请求头 `X-User` 识别操作人；不填默认为 `demo_user`。
+- 你可以在浏览器 DevTools 里用插件/代理添加 header
+- 或者后续接入真实登录/SSO
+
+---
+
+## 目录结构
+- `apps/server`：Express API + WebSocket + Prisma(MySQL) + 上传会话
+- `apps/web`：React(Vite) Web + 手机上传页 `/m/upload`
+- `deploy`：Dockerfile 与本地 docker-compose
+

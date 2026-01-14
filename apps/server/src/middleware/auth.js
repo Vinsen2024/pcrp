@@ -1,0 +1,45 @@
+import jwt from "jsonwebtoken";
+import { prisma } from "../services/prisma.js";
+
+/**
+ * JWT auth middleware.
+ * - Expected header: Authorization: Bearer <token>
+ * - On success: req.user = { sub, username, role }
+ */
+export async function authMiddleware(req, res, next) {
+  const auth = req.header("authorization") || "";
+  const m = auth.match(/^Bearer\s+(.+)$/i);
+  if (!m) return res.status(401).json({ message: "Unauthorized" });
+
+  const secret = process.env.JWT_SECRET;
+  if (!secret) return res.status(500).json({ message: "Server missing JWT_SECRET" });
+
+  try {
+    const payload = jwt.verify(m[1], secret);
+    const dbUser = await prisma.user.findUnique({ where: { id: payload.sub } });
+    if (!dbUser || dbUser.isActive === false) return res.status(403).json({ message: "User disabled" });
+    req.user = { sub: dbUser.id, username: dbUser.username, role: dbUser.role, isActive: dbUser.isActive };
+    next();
+  } catch (_e) {
+    return res.status(401).json({ message: "Unauthorized" });
+  }
+}
+
+export function requireRole(role) {
+  return (req, res, next) => {
+    const user = req.user;
+    if (!user) return res.status(401).json({ message: "Unauthorized" });
+    if (user.role !== role) return res.status(403).json({ message: "Forbidden" });
+    next();
+  };
+}
+
+export function signToken(user) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new Error("Missing JWT_SECRET");
+  return jwt.sign(
+    { sub: user.id, username: user.username, role: user.role },
+    secret,
+    { expiresIn: "7d" }
+  );
+}

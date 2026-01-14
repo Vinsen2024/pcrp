@@ -1,0 +1,170 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model Book {
+  isbn        String   @id
+  title       String
+  author      String?
+  publisher   String?
+  publishDate String?
+  binding     String?
+  coverUrl    String?
+  createdAt   DateTime @default(now())
+}
+
+model Order {
+  id        Int       @id @default(autoincrement())
+  source    String    // RBS / ERP
+  orderNo   String
+  createdAt DateTime  @default(now())
+  items     OrderItem[]
+}
+
+model OrderItem {
+  id      Int    @id @default(autoincrement())
+  orderId Int
+  isbn    String
+  qty     Int    @default(1)
+
+  order Order @relation(fields: [orderId], references: [id])
+}
+
+model ReviewTask {
+  id            Int      @id @default(autoincrement())
+  taskType      String   // ORDER / PHYSICAL
+  source        String   // RBS / ERP / PHYSICAL
+  status        String   // PENDING / IN_PROGRESS / DONE
+  isbn          String
+  machineResult String?
+  orderItemId   Int?
+  lockedBy      String?
+  lockedAt      DateTime?
+  createdAt     DateTime @default(now())
+
+  records ReviewRecord[]
+}
+
+model ReviewRecord {
+  id              Int      @id @default(autoincrement())
+  taskId           Int
+  isbn             String
+  machineResult    String?
+  humanResult      String
+  decision         String?  // PASS / PASS_AFTER_HANDLE / REJECT (2.0)
+  sensitiveReason  String?
+  sensitiveTerms   Json?
+  handleActions    Json?
+  passType         String
+  remark           String?
+  reviewer         String
+  createdAt        DateTime @default(now())
+
+  task        ReviewTask         @relation(fields: [taskId], references: [id])
+  attachments ReviewAttachment[]
+
+  // ✅ 关键修复：补齐反向关系字段（否则 Prisma P1012）
+  decisions ReviewDecision[]
+  signals   RiskSignal[]
+}
+
+model ReviewDecision {
+  id        Int      @id @default(autoincrement())
+  isbn      String
+  decision  String   // PASS / PASS_AFTER_HANDLE / REJECT
+  passType  String   // ONCE / PERMANENT
+  actions   Json?
+  remark    String?
+  reviewer  String
+  recordId  Int?
+  createdAt DateTime @default(now())
+
+  record ReviewRecord? @relation(fields: [recordId], references: [id])
+
+  @@index([isbn, createdAt])
+}
+
+model RiskSignal {
+  id        Int      @id @default(autoincrement())
+  isbn      String
+  recordId  Int?
+  dimension String   // SENSITIVE_TERM / SENSITIVE_REASON / MACHINE_RESULT / MANUAL_NOTE ...
+  evidence  Json?
+  source    String   // machine / human / system
+  severity  String?
+  createdAt DateTime @default(now())
+
+  record ReviewRecord? @relation(fields: [recordId], references: [id])
+
+  @@index([isbn, createdAt])
+}
+
+model UploadSession {
+  id          String   @id
+  expireAt    DateTime
+  boundTaskId Int
+  createdBy   String
+  createdAt   DateTime @default(now())
+
+  attachments ReviewAttachment[]
+}
+
+model ReviewAttachment {
+  id              Int      @id @default(autoincrement())
+  recordId        Int?
+  uploadSessionId String?
+  cosKey          String
+  url             String
+  mime            String?
+  size            Int?
+  createdAt       DateTime @default(now())
+
+  record        ReviewRecord?  @relation(fields: [recordId], references: [id])
+  uploadSession UploadSession? @relation(fields: [uploadSessionId], references: [id])
+}
+
+model DictItem {
+  id       Int     @id @default(autoincrement())
+  dictType String
+  code     String
+  name     String
+  enabled  Boolean @default(true)
+  sort     Int     @default(0)
+
+  @@unique([dictType, code])
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  entityType String
+  entityId   Int
+  action     String
+  before     Json?
+  after      Json?
+  reason     String?
+  operator   String
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+}
+
+enum Role {
+  ADMIN
+  REVIEWER
+  VIEWER
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique
+  passwordHash String
+  role         Role     @default(REVIEWER)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}

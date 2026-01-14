@@ -1,0 +1,39 @@
+export type DictItem = { code: string; name: string; sort?: number }
+
+export type TaskItem = {
+  id: number
+  taskType: 'ORDER' | 'PHYSICAL'
+  source: 'RBS' | 'ERP' | 'PHYSICAL'
+  status: 'PENDING' | 'IN_PROGRESS' | 'DONE'
+  isbn: string
+  book: { title: string; author?: string | null; publisher?: string | null; publishDate?: string | null; binding?: string | null; coverUrl?: string | null } | null
+  machineResult?: string | null
+  lockedBy?: string | null
+  lockedAt?: string | null
+  createdAt: string
+  latestRecord?: { id: number; humanResult: string; passType: string; reviewer: string; createdAt: string } | null
+}
+
+export type Paged<T> = { page: number; pageSize: number; total: number; items: T[] }
+
+export type RecordItem = {
+  id: number
+  taskId: number
+  taskType: string
+  source: string
+  isbn: string
+  book: { title: string; author?: string | null; publisher?: string | null; publishDate?: string | null; binding?: string | null; coverUrl?: string | null } | null
+  machineResult?: string | null
+  humanResult: string
+  decision?: string | null
+  passType: string
+  sensitiveReason?: string | null
+  remark?: string | null
+  reviewer: string
+  createdAt: string
+  attachmentCount: number
+}
+
+export type UploadSessionResp = { sessionId: string; mobileUrl: string; expireAt: string }
+
+export type Attachment = { id: number; url: string; mime?: string | null; size?: number | null; createdAt: string }

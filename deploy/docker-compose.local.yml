@@ -1,0 +1,42 @@
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: import_review
+    ports:
+      - "3306:3306"
+    command: ["--default-authentication-plugin=mysql_native_password"]
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    environment:
+      PORT: 3000
+      PUBLIC_BASE_URL: "http://localhost:3000"
+      DATABASE_URL: "mysql://root:root@mysql:3306/import_review"
+      JWT_SECRET: "change-me-to-a-long-random-string"
+      # COS_* 不填时默认使用本地文件存储(/tmp)
+    ports:
+      - "3000:3000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    command: >
+      sh -c "
+      npx prisma generate &&
+      npx prisma db push &&
+      node prisma/seed.js &&
+      node src/index.js
+      "
+
+volumes:
+  mysql_data:
