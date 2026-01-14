@@ -1,64 +1,73 @@
 
 *{box-sizing:border-box}
-body{margin:0;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;background:#f6f7fb;color:#111}
+body{margin:0;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;background:#f4f5f7;color:#172B4D}
 a{color:inherit;text-decoration:none}
 .container{display:flex;height:100vh}
-.sidenav{width:220px;background:#fff;border-right:1px solid #eee;padding:16px}
-.sidenav .brand{font-weight:700;margin-bottom:12px}
-.navitem{padding:10px 12px;border-radius:10px;margin-bottom:6px;display:block}
-.navitem.active{background:#f0f4ff}
-.main{flex:1;padding:18px;overflow:auto}
-.card{background:#fff;border:1px solid #eee;border-radius:14px;padding:14px;margin-bottom:14px}
+.sidenav{width:240px;background:#fff;border-right:1px solid #DFE1E6;padding:20px}
+.sidenav .brand{margin-bottom:16px}
+.brandTitle{font-weight:700;font-size:18px;letter-spacing:.2px;color:#091E42}
+.brandSub{font-size:12px;color:#6B778C;margin-top:4px}
+.userCard{padding:12px;border:1px solid #DFE1E6;border-radius:8px;background:#FAFBFC;margin-bottom:16px}
+.userLabel{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:#6B778C;margin-bottom:6px}
+.userMeta{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.userName{font-weight:600;color:#091E42}
+.userRole{font-size:12px;color:#6B778C;border:1px solid #DFE1E6;border-radius:999px;padding:2px 8px;background:#fff}
+.navitem{padding:10px 12px;border-radius:6px;margin-bottom:6px;display:flex;flex-direction:column;gap:3px;border-left:3px solid transparent}
+.navTitle{font-size:13px;font-weight:600;color:#091E42}
+.navSub{font-size:11px;color:#6B778C}
+.navitem.active{background:#E9F2FF;border-left-color:#0052CC}
+.navitem.active .navTitle{color:#0052CC}
+.main{flex:1;padding:20px;overflow:auto}
+.card{background:#fff;border:1px solid #DFE1E6;border-radius:8px;padding:14px;margin-bottom:14px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 input,select,textarea,button{font:inherit}
-input,select,textarea{padding:8px 10px;border:1px solid #ddd;border-radius:10px;background:#fff}
-button{padding:8px 12px;border:1px solid #ddd;border-radius:10px;background:#fff;cursor:pointer}
-button.primary{background:#2b6fff;border-color:#2b6fff;color:#fff}
+input,select,textarea{padding:8px 10px;border:1px solid #DFE1E6;border-radius:6px;background:#fff}
+button{padding:8px 12px;border:1px solid #DFE1E6;border-radius:6px;background:#fff;cursor:pointer;color:#172B4D}
+button.primary{background:#0052CC;border-color:#0052CC;color:#fff}
+.ghostButton{background:#fff;border-color:#DFE1E6;color:#0052CC}
 table{width:100%;border-collapse:collapse}
-th,td{padding:10px;border-bottom:1px solid #eee;text-align:left;vertical-align:top}
-th{font-size:12px;color:#555}
-.badge{display:inline-block;padding:2px 8px;border:1px solid #ddd;border-radius:999px;font-size:12px}
+th,td{padding:10px;border-bottom:1px solid #DFE1E6;text-align:left;vertical-align:top}
+th{font-size:12px;color:#6B778C}
+.badge{display:inline-block;padding:2px 8px;border:1px solid #DFE1E6;border-radius:999px;font-size:12px;color:#42526E;background:#FAFBFC}
 .tabs{display:flex;gap:8px;margin-bottom:12px}
-.tab{padding:8px 12px;border-radius:999px;border:1px solid #ddd;background:#fff}
-.tab.active{background:#111;color:#fff;border-color:#111}
+.tab{padding:6px 12px;border-radius:999px;border:1px solid #DFE1E6;background:#fff;color:#42526E}
+.tab.active{background:#0052CC;color:#fff;border-color:#0052CC}
 .modalMask{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:16px;z-index:1000}
-.modal{width:min(980px,100%);max-height:90vh;overflow:auto;background:#fff;border-radius:16px;padding:16px}
+.modal{width:min(980px,100%);max-height:90vh;overflow:auto;background:#fff;border-radius:10px;padding:16px}
 .modalHeader{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.small{font-size:12px;color:#666}
-img.thumb{width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid #eee}
+.small{font-size:12px;color:#6B778C}
+img.thumb{width:96px;height:96px;object-fit:cover;border-radius:8px;border:1px solid #DFE1E6}
 
 /* --- UI polish --- */
-.navitem:hover{background:#f6f8ff}
-.navitem.active{background:#eef4ff;border:1px solid #d9e4ff}
-.sidenav{display:flex;flex-direction:column;gap:6px}
-.sidenav .brand{font-size:16px;letter-spacing:.5px}
-.main{background:linear-gradient(180deg,#f6f7fb 0%, #f6f7fb 40%, #f3f5fb 100%)}
-.card{box-shadow:0 6px 18px rgba(17,24,39,.06)}
-button{transition:transform .06s ease, box-shadow .12s ease, background .12s ease}
-button:hover{box-shadow:0 6px 18px rgba(17,24,39,.08)}
+.navitem:hover{background:#F4F5F7}
+.sidenav{display:flex;flex-direction:column;gap:4px}
+.main{background:linear-gradient(180deg,#F4F5F7 0%, #F4F5F7 40%, #F7F8FA 100%)}
+.card{box-shadow:0 2px 6px rgba(9,30,66,.08)}
+button{transition:transform .06s ease, box-shadow .12s ease, background .12s ease,border-color .12s ease}
+button:hover{box-shadow:0 4px 12px rgba(9,30,66,.12)}
 button:active{transform:translateY(1px)}
-button.primary{box-shadow:0 10px 22px rgba(43,111,255,.22)}
-input:focus,select:focus,textarea:focus{outline:none;border-color:#b6c7ff;box-shadow:0 0 0 4px rgba(43,111,255,.12)}
-table{background:#fff;border-radius:12px;overflow:hidden}
+button.primary{box-shadow:0 6px 16px rgba(0,82,204,.24)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:#4C9AFF;box-shadow:0 0 0 3px rgba(76,154,255,.18)}
+table{background:#fff;border-radius:8px;overflow:hidden}
 thead th{position:sticky;top:0;background:#fff;z-index:1}
-tr:hover td{background:#fafbff}
-.divider{height:1px;background:#eee;margin:10px 0}
+tr:hover td{background:#F7F8FA}
+.divider{height:1px;background:#DFE1E6;margin:10px 0}
 .statGrid{display:grid;grid-template-columns:repeat(4,minmax(180px,1fr));gap:12px}
 @media (max-width: 1100px){.statGrid{grid-template-columns:repeat(2,minmax(180px,1fr));}}
-@media (max-width: 640px){.container{flex-direction:column}.sidenav{width:auto;border-right:none;border-bottom:1px solid #eee}}
-.stat{border:1px solid #eee;border-radius:16px;padding:12px;background:#fff;min-height:78px;display:flex;flex-direction:column;justify-content:space-between}
+@media (max-width: 640px){.container{flex-direction:column}.sidenav{width:auto;border-right:none;border-bottom:1px solid #DFE1E6}}
+.stat{border:1px solid #DFE1E6;border-radius:10px;padding:12px;background:#fff;min-height:78px;display:flex;flex-direction:column;justify-content:space-between}
 .statLink{display:block}
-.statLabel{font-size:12px;color:#667085}
-.statValue{font-size:28px;font-weight:900;letter-spacing:.2px}
-.pill{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;border:1px solid #e5e7eb;background:#fff}
-.muted{color:#667085}
+.statLabel{font-size:12px;color:#6B778C}
+.statValue{font-size:26px;font-weight:700;letter-spacing:.2px;color:#091E42}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;border:1px solid #DFE1E6;background:#fff}
+.muted{color:#6B778C}
 .pageHeader{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:12px}
-.pageHeader .title{font-size:20px;font-weight:800}
+.pageHeader .title{font-size:20px;font-weight:700}
 .reviewGrid{display:grid;grid-template-columns:2fr 1fr;gap:16px}
 .reviewColumn{display:flex;flex-direction:column;gap:12px}
-.sectionTitle{font-weight:800;font-size:16px}
-.subTitle{font-weight:700;margin-bottom:4px}
-.softPanel{border:1px solid #eef0f4;background:#f9fafc;border-radius:12px;padding:10px}
+.sectionTitle{font-weight:700;font-size:16px}
+.subTitle{font-weight:600;margin-bottom:4px}
+.softPanel{border:1px solid #DFE1E6;background:#FAFBFC;border-radius:10px;padding:10px}
 .configGrid{display:grid;grid-template-columns:repeat(2,minmax(240px,1fr));gap:12px}
 @media (max-width: 980px){.reviewGrid{grid-template-columns:1fr}.pageHeader{flex-direction:column;align-items:flex-start}}
