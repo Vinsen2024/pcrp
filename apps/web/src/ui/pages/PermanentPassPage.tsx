@@ -77,7 +77,7 @@ export function PermanentPassPage() {
       <div className="pageHeader">
         <div>
           <div className="title">永久通过书目</div>
-          <div className="small">这些书的最新“结果应用”为：通过 + 永久通过，原则上无需再次审读（系统会自动放行）。</div>
+          <div className="small">这些书的最新“审读结果”为：通过 + 永久通过，原则上无需再次审读（系统会自动放行）。</div>
         </div>
       </div>
 
@@ -120,7 +120,7 @@ export function PermanentPassPage() {
                 <th>书名</th>
                 <th style={{ width: 140 }}>作者</th>
                 <th style={{ width: 160 }}>出版社</th>
-                <th style={{ width: 120 }}>结果应用</th>
+                <th style={{ width: 120 }}>审读结果</th>
                 <th style={{ width: 120 }}>通过方式</th>
                 <th style={{ width: 140 }}>审读人</th>
                 <th style={{ width: 160 }}>时间</th>

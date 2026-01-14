@@ -105,7 +105,7 @@ export function EditRecordModal(props: { record: RecordItem; onClose: () => void
               </select>
             </div>
             <div style={{ flex: 1 }}>
-              <div className="small">结果应用</div>
+              <div className="small">审读结果</div>
               <select value={decision} onChange={(e) => setDecision(e.target.value)} style={{ width: '100%' }}>
                 <option value="PASS">通过</option>
                 <option value="PASS_AFTER_HANDLE">处置后通过</option>
@@ -159,7 +159,7 @@ export function EditRecordModal(props: { record: RecordItem; onClose: () => void
                   <thead>
                     <tr>
                       <th style={{ width: 160 }}>时间</th>
-                      <th style={{ width: 140 }}>结果应用</th>
+                      <th style={{ width: 140 }}>审读结果</th>
                       <th style={{ width: 140 }}>通过方式</th>
                       <th>审读人</th>
                     </tr>

@@ -42,9 +42,14 @@ export function AppLayout() {
         </NavLink>
 
         {me?.role === 'ADMIN' ? (
-          <NavLink to="/admin/users" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-            用户管理
-          </NavLink>
+          <>
+            <NavLink to="/admin/users" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+              用户管理
+            </NavLink>
+            <NavLink to="/admin/ai-config" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+              AI配置
+            </NavLink>
+          </>
         ) : null}
       </aside>
 

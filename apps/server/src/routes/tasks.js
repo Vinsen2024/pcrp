@@ -104,6 +104,35 @@ router.get("/", async (req, res) => {
   res.json({ page, pageSize, total, items });
 });
 
+// GET /api/tasks/:taskId
+router.get("/:taskId", async (req, res) => {
+  const taskId = Number(req.params.taskId);
+  const task = await prisma.reviewTask.findUnique({ where: { id: taskId } });
+  if (!task) return res.status(404).json({ error: "task not found" });
+
+  const book = await prisma.book.findUnique({ where: { isbn: task.isbn } });
+  res.json({
+    id: task.id,
+    taskType: task.taskType,
+    source: task.source,
+    status: task.status,
+    isbn: task.isbn,
+    book: book ? {
+      title: book.title,
+      author: book.author,
+      publisher: book.publisher,
+      publishDate: book.publishDate,
+      binding: book.binding,
+      coverUrl: book.coverUrl
+    } : null,
+    machineResult: task.machineResult,
+    lockedBy: task.lockedBy,
+    lockedAt: task.lockedAt,
+    createdAt: task.createdAt,
+    latestRecord: null,
+  });
+});
+
 // POST /api/tasks/:taskId/lock
 router.post("/:taskId/lock", async (req, res) => {
   const taskId = Number(req.params.taskId);
@@ -162,6 +191,7 @@ router.post("/:taskId/submit", async (req, res) => {
     decision,
     sensitiveReason,
     sensitiveTerms,
+    sensitiveEntities,
     handleActions,
     passType,
     remark,
@@ -188,6 +218,7 @@ router.post("/:taskId/submit", async (req, res) => {
       decision,
       sensitiveReason: sensitiveReason || null,
       sensitiveTerms: sensitiveTerms || [],
+      sensitiveEntities: sensitiveEntities || [],
       handleActions: handleActions || {},
       passType,
       remark: remark || null,
@@ -237,6 +268,20 @@ router.post("/:taskId/submit", async (req, res) => {
         recordId: record.id,
         dimension: "SENSITIVE_TERM",
         evidence: t && t.term ? t : { term },
+        source: "human"
+      });
+    }
+  }
+  if (Array.isArray(sensitiveEntities)) {
+    for (const e of sensitiveEntities) {
+      const type = e?.type ? String(e.type) : "";
+      const value = e?.value ? String(e.value) : "";
+      if (!type || !value) continue;
+      signals.push({
+        isbn: task.isbn,
+        recordId: record.id,
+        dimension: "SENSITIVE_ENTITY",
+        evidence: { type, value },
         source: "human"
       });
     }

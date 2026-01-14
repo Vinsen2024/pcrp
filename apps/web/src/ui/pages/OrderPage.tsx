@@ -1,15 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { getStoredUser } from '../../utils/auth'
 import { apiDownload, apiGet, apiUpload } from '../../api/client'
 import type { Paged, TaskItem, RecordItem } from '../../types/dto'
-import { ReviewModal } from '../review/ReviewModal'
 import { EditRecordModal } from '../review/EditRecordModal'
 
 type Tab = 'RBS_PENDING' | 'ERP_PENDING' | 'DONE'
 
 export function OrderPage() {
   const me = getStoredUser()
+  const nav = useNavigate()
 
   const [sp, setSp] = useSearchParams()
   const tab = (sp.get('tab') as Tab) || 'RBS_PENDING'
@@ -27,7 +27,6 @@ export function OrderPage() {
   const [loading, setLoading] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({})
 
-  const [reviewTask, setReviewTask] = useState<TaskItem | null>(null)
   const [editRecord, setEditRecord] = useState<RecordItem | null>(null)
 
   const fileRef = useRef<HTMLInputElement | null>(null)
@@ -220,7 +219,7 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
                     <td><span className="badge">{t.machineResult || '-'}</span></td>
                     <td>{t.lockedBy ? `🔒 ${t.lockedBy}` : '-'}</td>
                     <td>
-                      <button className="primary" onClick={() => setReviewTask(t)}>去审读</button>
+                      <button className="primary" onClick={() => nav(`/review/${t.id}`)}>去审读</button>
                     </td>
                   </tr>
                 ))}
@@ -247,7 +246,7 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
                   <th>来源</th>
                   <th>机审</th>
                   <th>风险等级</th>
-                  <th>结果应用</th>
+                  <th>审读结果</th>
                   <th>通过方式</th>
                   <th>审读员</th>
                   <th>时间</th>
@@ -278,17 +277,6 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
           </>
         )}
       </div>
-
-      {reviewTask ? (
-        <ReviewModal
-          task={reviewTask}
-          onClose={() => setReviewTask(null)}
-          onSubmitted={() => {
-            setReviewTask(null)
-            load()
-          }}
-        />
-      ) : null}
 
       {editRecord ? (
         <EditRecordModal

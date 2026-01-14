@@ -18,11 +18,25 @@ async function main() {
     skipDuplicates: true
   });
 
+  await prisma.aiConfig.createMany({
+    data: [
+      {
+        apiUrl: "https://api.example.com/v1/chat/completions",
+        apiKey: "sk-demo",
+        model: "gpt-4o-mini",
+        prompt: "你是审读系统的AI助手，请基于图书信息、风险点与历史记录，给出风险概要、可能问题与建议处置。",
+        temperature: 0.2,
+        maxTokens: 512
+      }
+    ],
+    skipDuplicates: true
+  });
+
   await prisma.book.createMany({
     data: [
-      { isbn: "9787111122334", title: "示例图书A", author: "作者A", publisher: "出版社A" },
-      { isbn: "9787111456789", title: "示例图书B", author: "作者B", publisher: "出版社B" },
-      { isbn: "9787300000001", title: "示例图书C", author: "作者C", publisher: "出版社C" }
+      { isbn: "9787111122334", title: "示例图书A", author: "作者A", publisher: "出版社A", publishDate: "2024-01", binding: "精装" },
+      { isbn: "9787111456789", title: "示例图书B", author: "作者B", publisher: "出版社B", publishDate: "2023-11", binding: "平装" },
+      { isbn: "9787300000001", title: "示例图书C", author: "作者C", publisher: "出版社C", publishDate: "2022-05", binding: "平装" }
     ],
     skipDuplicates: true
   });
@@ -94,12 +108,55 @@ async function main() {
       machineResult: "YELLOW_1",
       humanResult: "BLACK_4",
       sensitiveReason: "POLITICS",
-      sensitiveTerms: ["敏感词1", "敏感词2"],
-      handleActions: { redact: [{ page: 13, text: "xxx", note: "" }], tear: [14, 15], stamp: [], other: { text: "" } },
+      sensitiveTerms: [{ term: "敏感词1", context: "上下文示例A" }, { term: "敏感词2", context: "上下文示例B" }],
+      sensitiveEntities: [{ type: "作者", value: "作者A" }, { type: "出版社", value: "出版社A" }],
+      handleActions: { redact: [{ page: 13, text: "xxx", note: "" }], tear: [14, 15], stamp: true, other: { text: "" } },
       passType: "ONCE",
       remark: "测试数据：发现问题页需处理",
       reviewer: "审读员A"
     }
+  });
+
+  await prisma.reviewDecision.create({
+    data: {
+      isbn: doneTask.isbn,
+      decision: "PASS_AFTER_HANDLE",
+      passType: "ONCE",
+      actions: { redact: [{ page: 13, text: "xxx" }], tear: [14, 15], stamp: true },
+      remark: "测试数据：处置后通过",
+      reviewer: "审读员A"
+    }
+  });
+
+  await prisma.riskSignal.createMany({
+    data: [
+      {
+        isbn: doneTask.isbn,
+        dimension: "SENSITIVE_TERM",
+        evidence: { term: "敏感词1", context: "上下文示例A" },
+        source: "human",
+        severity: "high"
+      },
+      {
+        isbn: doneTask.isbn,
+        dimension: "SENSITIVE_TERM",
+        evidence: { term: "敏感词2", context: "上下文示例B" },
+        source: "human",
+        severity: "medium"
+      },
+      {
+        isbn: doneTask.isbn,
+        dimension: "SENSITIVE_ENTITY",
+        evidence: { type: "作者", value: "作者A" },
+        source: "human"
+      },
+      {
+        isbn: doneTask.isbn,
+        dimension: "AI_SEMANTIC",
+        evidence: { text: "AI提示：该书涉及政治敏感话题，建议进行删改与加盖审核章后放行。", model: "gpt-4o-mini" },
+        source: "ai"
+      }
+    ]
   });
 
   // Physical sample record
@@ -114,6 +171,7 @@ async function main() {
       humanResult: "YELLOW_1",
       sensitiveReason: null,
       sensitiveTerms: [],
+      sensitiveEntities: [],
       handleActions: {},
       passType: "ONCE",
       remark: "实物抽检记录",

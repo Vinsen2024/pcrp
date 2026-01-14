@@ -316,7 +316,7 @@ export function ReviewModal(props: { task: TaskItem; onClose: () => void; onSubm
             </div>
 
             <div className="row" style={{ marginTop: 10 }}>
-              <div style={{ width: 120 }} className="small">结果应用*</div>
+              <div style={{ width: 120 }} className="small">审读结果*</div>
               <select value={decision} onChange={(e) => setDecision(e.target.value as any)} style={{ flex: 1 }}>
                 <option value="PASS">通过</option>
                 <option value="PASS_AFTER_HANDLE">处置后通过</option>
