@@ -135,6 +135,40 @@ router.get("/:taskId", async (req, res) => {
   });
 });
 
+// GET /api/tasks/:taskId/attachments
+router.get("/:taskId/attachments", async (req, res) => {
+  const taskId = Number(req.params.taskId);
+  const task = await prisma.reviewTask.findUnique({ where: { id: taskId } });
+  if (!task) return res.status(404).json({ error: "task not found" });
+
+  const sessions = await prisma.uploadSession.findMany({
+    where: { boundTaskId: taskId },
+    select: { id: true }
+  });
+  const sessionIds = sessions.map((s) => s.id);
+
+  const records = await prisma.reviewRecord.findMany({
+    where: { taskId },
+    select: { id: true }
+  });
+  const recordIds = records.map((r) => r.id);
+
+  const conditions = [];
+  if (sessionIds.length) conditions.push({ uploadSessionId: { in: sessionIds } });
+  if (recordIds.length) conditions.push({ recordId: { in: recordIds } });
+
+  if (conditions.length === 0) {
+    return res.json([]);
+  }
+
+  const attachments = await prisma.reviewAttachment.findMany({
+    where: { OR: conditions },
+    orderBy: { createdAt: "asc" }
+  });
+
+  res.json(attachments);
+});
+
 // POST /api/tasks/:taskId/lock
 router.post("/:taskId/lock", async (req, res) => {
   const taskId = Number(req.params.taskId);
@@ -194,6 +228,7 @@ router.post("/:taskId/submit", async (req, res) => {
     sensitiveReason,
     sensitiveTerms,
     sensitiveEntities,
+    sensitiveTopics,
     handleActions,
     passType,
     remark,
@@ -221,6 +256,7 @@ router.post("/:taskId/submit", async (req, res) => {
       sensitiveReason: sensitiveReason || null,
       sensitiveTerms: sensitiveTerms || [],
       sensitiveEntities: sensitiveEntities || [],
+      sensitiveTopics: sensitiveTopics || [],
       handleActions: handleActions || {},
       passType,
       remark: remark || null,
@@ -284,6 +320,19 @@ router.post("/:taskId/submit", async (req, res) => {
         recordId: record.id,
         dimension: "SENSITIVE_ENTITY",
         evidence: { type, value },
+        source: "human"
+      });
+    }
+  }
+  if (Array.isArray(sensitiveTopics)) {
+    for (const t of sensitiveTopics) {
+      const topic = t?.topic ? String(t.topic) : "";
+      if (!topic) continue;
+      signals.push({
+        isbn: task.isbn,
+        recordId: record.id,
+        dimension: "SENSITIVE_TOPIC",
+        evidence: { topic, note: t?.note ? String(t.note) : "" },
         source: "human"
       });
     }

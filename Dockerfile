@@ -5,6 +5,7 @@ WORKDIR /app
 COPY package*.json ./
 COPY apps/web/package*.json apps/web/
 COPY apps/server/package*.json apps/server/
+COPY apps/server/prisma apps/server/prisma
 RUN npm ci
 
 COPY apps/web apps/web
