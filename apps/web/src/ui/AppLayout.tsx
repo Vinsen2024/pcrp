@@ -36,12 +36,8 @@ export function AppLayout() {
         </NavLink>
 
         <NavLink to="/order" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-          <span className="navTitle">Order Reviews</span>
-          <span className="navSub">订单图书审读</span>
-        </NavLink>
-        <NavLink to="/physical" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-          <span className="navTitle">Physical Reviews</span>
-          <span className="navSub">实物图书审读</span>
+          <span className="navTitle">Review Tasks</span>
+          <span className="navSub">待审任务</span>
         </NavLink>
 
         <div className="small" style={{ marginTop: 16, marginBottom: 6, opacity: 0.8 }}>

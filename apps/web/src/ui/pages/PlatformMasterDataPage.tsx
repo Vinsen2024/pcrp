@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { getStoredUser } from '../../utils/auth'
 
 type BookStatus = '在售' | '停售'
@@ -97,6 +97,9 @@ export function PlatformMasterDataPage() {
   const [statusFilter, setStatusFilter] = useState<BookStatus | '全部'>('全部')
   const [rows, setRows] = useState<BookItem[]>(initialData)
   const [selectedId, setSelectedId] = useState<number>(initialData[0]?.id ?? 0)
+  const [detailOpen, setDetailOpen] = useState(false)
+  const [page, setPage] = useState(1)
+  const pageSize = 4
   const [editing, setEditing] = useState(false)
   const [editDraft, setEditDraft] = useState<BookItem | null>(initialData[0] ?? null)
   const [fields, setFields] = useState<FieldConfig[]>(initialFields)
@@ -130,6 +133,23 @@ export function PlatformMasterDataPage() {
     ))
   }, [rows, query, categoryFilter, statusFilter])
 
+  useEffect(() => {
+    setPage(1)
+  }, [query, categoryFilter, statusFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize))
+
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages)
+    }
+  }, [page, totalPages])
+
+  const pagedRows = useMemo(() => {
+    const start = (page - 1) * pageSize
+    return filteredRows.slice(start, start + pageSize)
+  }, [filteredRows, page, pageSize])
+
   const visibleFields = useMemo(() => fields.filter((field) => field.visible), [fields])
 
   function startEdit() {
@@ -157,9 +177,16 @@ export function PlatformMasterDataPage() {
 
   function selectRow(item: BookItem) {
     setSelectedId(item.id)
+    setDetailOpen(true)
     setEditing(false)
     setEditDraft(null)
     setMessage(null)
+  }
+
+  function closeDetail() {
+    setDetailOpen(false)
+    setEditing(false)
+    setEditDraft(null)
   }
 
   function updateFieldConfig(index: number, patch: Partial<FieldConfig>) {
@@ -272,7 +299,7 @@ export function PlatformMasterDataPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredRows.map((item) => (
+                {pagedRows.map((item) => (
                   <tr key={item.id} style={{ background: item.id === selectedId ? '#F4F5F7' : undefined }}>
                     <td style={{ fontWeight: 700 }}>{item.isbn}</td>
                     <td>{item.title}</td>
@@ -288,102 +315,13 @@ export function PlatformMasterDataPage() {
                 ))}
               </tbody>
             </table>
-          </div>
-
-          <div className="card" style={{ display: 'grid', gap: 12 }}>
-            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <div style={{ fontWeight: 900 }}>图书详情</div>
-                <div className="small muted">查看与编辑图书主数据</div>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <div className="small muted">第 {page} / {totalPages} 页</div>
+              <div className="row">
+                <button disabled={page <= 1} onClick={() => setPage(page - 1)}>上一页</button>
+                <button disabled={page >= totalPages} onClick={() => setPage(page + 1)}>下一页</button>
               </div>
-              {!editing ? (
-                <button className="primary" disabled={!selected} onClick={startEdit}>编辑</button>
-              ) : (
-                <div className="row" style={{ gap: 8 }}>
-                  <button onClick={cancelEdit}>取消</button>
-                  <button className="primary" onClick={saveEdit}>保存</button>
-                </div>
-              )}
             </div>
-
-            {selected ? (
-              <div style={{ display: 'grid', gap: 10 }}>
-                <div className="row" style={{ flexWrap: 'wrap' }}>
-                  <label style={{ flex: 1, minWidth: 220 }}>
-                    <div className="small">ISBN</div>
-                    <input value={editing ? editDraft?.isbn ?? '' : selected.isbn} disabled />
-                  </label>
-                  <label style={{ flex: 1, minWidth: 220 }}>
-                    <div className="small">图书名称</div>
-                    <input
-                      value={editing ? editDraft?.title ?? '' : selected.title}
-                      disabled={!editing}
-                      onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, title: e.target.value } : prev))}
-                    />
-                  </label>
-                  <label style={{ flex: 1, minWidth: 220 }}>
-                    <div className="small">图书分类</div>
-                    <select
-                      value={editing ? editDraft?.category ?? selected.category : selected.category}
-                      disabled={!editing}
-                      onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, category: e.target.value as BookCategory } : prev))}
-                    >
-                      {categoryOptions.map((item) => (
-                        <option key={item} value={item}>{item}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <div className="row" style={{ flexWrap: 'wrap' }}>
-                  <label style={{ flex: 1, minWidth: 220 }}>
-                    <div className="small">作者</div>
-                    <input
-                      value={editing ? editDraft?.author ?? '' : selected.author}
-                      disabled={!editing}
-                      onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, author: e.target.value } : prev))}
-                    />
-                  </label>
-                  <label style={{ flex: 1, minWidth: 220 }}>
-                    <div className="small">出版社</div>
-                    <input
-                      value={editing ? editDraft?.publisher ?? '' : selected.publisher}
-                      disabled={!editing}
-                      onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, publisher: e.target.value } : prev))}
-                    />
-                  </label>
-                  <label style={{ flex: 1, minWidth: 220 }}>
-                    <div className="small">状态</div>
-                    <select
-                      value={editing ? editDraft?.status ?? selected.status : selected.status}
-                      disabled={!editing}
-                      onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, status: e.target.value as BookStatus } : prev))}
-                    >
-                      {statusOptions.map((item) => (
-                        <option key={item} value={item}>{item}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label style={{ flex: 1, minWidth: 220 }}>
-                    <div className="small">最近更新</div>
-                    <input value={selected.updatedAt} disabled />
-                  </label>
-                </div>
-
-                <label>
-                  <div className="small">内容简介</div>
-                  <textarea
-                    rows={3}
-                    value={editing ? editDraft?.summary ?? '' : selected.summary}
-                    disabled={!editing}
-                    onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, summary: e.target.value } : prev))}
-                  />
-                </label>
-              </div>
-            ) : (
-              <div className="small muted">暂无选中数据</div>
-            )}
-
             {message ? <div style={{ color: 'green' }}>{message}</div> : null}
           </div>
         </>
@@ -525,6 +463,105 @@ export function PlatformMasterDataPage() {
           {message ? <div style={{ color: 'green' }}>{message}</div> : null}
         </div>
       )}
+      {detailOpen && selected ? (
+        <div className="modalMask">
+          <div className="modal">
+            <div className="modalHeader">
+              <div>
+                <div style={{ fontWeight: 900 }}>图书详情</div>
+                <div className="small muted">查看与编辑图书主数据</div>
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                {!editing ? (
+                  <button className="primary" disabled={!selected} onClick={startEdit}>编辑</button>
+                ) : (
+                  <>
+                    <button onClick={cancelEdit}>取消</button>
+                    <button className="primary" onClick={saveEdit}>保存</button>
+                  </>
+                )}
+                <button onClick={closeDetail}>关闭</button>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gap: 10 }}>
+              <div className="row" style={{ flexWrap: 'wrap' }}>
+                <label style={{ flex: 1, minWidth: 220 }}>
+                  <div className="small">ISBN</div>
+                  <input value={editing ? editDraft?.isbn ?? '' : selected.isbn} disabled />
+                </label>
+                <label style={{ flex: 1, minWidth: 220 }}>
+                  <div className="small">图书名称</div>
+                  <input
+                    value={editing ? editDraft?.title ?? '' : selected.title}
+                    disabled={!editing}
+                    onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, title: e.target.value } : prev))}
+                  />
+                </label>
+                <label style={{ flex: 1, minWidth: 220 }}>
+                  <div className="small">图书分类</div>
+                  <select
+                    value={editing ? editDraft?.category ?? selected.category : selected.category}
+                    disabled={!editing}
+                    onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, category: e.target.value as BookCategory } : prev))}
+                  >
+                    {categoryOptions.map((item) => (
+                      <option key={item} value={item}>{item}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="row" style={{ flexWrap: 'wrap' }}>
+                <label style={{ flex: 1, minWidth: 220 }}>
+                  <div className="small">作者</div>
+                  <input
+                    value={editing ? editDraft?.author ?? '' : selected.author}
+                    disabled={!editing}
+                    onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, author: e.target.value } : prev))}
+                  />
+                </label>
+                <label style={{ flex: 1, minWidth: 220 }}>
+                  <div className="small">出版社</div>
+                  <input
+                    value={editing ? editDraft?.publisher ?? '' : selected.publisher}
+                    disabled={!editing}
+                    onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, publisher: e.target.value } : prev))}
+                  />
+                </label>
+                <label style={{ flex: 1, minWidth: 220 }}>
+                  <div className="small">状态</div>
+                  <select
+                    value={editing ? editDraft?.status ?? selected.status : selected.status}
+                    disabled={!editing}
+                    onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, status: e.target.value as BookStatus } : prev))}
+                  >
+                    {statusOptions.map((item) => (
+                      <option key={item} value={item}>{item}</option>
+                    ))}
+                  </select>
+                </label>
+                <label style={{ flex: 1, minWidth: 220 }}>
+                  <div className="small">最近更新</div>
+                  <input value={selected.updatedAt} disabled />
+                </label>
+              </div>
+
+              <label>
+                <div className="small">内容简介</div>
+                <textarea
+                  rows={3}
+                  value={editing ? editDraft?.summary ?? '' : selected.summary}
+                  disabled={!editing}
+                  onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, summary: e.target.value } : prev))}
+                />
+              </label>
+            </div>
+
+            {message ? <div style={{ color: 'green', marginTop: 10 }}>{message}</div> : null}
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }
