@@ -5,14 +5,15 @@ import { apiDownload, apiGet, apiUpload } from '../../api/client'
 import type { Paged, TaskItem, RecordItem } from '../../types/dto'
 import { EditRecordModal } from '../review/EditRecordModal'
 
-type Tab = 'RBS_PENDING' | 'ERP_PENDING' | 'DONE'
+type Tab = 'PENDING' | 'DONE'
 
 export function OrderPage() {
   const me = getStoredUser()
   const nav = useNavigate()
 
   const [sp, setSp] = useSearchParams()
-  const tab = (sp.get('tab') as Tab) || 'RBS_PENDING'
+  const tab = (sp.get('tab') as Tab) || 'PENDING'
+  const sourceParam = sp.get('source') || ''
   const scope = sp.get('scope') || ''
   const mine = sp.get('mine') || ''
 
@@ -20,6 +21,7 @@ export function OrderPage() {
   const [title, setTitle] = useState('')
   const [author, setAuthor] = useState('')
   const [publisher, setPublisher] = useState('')
+  const [source, setSource] = useState(sourceParam)
 
   const [page, setPage] = useState(1)
   const [data, setData] = useState<Paged<TaskItem> | null>(null)
@@ -36,6 +38,16 @@ export function OrderPage() {
     setSelectedIds({})
   }, [tab])
 
+  useEffect(() => {
+    setSource(sourceParam)
+  }, [sourceParam])
+
+  function resolveTaskType(selectedSource: string) {
+    if (selectedSource === 'PHYSICAL') return 'PHYSICAL'
+    if (selectedSource === 'RBS' || selectedSource === 'ERP') return 'ORDER'
+    return ''
+  }
+
   const query = useMemo(() => {
     const q = new URLSearchParams()
     q.set('isbn', isbn)
@@ -44,8 +56,11 @@ export function OrderPage() {
     q.set('publisher', publisher)
     q.set('page', String(page))
     q.set('pageSize', '20')
+    if (source) q.set('source', source)
+    const taskType = resolveTaskType(source)
+    if (taskType) q.set('taskType', taskType)
     return q
-  }, [isbn, title, author, publisher, page])
+  }, [isbn, title, author, publisher, page, source])
 
   function applyScopeMine(q: URLSearchParams) {
     if (scope === 'month') {
@@ -84,16 +99,13 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
     try {
       if (tab === 'DONE') {
         const q = new URLSearchParams(query)
-        q.set('taskType', 'ORDER')
         applyScopeMine(q)
         const resp = await apiGet<Paged<RecordItem>>(`/api/records?${q.toString()}`)
         setDone(resp)
         setData(null)
       } else {
         const q = new URLSearchParams(query)
-        q.set('taskType', 'ORDER')
         q.set('status', 'PENDING')
-        q.set('source', tab === 'RBS_PENDING' ? 'RBS' : 'ERP')
         const resp = await apiGet<Paged<TaskItem>>(`/api/tasks?${q.toString()}`)
         setData(resp)
         setDone(null)
@@ -109,33 +121,46 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
   }, [tab, query.toString(), scope, mine])
 
   async function downloadTemplate() {
-    const source = tab === 'RBS_PENDING' ? 'RBS' : 'ERP'
-    await apiDownload(`/api/import/template?taskType=ORDER&source=${source}`, `订单-${source}-导入模板.xlsx`)
+    if (!source) {
+      alert('请先选择任务来源')
+      return
+    }
+    const taskType = resolveTaskType(source)
+    const name = source === 'PHYSICAL' ? '实物-导入模板.xlsx' : `订单-${source}-导入模板.xlsx`
+    await apiDownload(`/api/import/template?taskType=${taskType}&source=${source}`, name)
   }
 
   async function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0]
     e.target.value = ''
     if (!f) return
-    const source = tab === 'RBS_PENDING' ? 'RBS' : 'ERP'
+    if (!source) {
+      alert('请先选择任务来源')
+      return
+    }
+    const taskType = resolveTaskType(source)
     const form = new FormData()
     form.append('file', f)
-    const resp = await apiUpload<any>(`/api/import/tasks?taskType=ORDER&source=${source}`, form)
+    const resp = await apiUpload<any>(`/api/import/tasks?taskType=${taskType}&source=${source}`, form)
     alert(`导入完成：新增 ${resp.created}，跳过 ${resp.skipped}，错误 ${resp.errorCount}`)
     await load()
   }
 
   async function exportDone() {
     const q = new URLSearchParams()
-    q.set('taskType', 'ORDER')
     q.set('isbn', isbn)
     q.set('title', title)
     q.set('author', author)
     q.set('publisher', publisher)
+    if (source) {
+      q.set('source', source)
+      const taskType = resolveTaskType(source)
+      if (taskType) q.set('taskType', taskType)
+    }
     applyScopeMine(q)
     const ids = Object.keys(selectedIds).filter((k) => selectedIds[k]).join(',')
     if (ids) q.set('ids', ids)
-    const name = `订单审读结果_${new Date().toISOString().slice(0, 10)}.xlsx`
+    const name = `审读结果_${new Date().toISOString().slice(0, 10)}.xlsx`
     await apiDownload(`/api/records/export?${q.toString()}`, name)
   }
 
@@ -144,8 +169,8 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
       <div className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: 18, fontWeight: 700 }}>订单图书审读</div>
-            <div className="small">RBS待审 / ERP待审 / 已审读</div>
+            <div style={{ fontSize: 18, fontWeight: 700 }}>待审任务</div>
+            <div className="small">待审读 / 已审读</div>
           </div>
           <div className="row">
             {me?.role === 'ADMIN' && tab !== 'DONE' ? (
@@ -155,6 +180,7 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
                 <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={onPickFile} />
               </>
             ) : null}
+            <button onClick={() => nav('/physical?tab=OPS')}>实物审读</button>
             {tab === 'DONE' ? (
               <button className="primary" onClick={exportDone}>导出审读结果{selectedCount() ? `（已选 ${selectedCount()} 条）` : ``}</button>
             ) : null}
@@ -163,13 +189,10 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
         </div>
 
         <div className="tabs" style={{ marginTop: 12 }}>
-          <button className={`tab ${tab === 'RBS_PENDING' ? 'active' : ''}`} onClick={() => setSp({ tab: 'RBS_PENDING' })}>
-            RBS待审
+          <button className={`tab ${tab === 'PENDING' ? 'active' : ''}`} onClick={() => setSp({ tab: 'PENDING', source })}>
+            待审读
           </button>
-          <button className={`tab ${tab === 'ERP_PENDING' ? 'active' : ''}`} onClick={() => setSp({ tab: 'ERP_PENDING' })}>
-            ERP待审
-          </button>
-          <button className={`tab ${tab === 'DONE' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE' })}>
+          <button className={`tab ${tab === 'DONE' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', source })}>
             已审读
           </button>
         </div>
@@ -179,15 +202,36 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
           <input placeholder="书名" value={title} onChange={(e) => setTitle(e.target.value)} />
           <input placeholder="作者" value={author} onChange={(e) => setAuthor(e.target.value)} />
           <input placeholder="出版社" value={publisher} onChange={(e) => setPublisher(e.target.value)} />
+          <select
+            value={source}
+            onChange={(e) => {
+              const next = e.target.value
+              setSource(next)
+              setSp({ tab, scope, mine, source: next })
+            }}
+          >
+            <option value="">全部来源</option>
+            <option value="RBS">RBS</option>
+            <option value="ERP">ERP</option>
+            <option value="PHYSICAL">实物</option>
+          </select>
           <button className="primary" onClick={() => { setPage(1); load() }}>搜索</button>
-          <button onClick={() => { setIsbn(''); setTitle(''); setAuthor(''); setPublisher(''); setPage(1) }}>重置</button>
+          <button onClick={() => {
+            setIsbn('')
+            setTitle('')
+            setAuthor('')
+            setPublisher('')
+            setSource('')
+            setPage(1)
+            setSp({ tab, scope, mine, source: '' })
+          }}>重置</button>
         </div>
 
         {tab === 'DONE' ? (
           <div className="row" style={{ marginTop: 8 }}>
-            <button className={`tab ${scope === 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope: 'month', mine })}>本月</button>
-            <button className={`tab ${scope !== 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', mine })}>全部</button>
-            <button className={`tab ${mine === '1' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope, mine: mine === '1' ? '' : '1' })}>只看我</button>
+            <button className={`tab ${scope === 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope: 'month', mine, source })}>本月</button>
+            <button className={`tab ${scope !== 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', mine, source })}>全部</button>
+            <button className={`tab ${mine === '1' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope, mine: mine === '1' ? '' : '1', source })}>只看我</button>
           </div>
         ) : null}
       </div>
@@ -200,6 +244,7 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
             <table>
               <thead>
                 <tr>
+                  <th>任务来源</th>
                   <th>ISBN</th>
                   <th>书名</th>
                   <th>作者</th>
@@ -212,6 +257,7 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
               <tbody>
                 {data.items.map((t) => (
                   <tr key={t.id}>
+                    <td><span className="badge">{t.source}</span></td>
                     <td>{t.isbn}</td>
                     <td>{t.book?.title || '-'}</td>
                     <td>{t.book?.author || '-'}</td>
@@ -243,7 +289,7 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
                   </th>
                   <th>ISBN</th>
                   <th>书名</th>
-                  <th>来源</th>
+                  <th>任务来源</th>
                   <th>机审</th>
                   <th>风险等级</th>
                   <th>审读结果</th>
@@ -263,8 +309,8 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
                     <td>{r.book?.title || '-'}</td>
                     <td><span className="badge">{r.source}</span></td>
                     <td><span className="badge">{r.machineResult || '-'}</span></td>
-                        <td><span className="badge">{r.humanResult}</span></td>
-                        <td><span className="badge">{r.decision || '-'}</span></td>
+                    <td><span className="badge">{r.humanResult}</span></td>
+                    <td><span className="badge">{r.decision || '-'}</span></td>
                     <td><span className="badge">{r.passType}</span></td>
                     <td>{r.reviewer}</td>
                     <td>{new Date(r.createdAt).toLocaleString()}</td>

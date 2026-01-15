@@ -110,11 +110,11 @@ export function DashboardPage() {
       <div className="card" style={{ marginTop: 14 }}>
         <div style={{ fontWeight: 800, marginBottom: 10 }}>全局数据</div>
         <div className="statGrid">
-          <Stat label="订单审读：待处理" value={n(g.orderPending)} to="/order?tab=RBS_PENDING" />
+          <Stat label="订单审读：待处理" value={n(g.orderPending)} to="/order?tab=PENDING" />
           <Stat label="订单审读：本月已完成" value={n(g.orderDoneMonth)} to="/order?tab=DONE&scope=month" />
 
-          <Stat label="实物审读：待处理" value={n(g.physicalPending)} to="/physical" />
-          <Stat label="实物审读：本月已完成" value={n(g.physicalDoneMonth)} to="/physical?tab=RECORDS&scope=month" />
+          <Stat label="实物审读：待处理" value={n(g.physicalPending)} to="/order?tab=PENDING&source=PHYSICAL" />
+          <Stat label="实物审读：本月已完成" value={n(g.physicalDoneMonth)} to="/order?tab=DONE&scope=month&source=PHYSICAL" />
 
           <Stat label="审读通过：本月通过" value={n(g.passMonth)} to="/order?tab=DONE&scope=month&result=PASS" />
           <Stat label="审读通过：累积通过" value={n(g.passTotal)} to="/order?tab=DONE&result=PASS" />
@@ -129,8 +129,8 @@ export function DashboardPage() {
         <div className="statGrid">
           <Stat label="订单审读：本月已审读" value={n(m.orderMonth)} to="/order?tab=DONE&scope=month&mine=1" />
           <Stat label="订单审读：累积已审读" value={n(m.orderTotal)} to="/order?tab=DONE&mine=1" />
-          <Stat label="实物审读：本月已审读" value={n(m.physicalMonth)} to="/physical?tab=RECORDS&scope=month&mine=1" />
-          <Stat label="实物审读：累积已审读" value={n(m.physicalTotal)} to="/physical?tab=RECORDS&mine=1" />
+          <Stat label="实物审读：本月已审读" value={n(m.physicalMonth)} to="/order?tab=DONE&scope=month&mine=1&source=PHYSICAL" />
+          <Stat label="实物审读：累积已审读" value={n(m.physicalTotal)} to="/order?tab=DONE&mine=1&source=PHYSICAL" />
         </div>
       </div>
     </div>
