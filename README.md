@@ -7,6 +7,7 @@
 - 图片证据：PC 本地上传 + **手机微信扫码上传**（H5 /m/upload）
 - WebSocket：手机上传后 PC 浮层实时更新图片缩略图
 - MySQL + Prisma：包含迁移与测试数据 seed
+- 机审模块（MVP）需求说明：详见 [docs/machine-review-mvp.md](docs/machine-review-mvp.md)
 
 > 说明：不配置 COS_* 时，上传文件默认落到容器内 `/tmp/import-review-uploads`，通过 `/api/files/:name` 访问；配置 COS_* 后会上传到 COS。
 
@@ -23,6 +24,18 @@ docker compose -f docker-compose.local.yml up --build
 - Health： http://localhost:3000/healthz
 
 ---
+
+## 常见问题
+### 1) 浏览器提示 “localhost 拒绝了我们的连接请求”
+请先确认服务是否正常启动：
+```bash
+cd deploy
+docker compose -f docker-compose.local.yml ps
+docker compose -f docker-compose.local.yml logs -f app
+```
+正常情况下，`app` 服务日志会包含 `listening on 3000`，且 `Health` 可访问：`http://localhost:3000/healthz`。
+
+如果 `app` 容器退出或反复重启，请检查是否有数据库连接失败或 Prisma 初始化报错。
 
 ## 本地开发（前后端分开）
 ### 1) 启动 MySQL（本地或 Docker）
@@ -70,4 +83,3 @@ npm run dev -w apps/web
 - `apps/server`：Express API + WebSocket + Prisma(MySQL) + 上传会话
 - `apps/web`：React(Vite) Web + 手机上传页 `/m/upload`
 - `deploy`：Dockerfile 与本地 docker-compose
-
