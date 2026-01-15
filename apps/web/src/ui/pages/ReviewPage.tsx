@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import QRCode from 'qrcode.react'
 import { apiGet, apiPost } from '../../api/client'
-import type { AiConfig, Attachment, DictItem, RiskSignal, TaskItem, UploadSessionResp } from '../../types/dto'
+import type { AiConfig, Attachment, DictItem, PlatformBookResponse, RiskSignal, TaskItem, UploadSessionResp } from '../../types/dto'
 import { parsePages } from '../../utils/parsePages'
 
 type DictsResp = Record<string, DictItem[]>
@@ -32,6 +32,10 @@ export function ReviewPage() {
   const [uploadSession, setUploadSession] = useState<UploadSessionResp | null>(null)
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [coverOpen, setCoverOpen] = useState(false)
+  const [platformEnabled, setPlatformEnabled] = useState(false)
+  const [platformInfo, setPlatformInfo] = useState<PlatformBookResponse | null>(null)
+  const [platformLoading, setPlatformLoading] = useState(false)
+  const [platformErr, setPlatformErr] = useState('')
 
   const [humanResult, setHumanResult] = useState('')
   const [decision, setDecision] = useState<'PASS' | 'PASS_AFTER_HANDLE' | 'REJECT'>('PASS')
@@ -83,9 +87,11 @@ export function ReviewPage() {
       try {
         setErr('')
         setSignalsErr('')
+        setPlatformErr('')
         const t = await apiGet<TaskItem>(`/api/tasks/${taskId}`)
         if (cancelled) return
         setTask(t)
+        setPlatformEnabled(Boolean(t.usePlatformData))
 
         const d = await apiGet<DictsResp>('/api/dicts?types=human_result,pass_type,sensitive_reason')
         if (!cancelled) setDicts(d)
@@ -125,6 +131,18 @@ export function ReviewPage() {
             if (!cancelled) setAiConfig(cfg)
           })
           .catch(() => {})
+
+        if (t.usePlatformData) {
+          setPlatformLoading(true)
+          try {
+            const platform = await apiGet<PlatformBookResponse>(`/api/platform-books/${encodeURIComponent(t.isbn)}?taskId=${t.id}`)
+            if (!cancelled) setPlatformInfo(platform)
+          } catch (platformError: any) {
+            if (!cancelled) setPlatformErr(platformError?.message || '加载平台数据失败')
+          } finally {
+            if (!cancelled) setPlatformLoading(false)
+          }
+        }
       } catch (e: any) {
         if (!cancelled) setErr(String(e?.message || e))
       }
@@ -209,6 +227,22 @@ export function ReviewPage() {
       setErr(String(e?.message || e))
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function togglePlatformEnhancement(enable: boolean) {
+    if (!task) return
+    setPlatformLoading(true)
+    setPlatformErr('')
+    try {
+      const resp = await apiPost<PlatformBookResponse>(`/api/platform-books/enhance`, { taskId: task.id, enable })
+      setPlatformEnabled(resp.enabled)
+      setPlatformInfo(resp.enabled ? resp : null)
+      setTask((prev) => (prev ? { ...prev, usePlatformData: resp.enabled } : prev))
+    } catch (platformError: any) {
+      setPlatformErr(platformError?.message || '平台数据切换失败')
+    } finally {
+      setPlatformLoading(false)
     }
   }
 
@@ -322,6 +356,53 @@ export function ReviewPage() {
                 </div>
               </div>
             </div>
+          </div>
+
+          <div className="card">
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+              <div className="sectionTitle">平台图书主数据库（可选）</div>
+              <label className="row" style={{ gap: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={platformEnabled}
+                  disabled={platformLoading}
+                  onChange={(e) => togglePlatformEnhancement(e.target.checked)}
+                />
+                <span className="small">使用平台数据增强</span>
+              </label>
+            </div>
+            <div className="small" style={{ marginTop: 6 }}>
+              启用后系统会在审读中补充平台主库信息，不会覆盖用户导入数据，并生成可计费的调用记录。
+            </div>
+            {platformErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{platformErr}</div>}
+            {!platformEnabled && !platformErr && (
+              <div className="small" style={{ marginTop: 8 }}>未启用平台增强，本次审读仅使用用户自带信息。</div>
+            )}
+            {platformEnabled && (
+              <div style={{ marginTop: 10 }}>
+                {platformLoading && <div className="small">平台数据加载中…</div>}
+                {!platformLoading && platformInfo && (
+                  <>
+                    <div className="row" style={{ marginBottom: 8 }}>
+                      <span className="badge">来源：{platformInfo.source === 'MASTER' ? '平台主库' : platformInfo.source === 'PENDING' ? '待确认数据' : '暂无数据'}</span>
+                      {platformInfo.usageId ? <span className="badge">调用记录：#{platformInfo.usageId}</span> : null}
+                    </div>
+                    {platformInfo.source === 'NONE' ? (
+                      <div className="small">平台主库暂无该书，已进入定制增强流程。</div>
+                    ) : (
+                      <div className="grid2">
+                        {(platformInfo.fields || []).map((field) => (
+                          <div key={field.key}>
+                            <div className="small">{field.label}</div>
+                            <div>{platformInfo.data?.[field.key] || '-'}</div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="card">

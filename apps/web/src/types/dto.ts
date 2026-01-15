@@ -6,6 +6,7 @@ export type TaskItem = {
   source: 'RBS' | 'ERP' | 'PHYSICAL'
   status: 'PENDING' | 'IN_PROGRESS' | 'DONE'
   isbn: string
+  usePlatformData?: boolean
   book: { title: string; author?: string | null; publisher?: string | null; publishDate?: string | null; binding?: string | null; coverUrl?: string | null } | null
   machineResult?: string | null
   lockedBy?: string | null
@@ -56,4 +57,19 @@ export type AiConfig = {
   prompt: string
   temperature: number
   maxTokens: number
+}
+
+export type PlatformBookField = {
+  key: string
+  label: string
+  dataType: string
+  sort?: number
+}
+
+export type PlatformBookResponse = {
+  enabled: boolean
+  source?: 'MASTER' | 'PENDING' | 'NONE'
+  fields?: PlatformBookField[]
+  data?: Record<string, string | null>
+  usageId?: number | null
 }
