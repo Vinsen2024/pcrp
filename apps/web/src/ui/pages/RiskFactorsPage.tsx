@@ -1,15 +1,11 @@
 import React, { useMemo, useState } from 'react'
 
-const subjectFactors = {
-  authors: [
-    { name: '张某某', role: '作者', riskLevel: '高', reasons: ['涉恐历史背景', '极端言论记录'] },
-    { name: '李某某', role: '编者', riskLevel: '中', reasons: ['敏感历史叙述', '争议性观点'] },
-  ],
-  publishers: [
-    { name: '某海外出版机构', riskLevel: '高', reasons: ['违规出版记录', '涉政内容集中'] },
-    { name: '某高校出版社', riskLevel: '低', reasons: ['可控合规'] },
-  ],
-}
+const subjectFactors = [
+  { name: '张某某', subjectType: '作者', role: '作者', riskLevel: '高', reasons: ['涉恐历史背景', '极端言论记录'] },
+  { name: '李某某', subjectType: '作者', role: '编者', riskLevel: '中', reasons: ['敏感历史叙述', '争议性观点'] },
+  { name: '某海外出版机构', subjectType: '出版机构', riskLevel: '高', reasons: ['违规出版记录', '涉政内容集中'] },
+  { name: '某高校出版社', subjectType: '出版机构', riskLevel: '低', reasons: ['可控合规'] },
+]
 
 const contentFactors = [
   {
@@ -123,32 +119,28 @@ function Pager(props: { page: number; pageSize: number; total: number; onPage: (
 export function RiskFactorsPage() {
   const [tab, setTab] = useState<TabKey>('subject')
   const [subjectQuery, setSubjectQuery] = useState('')
+  const [subjectTypeFilter, setSubjectTypeFilter] = useState('全部')
   const [contentQuery, setContentQuery] = useState('')
   const [topicQuery, setTopicQuery] = useState('')
   const [configQuery, setConfigQuery] = useState('')
-  const [authorPage, setAuthorPage] = useState(1)
-  const [publisherPage, setPublisherPage] = useState(1)
+  const [subjectPage, setSubjectPage] = useState(1)
   const [contentPage, setContentPage] = useState(1)
   const [topicPage, setTopicPage] = useState(1)
   const [triggerPage, setTriggerPage] = useState(1)
   const [rulePage, setRulePage] = useState(1)
 
-  const filteredAuthors = useMemo(() => {
-    if (!subjectQuery) return subjectFactors.authors
-    return subjectFactors.authors.filter((item) => (
-      includesSearch(item.name, subjectQuery)
-      || includesSearch(item.role, subjectQuery)
-      || item.reasons.some((reason) => includesSearch(reason, subjectQuery))
+  const filteredSubjects = useMemo(() => {
+    return subjectFactors.filter((item) => (
+      (subjectTypeFilter === '全部' || item.subjectType === subjectTypeFilter)
+      && (
+        !subjectQuery
+        || includesSearch(item.name, subjectQuery)
+        || includesSearch(item.subjectType, subjectQuery)
+        || (item.role ? includesSearch(item.role, subjectQuery) : false)
+        || item.reasons.some((reason) => includesSearch(reason, subjectQuery))
+      )
     ))
-  }, [subjectQuery])
-
-  const filteredPublishers = useMemo(() => {
-    if (!subjectQuery) return subjectFactors.publishers
-    return subjectFactors.publishers.filter((item) => (
-      includesSearch(item.name, subjectQuery)
-      || item.reasons.some((reason) => includesSearch(reason, subjectQuery))
-    ))
-  }, [subjectQuery])
+  }, [subjectQuery, subjectTypeFilter])
 
   const filteredContentFactors = useMemo(() => {
     if (!contentQuery) return contentFactors
@@ -188,15 +180,14 @@ export function RiskFactorsPage() {
     ))
   }, [configQuery])
 
-  const authorRows = filteredAuthors.slice((authorPage - 1) * pageSize, authorPage * pageSize)
-  const publisherRows = filteredPublishers.slice((publisherPage - 1) * pageSize, publisherPage * pageSize)
+  const subjectRows = filteredSubjects.slice((subjectPage - 1) * pageSize, subjectPage * pageSize)
   const contentRows = filteredContentFactors.slice((contentPage - 1) * pageSize, contentPage * pageSize)
   const topicRows = filteredTopicFactors.slice((topicPage - 1) * pageSize, topicPage * pageSize)
   const triggerRows = filteredTriggerFields.slice((triggerPage - 1) * pageSize, triggerPage * pageSize)
   const ruleRows = filteredRiskRules.slice((rulePage - 1) * pageSize, rulePage * pageSize)
 
-  const handleAddFactor = () => {
-    alert(`进入${tabLabels[tab]}新增流程（示意）`)
+  const handleAddFactor = (label: string) => {
+    alert(`进入${label}新增流程（示意）`)
   }
 
   return (
@@ -205,10 +196,6 @@ export function RiskFactorsPage() {
         <div>
           <div className="title">风险要素管理</div>
           <div className="small">集中维护主体、内容、主题要素与规则配置，统一驱动审读风险判定。</div>
-        </div>
-        <div className="row">
-          <button className="primary" onClick={handleAddFactor}>新增要素</button>
-          <button>导出配置</button>
         </div>
       </div>
 
@@ -233,62 +220,69 @@ export function RiskFactorsPage() {
         <div className="card">
           <div className="sectionTitle">主体要素</div>
           <div className="small" style={{ marginBottom: 8 }}>作者/编者、出版机构的风险画像将随审读任务自动绑定。</div>
-          <div className="row" style={{ marginBottom: 12 }}>
+          <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+            <button className="primary" onClick={() => handleAddFactor('主体要素')}>新增要素</button>
+            <select
+              value={subjectTypeFilter}
+              onChange={(e) => {
+                setSubjectTypeFilter(e.target.value)
+                setSubjectPage(1)
+              }}
+            >
+              <option value="全部">主体类型：全部</option>
+              <option value="作者">主体类型：作者</option>
+              <option value="出版机构">主体类型：出版机构</option>
+            </select>
             <input
-              placeholder="搜索作者、机构、风险原因"
+              placeholder="搜索主体名称、类型、风险原因"
               value={subjectQuery}
               onChange={(e) => {
                 setSubjectQuery(e.target.value)
-                setAuthorPage(1)
-                setPublisherPage(1)
+                setSubjectPage(1)
               }}
             />
           </div>
-
-          <div className="subTitle">作者/编者</div>
+          <div className="card" style={{ background: '#F7F8FA', marginBottom: 16 }}>
+            <div className="subTitle">新增主体要素</div>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+              <select>
+                <option>主体类型：作者</option>
+                <option>主体类型：出版机构</option>
+              </select>
+              <input placeholder="主体名称" />
+              <input placeholder="角色/岗位（作者/编者）" />
+              <select>
+                <option>风险等级：高</option>
+                <option>风险等级：中</option>
+                <option>风险等级：低</option>
+              </select>
+              <input placeholder="风险原因标签（逗号分隔）" />
+              <button onClick={() => handleAddFactor('主体要素')}>提交新增</button>
+            </div>
+          </div>
           <table>
             <thead>
               <tr>
-                <th>姓名</th>
+                <th>主体名称</th>
+                <th>主体类型</th>
                 <th>角色</th>
                 <th>风险等级</th>
                 <th>风险原因标签</th>
               </tr>
             </thead>
             <tbody>
-              {authorRows.map((item) => (
-                <tr key={`${item.name}-${item.role}`}>
+              {subjectRows.map((item) => (
+                <tr key={`${item.name}-${item.subjectType}`}>
                   <td>{item.name}</td>
-                  <td>{item.role}</td>
+                  <td>{item.subjectType}</td>
+                  <td>{item.role ?? '-'}</td>
                   <td><span className="badge" style={riskLevelStyle[item.riskLevel]}>{item.riskLevel}</span></td>
                   <td>{item.reasons.map((reason) => (<span key={reason} className="badge" style={{ marginRight: 6 }}>{reason}</span>))}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <Pager page={authorPage} pageSize={pageSize} total={filteredAuthors.length} onPage={setAuthorPage} />
-          <div className="divider" />
-
-          <div className="subTitle">出版机构</div>
-          <table>
-            <thead>
-              <tr>
-                <th>机构名称</th>
-                <th>风险等级</th>
-                <th>风险原因标签</th>
-              </tr>
-            </thead>
-            <tbody>
-              {publisherRows.map((item) => (
-                <tr key={item.name}>
-                  <td>{item.name}</td>
-                  <td><span className="badge" style={riskLevelStyle[item.riskLevel]}>{item.riskLevel}</span></td>
-                  <td>{item.reasons.map((reason) => (<span key={reason} className="badge" style={{ marginRight: 6 }}>{reason}</span>))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <Pager page={publisherPage} pageSize={pageSize} total={filteredPublishers.length} onPage={setPublisherPage} />
+          <Pager page={subjectPage} pageSize={pageSize} total={filteredSubjects.length} onPage={setSubjectPage} />
         </div>
       )}
 
@@ -296,7 +290,8 @@ export function RiskFactorsPage() {
         <div className="card">
           <div className="sectionTitle">内容要素（敏感词）</div>
           <div className="small" style={{ marginBottom: 8 }}>敏感词命中结果会记录在审读日志，并作为规则触发依据。</div>
-          <div className="row" style={{ marginBottom: 12 }}>
+          <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+            <button className="primary" onClick={() => handleAddFactor('内容要素')}>新增要素</button>
             <input
               placeholder="搜索敏感词、类别、状态"
               value={contentQuery}
@@ -305,6 +300,24 @@ export function RiskFactorsPage() {
                 setContentPage(1)
               }}
             />
+          </div>
+          <div className="card" style={{ background: '#F7F8FA', marginBottom: 16 }}>
+            <div className="subTitle">新增内容要素</div>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+              <input placeholder="敏感词" />
+              <select>
+                <option>风险等级：高</option>
+                <option>风险等级：中</option>
+                <option>风险等级：低</option>
+              </select>
+              <input placeholder="风险类别" />
+              <input placeholder="风险原因标签（逗号分隔）" />
+              <select>
+                <option>状态：启用</option>
+                <option>状态：停用</option>
+              </select>
+              <button onClick={() => handleAddFactor('内容要素')}>提交新增</button>
+            </div>
           </div>
           <table>
             <thead>
@@ -340,7 +353,8 @@ export function RiskFactorsPage() {
         <div className="card">
           <div className="sectionTitle">主题要素</div>
           <div className="small" style={{ marginBottom: 8 }}>主题要素与审读任务绑定，用于快速识别高风险主题内容。</div>
-          <div className="row" style={{ marginBottom: 12 }}>
+          <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+            <button className="primary" onClick={() => handleAddFactor('主题要素')}>新增要素</button>
             <input
               placeholder="搜索主题、描述、规则"
               value={topicQuery}
@@ -349,6 +363,20 @@ export function RiskFactorsPage() {
                 setTopicPage(1)
               }}
             />
+          </div>
+          <div className="card" style={{ background: '#F7F8FA', marginBottom: 16 }}>
+            <div className="subTitle">新增主题要素</div>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+              <input placeholder="主题名称" />
+              <input placeholder="主题描述" />
+              <select>
+                <option>风险等级：高</option>
+                <option>风险等级：中</option>
+                <option>风险等级：低</option>
+              </select>
+              <input placeholder="关联规则说明" />
+              <button onClick={() => handleAddFactor('主题要素')}>提交新增</button>
+            </div>
           </div>
           <table>
             <thead>
@@ -375,63 +403,80 @@ export function RiskFactorsPage() {
       )}
 
       {tab === 'config' && (
-        <div className="card">
-          <div className="sectionTitle">要素配置</div>
-          <div className="small" style={{ marginBottom: 8 }}>配置字段变化触发机制与风险规则，保证审读策略一致性。</div>
-          <div className="row" style={{ marginBottom: 12 }}>
-            <input
-              placeholder="搜索字段、原因、规则"
-              value={configQuery}
-              onChange={(e) => {
-                setConfigQuery(e.target.value)
-                setTriggerPage(1)
-                setRulePage(1)
-              }}
-            />
+        <div>
+          <div className="card" style={{ marginBottom: 16 }}>
+            <div className="sectionTitle">要素配置</div>
+            <div className="small" style={{ marginBottom: 8 }}>配置字段变化触发机制与风险规则，保证审读策略一致性。</div>
+            <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+              <button className="primary" onClick={() => handleAddFactor('要素配置')}>新增配置</button>
+              <input
+                placeholder="搜索字段、原因、规则"
+                value={configQuery}
+                onChange={(e) => {
+                  setConfigQuery(e.target.value)
+                  setTriggerPage(1)
+                  setRulePage(1)
+                }}
+              />
+            </div>
           </div>
-          <div className="subTitle">触发敏感词重跑的字段</div>
-          <table>
-            <thead>
-              <tr>
-                <th>字段</th>
-                <th>原因</th>
-                <th>影响</th>
-              </tr>
-            </thead>
-            <tbody>
-              {triggerRows.map((item) => (
-                <tr key={item.field}>
-                  <td>{item.field}</td>
-                  <td>{item.reason}</td>
-                  <td>{item.impact}</td>
+          <div className="card" style={{ marginBottom: 16 }}>
+            <div className="subTitle">触发敏感词重跑的字段</div>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 12, marginBottom: 12 }}>
+              <input placeholder="字段名称" />
+              <input placeholder="触发原因" />
+              <input placeholder="影响说明" />
+              <button onClick={() => handleAddFactor('触发字段配置')}>提交新增</button>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>字段</th>
+                  <th>原因</th>
+                  <th>影响</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          <Pager page={triggerPage} pageSize={pageSize} total={filteredTriggerFields.length} onPage={setTriggerPage} />
+              </thead>
+              <tbody>
+                {triggerRows.map((item) => (
+                  <tr key={item.field}>
+                    <td>{item.field}</td>
+                    <td>{item.reason}</td>
+                    <td>{item.impact}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <Pager page={triggerPage} pageSize={pageSize} total={filteredTriggerFields.length} onPage={setTriggerPage} />
+          </div>
 
-          <div className="divider" />
-
-          <div className="subTitle">风险规则</div>
-          <table>
-            <thead>
-              <tr>
-                <th>规则条件</th>
-                <th>触发动作</th>
-                <th>作用范围</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ruleRows.map((item, index) => (
-                <tr key={`${item.rule}-${index}`}>
-                  <td>{item.rule}</td>
-                  <td>{item.action}</td>
-                  <td>{item.scope}</td>
+          <div className="card">
+            <div className="subTitle">风险规则</div>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 12, marginBottom: 12 }}>
+              <input placeholder="规则条件" />
+              <input placeholder="触发动作" />
+              <input placeholder="作用范围" />
+              <button onClick={() => handleAddFactor('风险规则配置')}>提交新增</button>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>规则条件</th>
+                  <th>触发动作</th>
+                  <th>作用范围</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          <Pager page={rulePage} pageSize={pageSize} total={filteredRiskRules.length} onPage={setRulePage} />
+              </thead>
+              <tbody>
+                {ruleRows.map((item, index) => (
+                  <tr key={`${item.rule}-${index}`}>
+                    <td>{item.rule}</td>
+                    <td>{item.action}</td>
+                    <td>{item.scope}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <Pager page={rulePage} pageSize={pageSize} total={filteredRiskRules.length} onPage={setRulePage} />
+          </div>
         </div>
       )}
     </div>
