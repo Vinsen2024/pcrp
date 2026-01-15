@@ -317,6 +317,32 @@ export function ReviewPage() {
   const hasMachineReview = machineFindings.length > 0 || Boolean(task?.machineResult) || Boolean(aiSummary)
   const remainingQuota = machineConfig ? Math.max(0, machineConfig.quota - machineConfig.usedCount) : 0
   const canRunMachineReview = Boolean(machineConfig?.enabled) && remainingQuota > 0
+  const platformToggleLabel = platformEnabled ? '关闭平台数据' : '启用平台数据'
+  const coverNode = task?.book?.coverUrl ? (
+    <img
+      className="thumb"
+      src={task.book.coverUrl}
+      alt="封面"
+      style={{ cursor: 'zoom-in' }}
+      onClick={() => setCoverOpen(true)}
+    />
+  ) : (
+    <div
+      className="thumb"
+      style={{
+        width: 96,
+        height: 96,
+        border: '1px dashed #ddd',
+        borderRadius: 10,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        color: '#888'
+      }}
+    >
+      无封面
+    </div>
+  )
 
   return (
     <div>
@@ -338,33 +364,7 @@ export function ReviewPage() {
             <span className="badge" style={{ position: 'absolute', top: 12, right: 12 }}>来源：{task?.source || '-'}</span>
             <div className="sectionTitle">图书基本信息</div>
             <div className="row" style={{ alignItems: 'flex-start' }}>
-              <div>
-                {task?.book?.coverUrl ? (
-                  <img
-                    className="thumb"
-                    src={task.book.coverUrl}
-                    alt="封面"
-                    style={{ cursor: 'zoom-in' }}
-                    onClick={() => setCoverOpen(true)}
-                  />
-                ) : (
-                  <div
-                    className="thumb"
-                    style={{
-                      width: 96,
-                      height: 96,
-                      border: '1px dashed #ddd',
-                      borderRadius: 10,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: '#888'
-                    }}
-                  >
-                    无封面
-                  </div>
-                )}
-              </div>
+              <div>{coverNode}</div>
               <div style={{ flex: 1, minWidth: 260 }}>
                 <div className="grid2">
                   <div>
@@ -409,7 +409,7 @@ export function ReviewPage() {
                 disabled={platformLoading}
                 onClick={() => togglePlatformEnhancement(!platformEnabled)}
               >
-                {platformEnabled ? '关闭平台数据' : '启用平台数据'}
+                {platformToggleLabel}
               </button>
             </div>
             <div className="small" style={{ marginTop: 6 }}>
@@ -528,7 +528,7 @@ export function ReviewPage() {
                   </tbody>
                 </table>
               </div>
-            </div>
+            )}
 
             <div style={{ marginTop: 8 }}>
               <div className="subTitle">机审命中</div>
