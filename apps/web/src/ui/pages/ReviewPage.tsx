@@ -11,6 +11,7 @@ type RecordHistoryItem = {
   id: number
   humanResult: string
   passType: string
+  reviewType?: string | null
   sensitiveReason?: string | null
   reviewer: string
   createdAt: string
@@ -38,6 +39,7 @@ export function ReviewPage() {
   const [platformInfo, setPlatformInfo] = useState<PlatformBookResponse | null>(null)
   const [platformLoading, setPlatformLoading] = useState(false)
   const [platformErr, setPlatformErr] = useState('')
+  const [platformImageIndex, setPlatformImageIndex] = useState(0)
 
   const [humanResult, setHumanResult] = useState('')
   const [decision, setDecision] = useState<'PASS' | 'PASS_AFTER_HANDLE' | 'REJECT'>('PASS')
@@ -76,6 +78,7 @@ export function ReviewPage() {
   const handleEnabled = decision === 'PASS_AFTER_HANDLE'
 
   const machineRisk = useMemo(() => toRiskLevel(task?.machineResult || ''), [task?.machineResult])
+  const machineRiskCategories = useMemo(() => toMachineRiskCategories(machineFindings), [machineFindings])
 
   const entityOptions = useMemo(() => {
     if (!task?.book) return []
@@ -86,6 +89,14 @@ export function ReviewPage() {
   }, [task?.book])
 
   const aiSignals = useMemo(() => signals.filter((s) => s.dimension === 'AI_SEMANTIC'), [signals])
+  const sensitiveTopicSignals = useMemo(
+    () => signals.filter((s) => ['SENSITIVE_TOPIC', 'SENSITIVE_THEME'].includes(s.dimension)),
+    [signals]
+  )
+  const sensitiveImageSignals = useMemo(
+    () => signals.filter((s) => ['SENSITIVE_IMAGE', 'IMAGE'].includes(s.dimension)),
+    [signals]
+  )
   const machineCategories = useMemo(
     () => Array.from(new Set(machineFindings.map((finding) => finding.category))).filter(Boolean),
     [machineFindings]
@@ -94,6 +105,9 @@ export function ReviewPage() {
     () => (machineCategoryFilter ? machineFindings.filter((finding) => finding.category === machineCategoryFilter) : machineFindings),
     [machineCategoryFilter, machineFindings]
   )
+  const platformImageList = useMemo(() => getPlatformImages(platformInfo), [platformInfo])
+  const platformCover = useMemo(() => getPlatformCover(platformInfo), [platformInfo])
+  const platformFields = useMemo(() => getPlatformFields(platformInfo), [platformInfo])
 
   useEffect(() => {
     let cancelled = false
@@ -126,6 +140,7 @@ export function ReviewPage() {
               id: r.id,
               humanResult: r.decision,
               passType: r.passType,
+              reviewType: r.reviewType || r.reviewMode || null,
               sensitiveReason: r.remark,
               reviewer: r.reviewer,
               createdAt: r.createdAt,
@@ -416,29 +431,80 @@ export function ReviewPage() {
                     {platformInfo.source === 'NONE' ? (
                       <div className="small">平台主库暂无该书，已进入定制增强流程。</div>
                     ) : (
-                      <div className="grid2">
-                        {(platformInfo.fields || []).map((field) => (
-                          <div key={field.key}>
-                            <div className="small">{field.label}</div>
-                            <div>{platformInfo.data?.[field.key] || '-'}</div>
+                      <>
+                        <div className="row" style={{ alignItems: 'flex-start', gap: 16 }}>
+                          <div>
+                            {platformCover ? (
+                              <img className="thumb" src={platformCover} alt="平台封面" />
+                            ) : (
+                              <div
+                                className="thumb"
+                                style={{
+                                  width: 96,
+                                  height: 96,
+                                  border: '1px dashed #ddd',
+                                  borderRadius: 10,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  color: '#888'
+                                }}
+                              >
+                                无封面
+                              </div>
+                            )}
                           </div>
-                        ))}
-                      </div>
+                          <div style={{ flex: 1 }} className="grid2">
+                            {platformFields.map((field) => (
+                              <div key={field.label}>
+                                <div className="small">{field.label}</div>
+                                <div>{field.value || '-'}</div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div style={{ marginTop: 16 }}>
+                          <div className="subTitle">内页图</div>
+                          {platformImageList.length === 0 && <div className="small">暂无内页图</div>}
+                          {platformImageList.length > 0 && (
+                            <div style={{ marginTop: 8 }}>
+                              <div className="row" style={{ alignItems: 'center', gap: 12 }}>
+                                <button
+                                  disabled={platformImageIndex === 0}
+                                  onClick={() => setPlatformImageIndex((prev) => Math.max(0, prev - 1))}
+                                >
+                                  上一张
+                                </button>
+                                <div className="small">第 {platformImageIndex + 1} / {platformImageList.length} 张</div>
+                                <button
+                                  disabled={platformImageIndex === platformImageList.length - 1}
+                                  onClick={() => setPlatformImageIndex((prev) => Math.min(platformImageList.length - 1, prev + 1))}
+                                >
+                                  下一张
+                                </button>
+                              </div>
+                              <div style={{ marginTop: 10 }}>
+                                <img
+                                  src={platformImageList[platformImageIndex]}
+                                  alt={`内页图 ${platformImageIndex + 1}`}
+                                  style={{ maxWidth: '100%', borderRadius: 12, border: '1px solid #eee' }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </>
                     )}
                   </>
                 )}
               </div>
             )}
           </div>
-
           <div className="card">
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <div className="sectionTitle">历史审读记录</div>
-              <div className="small">最近 10 条</div>
-            </div>
-            {historyErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{historyErr}</div>}
-            {!historyErr && history.length === 0 && (
-              <div className="small" style={{ marginTop: 6 }}>暂无历史记录</div>
+            <div className="sectionTitle">机审信息</div>
+            {!task?.machineResult && machineFindings.length === 0 && signals.length === 0 && (
+              <div className="small" style={{ marginTop: 6 }}>未启用机审或暂无机审信息。</div>
             )}
 
             {history.length > 0 && (
@@ -462,11 +528,7 @@ export function ReviewPage() {
                   </tbody>
                 </table>
               </div>
-            )}
-          </div>
-
-          <div className="card">
-            <div className="sectionTitle">风险点</div>
+            </div>
 
             <div style={{ marginTop: 8 }}>
               <div className="subTitle">机审命中</div>
@@ -535,35 +597,24 @@ export function ReviewPage() {
             </div>
 
             <div style={{ marginTop: 16 }}>
-              <div className="subTitle">图片证据</div>
-              <div className="small" style={{ marginTop: 4 }}>可本地上传，也可用手机扫码拍照上传（推荐）。</div>
-
-              <div style={{ marginTop: 10 }} className="row">
-                <input type="file" accept="image/*" onChange={(e) => uploadLocal(e.target.files?.[0] || null)} />
-                {uploadSession && (
-                  <div style={{ marginLeft: 'auto' }} className="small">
-                    会话有效期至：{new Date(uploadSession.expireAt).toLocaleTimeString()}
-                  </div>
-                )}
+              <div className="subTitle">命中敏感主题</div>
+              <div className="row" style={{ marginTop: 6, flexWrap: 'wrap', gap: 8 }}>
+                {sensitiveTopicSignals.length === 0 && <div className="small">暂无敏感主题</div>}
+                {sensitiveTopicSignals.map((signal) => (
+                  <span key={signal.id} className="pill">{formatSignalText(signal)}</span>
+                ))}
               </div>
+            </div>
 
-              {uploadSession && (
-                <div style={{ marginTop: 12 }}>
-                  <div className="small">手机微信扫一扫：</div>
-                  <div style={{ marginTop: 8, display: 'inline-block', padding: 10, border: '1px solid #eee', borderRadius: 12 }}>
-                    <QRCode value={uploadSession.mobileUrl} size={140} />
-                  </div>
-                  <div className="small" style={{ marginTop: 8, wordBreak: 'break-all' }}>{uploadSession.mobileUrl}</div>
-                </div>
-              )}
-
-              <div style={{ marginTop: 12 }} className="row">
-                {attachments.map((a) => (
-                  <a key={a.id} href={a.url} target="_blank" rel="noreferrer">
-                    <img className="thumb" src={a.url} />
+            <div style={{ marginTop: 16 }}>
+              <div className="subTitle">敏感图片</div>
+              <div className="row" style={{ marginTop: 8 }}>
+                {getSensitiveImages(sensitiveImageSignals).length === 0 && <div className="small">暂无敏感图片</div>}
+                {getSensitiveImages(sensitiveImageSignals).map((url, idx) => (
+                  <a key={`${url}-${idx}`} href={url} target="_blank" rel="noreferrer">
+                    <img className="thumb" src={url} alt="敏感图片" />
                   </a>
                 ))}
-                {attachments.length === 0 && <div className="small">暂无图片</div>}
               </div>
             </div>
           </div>
@@ -571,15 +622,22 @@ export function ReviewPage() {
 
         <div className="reviewColumn">
           <div className="card">
-            <div className="sectionTitle">风险等级</div>
+            <div className="sectionTitle">人审操作</div>
             <div className="row" style={{ marginTop: 10 }}>
               <div style={{ flex: 1 }}>
-                <div className="small">机审定级</div>
-                <div style={{ fontWeight: 700 }}>{machineRisk.level}</div>
-                <div className="small">{machineRisk.code}</div>
+                <div className="small">敏感原因</div>
+                <select value={sensitiveReason} onChange={(e) => setSensitiveReason(e.target.value)} style={{ width: '100%' }}>
+                  <option value="">请选择</option>
+                  {(dicts.sensitive_reason || []).map((d) => (
+                    <option key={d.code} value={d.code}>{d.name}</option>
+                  ))}
+                </select>
               </div>
+            </div>
+
+            <div className="row" style={{ marginTop: 10 }}>
               <div style={{ flex: 1 }}>
-                <div className="small">人工定级</div>
+                <div className="small">敏感等级</div>
                 <select value={humanResult} onChange={(e) => setHumanResult(e.target.value)} style={{ width: '100%' }}>
                   <option value="">请选择</option>
                   {(dicts.human_result || []).map((d) => (
@@ -587,26 +645,12 @@ export function ReviewPage() {
                   ))}
                 </select>
               </div>
-            </div>
-          </div>
-
-          <div className="card">
-            <div className="sectionTitle">审读结果</div>
-            <div className="row" style={{ marginTop: 10 }}>
               <div style={{ flex: 1 }}>
                 <div className="small">审读结果*</div>
                 <select value={decision} onChange={(e) => setDecision(e.target.value as any)} style={{ width: '100%' }}>
                   <option value="PASS">通过</option>
                   <option value="PASS_AFTER_HANDLE">处置后通过</option>
                   <option value="REJECT">不通过</option>
-                </select>
-              </div>
-              <div style={{ flex: 1 }}>
-                <div className="small">通过方式*</div>
-                <select value={passType} onChange={(e) => setPassType(e.target.value)} style={{ width: '100%' }}>
-                  {(dicts.pass_type || []).map((d) => (
-                    <option key={d.code} value={d.code}>{d.name}</option>
-                  ))}
                 </select>
               </div>
             </div>
@@ -657,7 +701,7 @@ export function ReviewPage() {
             )}
 
             <div style={{ marginTop: 12 }}>
-              <div className="small">备注</div>
+              <div className="small">人工审读备注</div>
               <textarea style={{ width: '100%', minHeight: 80 }} value={remark} onChange={(e) => setRemark(e.target.value)} />
             </div>
           </div>
@@ -729,6 +773,102 @@ function toRiskLevel(code: string) {
   if (v.includes('HIGH') || v.includes('BLACK')) return { level: '高', code }
   if (v.includes('MEDIUM') || v.includes('GRAY') || v.includes('YELLOW')) return { level: '中', code }
   return { level: '低', code }
+}
+
+function toMachineRiskCategories(findings: MachineReviewFinding[]) {
+  const categories = new Set<string>()
+  findings.forEach((finding) => {
+    const mapped = mapCategoryToRiskType(finding.category)
+    if (mapped) categories.add(mapped)
+  })
+  return Array.from(categories)
+}
+
+function mapCategoryToRiskType(category: string) {
+  if (!category) return ''
+  if (category.includes('政治')) return '政治'
+  if (category.includes('宗教')) return '宗教'
+  if (category.includes('暴力')) return '暴力'
+  if (category.includes('色情')) return '色情'
+  if (category.includes('低俗')) return '低俗'
+  return '其它'
+}
+
+function formatSignalText(signal: RiskSignal) {
+  const evidence = signal.evidence as any
+  return String(evidence?.topic || evidence?.theme || evidence?.term || evidence?.text || signal.dimension)
+}
+
+function getSensitiveImages(signals: RiskSignal[]) {
+  const urls: string[] = []
+  signals.forEach((signal) => {
+    const evidence = signal.evidence as any
+    const candidates = [evidence?.url, evidence?.imageUrl, evidence?.image, evidence?.cover]
+    candidates.filter(Boolean).forEach((item) => {
+      if (typeof item === 'string') urls.push(item)
+      if (Array.isArray(item)) item.filter((x) => typeof x === 'string').forEach((x) => urls.push(x))
+    })
+    if (Array.isArray(evidence?.images)) {
+      evidence.images.filter((x: any) => typeof x === 'string').forEach((x: string) => urls.push(x))
+    }
+  })
+  return Array.from(new Set(urls)).slice(0, 5)
+}
+
+function getPlatformCover(info: PlatformBookResponse | null) {
+  if (!info?.data) return ''
+  const candidates = ['coverUrl', 'cover', 'coverImage', 'cover_image', 'cover_url']
+  for (const key of candidates) {
+    const value = info.data?.[key]
+    if (value) return String(value)
+  }
+  return ''
+}
+
+function getPlatformFields(info: PlatformBookResponse | null) {
+  const data = info?.data || {}
+  const fields = [
+    { label: '书名', keys: ['title', 'bookName', 'name'] },
+    { label: 'ISBN', keys: ['isbn', 'bookNo', 'bookNumber'] },
+    { label: '作者', keys: ['author'] },
+    { label: '出版社', keys: ['publisher'] },
+    { label: '出版时间', keys: ['publishDate', 'publish_date', 'publishTime'] },
+    { label: '装帧', keys: ['binding'] },
+    { label: '页数', keys: ['pages', 'pageCount', 'page_count'] },
+    { label: '内容简介', keys: ['summary', 'contentSummary', 'contentIntro'] },
+    { label: '作者简介', keys: ['authorIntro', 'authorSummary'] },
+    { label: '分类', keys: ['category', 'classification'] },
+    { label: '语种', keys: ['language'] },
+    { label: '丛书', keys: ['series'] },
+    { label: '版次', keys: ['edition'] },
+  ]
+  return fields.map((field) => ({
+    label: field.label,
+    value: field.keys.map((key) => data[key]).find((val) => val) as string | undefined,
+  }))
+}
+
+function getPlatformImages(info: PlatformBookResponse | null) {
+  if (!info?.data) return []
+  const data = info.data
+  const candidates = ['innerPages', 'innerImages', 'pageImages', 'inner_page_images', 'page_images', 'insideImages']
+  for (const key of candidates) {
+    const value = data[key]
+    if (!value) continue
+    if (Array.isArray(value)) {
+      return value.filter((item) => typeof item === 'string').slice(0, 5) as string[]
+    }
+    if (typeof value === 'string') {
+      try {
+        const parsed = JSON.parse(value)
+        if (Array.isArray(parsed)) {
+          return parsed.filter((item) => typeof item === 'string').slice(0, 5)
+        }
+      } catch {}
+      return value.split(',').map((item) => item.trim()).filter(Boolean).slice(0, 5)
+    }
+  }
+  return []
 }
 
 function SensitiveTermEditor(props: {
