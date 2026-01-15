@@ -528,7 +528,7 @@ export function ReviewPage() {
                   </tbody>
                 </table>
               </div>
-            </div>
+            )}
 
             <div style={{ marginTop: 8 }}>
               <div className="subTitle">机审命中</div>
