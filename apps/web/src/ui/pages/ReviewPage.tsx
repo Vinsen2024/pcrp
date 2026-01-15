@@ -398,7 +398,7 @@ export function ReviewPage() {
                   <span className="badge">状态：{task?.status || '-'}</span>
                 </div>
               </div>
-            </div>
+            )}
           </div>
 
           <div className="card">
@@ -411,7 +411,7 @@ export function ReviewPage() {
               >
                 {platformEnabled ? '关闭平台数据' : '启用平台数据'}
               </button>
-            </div>
+            )}
             <div className="small" style={{ marginTop: 6 }}>
               启用后系统会在审读中补充平台主库信息，不会覆盖用户导入数据，并生成可计费的调用记录。
             </div>
@@ -528,7 +528,7 @@ export function ReviewPage() {
                   </tbody>
                 </table>
               </div>
-            </div>
+            )}
 
             <div style={{ marginTop: 8 }}>
               <div className="subTitle">机审命中</div>
