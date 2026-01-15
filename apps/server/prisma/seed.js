@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { randomUUID } from "crypto";
 const prisma = new PrismaClient();
 
 async function main() {
@@ -32,11 +33,20 @@ async function main() {
     skipDuplicates: true
   });
 
+  const existingConfig = await prisma.machineReviewConfig.findFirst();
+  if (!existingConfig) {
+    await prisma.machineReviewConfig.create({
+      data: { enabled: true, autoRun: true, quota: 20, usedCount: 0 }
+    });
+  }
+
   await prisma.book.createMany({
     data: [
-      { isbn: "9787111122334", title: "示例图书A", author: "作者A", publisher: "出版社A", publishDate: "2024-01", binding: "精装" },
-      { isbn: "9787111456789", title: "示例图书B", author: "作者B", publisher: "出版社B", publishDate: "2023-11", binding: "平装" },
-      { isbn: "9787300000001", title: "示例图书C", author: "作者C", publisher: "出版社C", publishDate: "2022-05", binding: "平装" }
+      { isbn: "9787111122334", title: "示例图书A", author: "作者A", publisher: "出版社A", publishDate: "2024-01", binding: "精装", coverUrl: "https://placehold.co/160x220/png?text=Cover+A" },
+      { isbn: "9787111456789", title: "示例图书B", author: "作者B", publisher: "出版社B", publishDate: "2023-11", binding: "平装", coverUrl: "https://placehold.co/160x220/png?text=Cover+B" },
+      { isbn: "9787300000001", title: "示例图书C", author: "作者C", publisher: "出版社C", publishDate: "2022-05", binding: "平装", coverUrl: "https://placehold.co/160x220/png?text=Cover+C" },
+      { isbn: "9787000000002", title: "示例图书D", author: "作者D", publisher: "出版社D", publishDate: "2024-03", binding: "精装", coverUrl: "https://placehold.co/160x220/png?text=Cover+D" },
+      { isbn: "9787000000003", title: "示例图书E", author: "作者E", publisher: "出版社E", publishDate: "2023-07", binding: "平装", coverUrl: "https://placehold.co/160x220/png?text=Cover+E" }
     ],
     skipDuplicates: true
   });
@@ -70,6 +80,20 @@ async function main() {
           category: "进口图书",
           series: "示例丛书",
           edition: "第2版"
+        }
+      },
+      {
+        isbn: "9787000000002",
+        data: {
+          title: "示例图书D（平台主库）",
+          author: "作者D",
+          publisher: "出版社D",
+          publishDate: "2024-03",
+          binding: "精装",
+          language: "中文",
+          category: "科技图书",
+          series: "测试丛书",
+          edition: "第1版"
         }
       }
     ],
@@ -207,11 +231,135 @@ async function main() {
       sensitiveReason: null,
       sensitiveTerms: [],
       sensitiveEntities: [],
+      sensitiveTopics: [],
       handleActions: {},
       passType: "ONCE",
       remark: "实物抽检记录",
       reviewer: "审读员B"
     }
+  });
+
+  // Review page sample tasks
+  const sampleTaskWithMachine = await prisma.reviewTask.create({
+    data: {
+      taskType: "ORDER",
+      source: "ERP",
+      status: "PENDING",
+      isbn: "9787000000002",
+      machineResult: "YELLOW_1",
+      usePlatformData: true
+    }
+  });
+
+  const sampleTaskNoMachine = await prisma.reviewTask.create({
+    data: {
+      taskType: "ORDER",
+      source: "RBS",
+      status: "PENDING",
+      isbn: "9787000000003",
+      machineResult: null,
+      usePlatformData: false
+    }
+  });
+
+  const sampleJob = await prisma.machineReviewJob.create({
+    data: {
+      taskId: sampleTaskWithMachine.id,
+      status: "DONE",
+      triggeredBy: "seed",
+      ruleVersion: "v1",
+      model: "rule-based",
+      summary: { totalHits: 2, categories: { 政治: 1, 宗教: 1 } },
+      startedAt: new Date(),
+      finishedAt: new Date()
+    }
+  });
+
+  await prisma.machineReviewFinding.createMany({
+    data: [
+      {
+        jobId: sampleJob.id,
+        taskId: sampleTaskWithMachine.id,
+        source: "TEXT",
+        category: "政治",
+        term: "敏感词A",
+        variant: null,
+        context: "……涉及敏感词A的上下文示例……",
+        chapter: "第一章",
+        page: "12",
+        paragraph: "3",
+        offsetStart: 120,
+        offsetEnd: 126
+      },
+      {
+        jobId: sampleJob.id,
+        taskId: sampleTaskWithMachine.id,
+        source: "TEXT",
+        category: "宗教",
+        term: "敏感词B",
+        variant: "敏感词B",
+        context: "……涉及敏感词B的上下文示例……",
+        chapter: "第二章",
+        page: "45",
+        paragraph: "1",
+        offsetStart: 300,
+        offsetEnd: 306
+      }
+    ]
+  });
+
+  await prisma.riskSignal.create({
+    data: {
+      isbn: sampleTaskWithMachine.isbn,
+      dimension: "AI_SEMANTIC",
+      evidence: { text: "AI提示：该书在政治与宗教类敏感项上有命中，建议关注对应章节。" },
+      source: "ai",
+      severity: "medium"
+    }
+  });
+
+  const sampleSessionA = randomUUID();
+  const sampleSessionB = randomUUID();
+  const expireAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+  await prisma.uploadSession.createMany({
+    data: [
+      { id: sampleSessionA, expireAt, boundTaskId: sampleTaskWithMachine.id, createdBy: "seed" },
+      { id: sampleSessionB, expireAt, boundTaskId: sampleTaskNoMachine.id, createdBy: "seed" }
+    ]
+  });
+
+  await prisma.reviewAttachment.createMany({
+    data: [
+      {
+        uploadSessionId: sampleSessionA,
+        cosKey: "seed/evidence-1.png",
+        url: "https://placehold.co/300x200/png?text=Evidence+1",
+        mime: "image/png",
+        size: 12345
+      },
+      {
+        uploadSessionId: sampleSessionA,
+        cosKey: "seed/evidence-2.png",
+        url: "https://placehold.co/300x200/png?text=Evidence+2",
+        mime: "image/png",
+        size: 12345
+      },
+      {
+        uploadSessionId: sampleSessionB,
+        cosKey: "seed/evidence-3.png",
+        url: "https://placehold.co/300x200/png?text=Evidence+3",
+        mime: "image/png",
+        size: 12345
+      },
+      {
+        uploadSessionId: sampleSessionB,
+        cosKey: "seed/evidence-4.png",
+        url: "https://placehold.co/300x200/png?text=Evidence+4",
+        mime: "image/png",
+        size: 12345
+      }
+    ]
   });
 
   // --- init admin user (username/password login) ---

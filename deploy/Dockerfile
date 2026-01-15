@@ -18,6 +18,7 @@ RUN npm config set registry https://registry.npmmirror.com \
 # Install deps per app (no root lockfile required)
 COPY apps/web/package*.json apps/web/
 COPY apps/server/package*.json apps/server/
+COPY apps/server/prisma apps/server/prisma
 RUN npm --prefix apps/web install --legacy-peer-deps
 RUN npm --prefix apps/server install --legacy-peer-deps
 
@@ -39,11 +40,11 @@ RUN apt-get update -y \
 
 WORKDIR /app/apps/server
 COPY --from=builder /app/apps/server/package*.json ./
+COPY --from=builder /app/apps/server/prisma ./prisma
 RUN npm config set registry https://registry.npmmirror.com \
  && npm install --omit=dev --legacy-peer-deps
 
 COPY --from=builder /app/apps/server/src ./src
-COPY --from=builder /app/apps/server/prisma ./prisma
 COPY --from=builder /app/apps/web/dist /app/apps/web/dist
 
 EXPOSE 3000
