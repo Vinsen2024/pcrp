@@ -17,6 +17,8 @@ import files from "./files.js";
 import dashboard from "./dashboard.js";
 import imports from "./imports.js";
 import ai from "./ai.js";
+import sensitiveTerms from "./sensitiveTerms.js";
+import machineReview from "./machineReview.js";
 
 const router = express.Router();
 
@@ -42,5 +44,7 @@ router.use("/dashboard", dashboard);
 router.use("/import", imports);
 router.use("/import", imports);
 router.use("/ai", ai);
+router.use("/sensitive-terms", sensitiveTerms);
+router.use("/machine-review", machineReview);
 
 export default router;

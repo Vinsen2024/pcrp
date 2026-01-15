@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import QRCode from 'qrcode.react'
 import { apiGet, apiPost } from '../../api/client'
-import type { AiConfig, Attachment, DictItem, PlatformBookResponse, RiskSignal, TaskItem, UploadSessionResp } from '../../types/dto'
+import type { AiConfig, Attachment, DictItem, MachineReviewFinding, PlatformBookResponse, RiskSignal, TaskItem, UploadSessionResp } from '../../types/dto'
 import { parsePages } from '../../utils/parsePages'
 
 type DictsResp = Record<string, DictItem[]>
@@ -60,6 +60,9 @@ export function ReviewPage() {
 
   const [signals, setSignals] = useState<RiskSignal[]>([])
   const [signalsErr, setSignalsErr] = useState('')
+  const [machineFindings, setMachineFindings] = useState<MachineReviewFinding[]>([])
+  const [machineFindingsErr, setMachineFindingsErr] = useState('')
+  const [machineFeedbackBusyId, setMachineFeedbackBusyId] = useState<number | null>(null)
 
   const [aiLoading, setAiLoading] = useState(false)
   const [aiErr, setAiErr] = useState('')
@@ -124,6 +127,13 @@ export function ReviewPage() {
           if (!cancelled) setSignals(signalResp.items || [])
         } catch (signalError: any) {
           if (!cancelled) setSignalsErr(signalError?.message || '加载风险信号失败')
+        }
+
+        try {
+          const findingsResp = await apiGet<{ items: MachineReviewFinding[] }>(`/api/machine-review/findings?taskId=${t.id}`)
+          if (!cancelled) setMachineFindings(findingsResp.items || [])
+        } catch (findingError: any) {
+          if (!cancelled) setMachineFindingsErr(findingError?.message || '加载机审命中失败')
         }
 
         apiGet<AiConfig>('/api/ai/config')
@@ -197,6 +207,24 @@ export function ReviewPage() {
     const text = String((latest.evidence as any)?.text || '')
     if (text) setAiSummary(text)
   }, [aiSignals])
+
+  async function submitMachineFeedback(finding: MachineReviewFinding, status: 'CONFIRMED' | 'FALSE_POSITIVE') {
+    setMachineFeedbackBusyId(finding.id)
+    setMachineFindingsErr('')
+    try {
+      const resp = await apiPost<{ feedback: MachineReviewFinding['feedback'] }>(
+        `/api/machine-review/findings/${finding.id}/feedback`,
+        { status }
+      )
+      setMachineFindings((prev) =>
+        prev.map((item) => (item.id === finding.id ? { ...item, feedback: resp.feedback || null } : item))
+      )
+    } catch (error: any) {
+      setMachineFindingsErr(error?.message || '提交机审反馈失败')
+    } finally {
+      setMachineFeedbackBusyId(null)
+    }
+  }
 
   async function submit() {
     if (!task) return
@@ -447,6 +475,47 @@ export function ReviewPage() {
             <div className="sectionTitle">风险点</div>
 
             <div style={{ marginTop: 8 }}>
+              <div className="subTitle">机审命中</div>
+              {machineFindingsErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{machineFindingsErr}</div>}
+              {machineFindings.length === 0 && !machineFindingsErr && <div className="small">暂无机审命中</div>}
+              {machineFindings.map((finding) => (
+                <div key={finding.id} className="softPanel" style={{ marginTop: 8 }}>
+                  <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <span className="badge">{finding.category}</span>
+                    <span className="pill">{finding.term}</span>
+                    {finding.variant && <span className="small">变体：{finding.variant}</span>}
+                    <span className="small">来源：{finding.source}</span>
+                  </div>
+                  <div className="small" style={{ marginTop: 4 }}>
+                    位置：{[finding.chapter && `章节 ${finding.chapter}`, finding.page && `页码 ${finding.page}`, finding.paragraph && `段落 ${finding.paragraph}`]
+                      .filter(Boolean)
+                      .join(' / ') || '未知'}
+                  </div>
+                  <div className="small" style={{ marginTop: 4 }}>上下文：{finding.context || '暂无上下文'}</div>
+                  <div className="row" style={{ marginTop: 6, gap: 8 }}>
+                    <button
+                      disabled={machineFeedbackBusyId === finding.id}
+                      onClick={() => submitMachineFeedback(finding, 'CONFIRMED')}
+                    >
+                      确认命中
+                    </button>
+                    <button
+                      disabled={machineFeedbackBusyId === finding.id}
+                      onClick={() => submitMachineFeedback(finding, 'FALSE_POSITIVE')}
+                    >
+                      误报
+                    </button>
+                    {finding.feedback && (
+                      <span className="small">
+                        反馈：{finding.feedback.status === 'CONFIRMED' ? '确认命中' : '误报'}（{finding.feedback.reviewer}）
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ marginTop: 16 }}>
               <div className="subTitle">敏感词</div>
               <div className="row" style={{ marginTop: 6 }}>
                 {sensitiveTerms.length === 0 && <div className="small">暂无敏感词</div>}
