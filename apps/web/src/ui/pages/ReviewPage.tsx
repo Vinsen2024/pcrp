@@ -82,6 +82,14 @@ export function ReviewPage() {
   }, [task?.book])
 
   const aiSignals = useMemo(() => signals.filter((s) => s.dimension === 'AI_SEMANTIC'), [signals])
+  const machineCategories = useMemo(
+    () => Array.from(new Set(machineFindings.map((finding) => finding.category))).filter(Boolean),
+    [machineFindings]
+  )
+  const visibleFindings = useMemo(
+    () => (machineCategoryFilter ? machineFindings.filter((finding) => finding.category === machineCategoryFilter) : machineFindings),
+    [machineCategoryFilter, machineFindings]
+  )
 
   useEffect(() => {
     let cancelled = false
