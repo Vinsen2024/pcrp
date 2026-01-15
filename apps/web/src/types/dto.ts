@@ -50,6 +50,51 @@ export type RiskSignal = {
   createdAt: string
 }
 
+export type MachineReviewConfig = {
+  id: number
+  enabled: boolean
+  autoRun: boolean
+  quota: number
+  usedCount: number
+  updatedAt: string
+}
+
+export type SensitiveTermItem = {
+  id: number
+  term: string
+  category: string
+  version?: string | null
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type MachineReviewFeedback = {
+  id: number
+  reviewer: string
+  status: 'CONFIRMED' | 'FALSE_POSITIVE'
+  note?: string | null
+  createdAt: string
+}
+
+export type MachineReviewFinding = {
+  id: number
+  jobId: number
+  taskId: number
+  source: string
+  category: string
+  term: string
+  variant?: string | null
+  context?: string | null
+  chapter?: string | null
+  page?: string | null
+  paragraph?: string | null
+  offsetStart?: number | null
+  offsetEnd?: number | null
+  createdAt: string
+  feedback?: MachineReviewFeedback | null
+}
+
 export type AiConfig = {
   apiUrl: string
   apiKey: string

@@ -6,7 +6,7 @@ WORKDIR /app
 
 # Install SSL libs required by Prisma engines
 RUN apt-get update -y \
- && apt-get install -y --no-install-recommends openssl ca-certificates \
+ && apt-get install -y --no-install-recommends openssl ca-certificates curl \
  && rm -rf /var/lib/apt/lists/*
 
 # Optional: registry mirror (helps in CN networks)
@@ -34,7 +34,7 @@ ENV NODE_ENV=production
 
 # Install SSL libs required by Prisma engines (runtime)
 RUN apt-get update -y \
- && apt-get install -y --no-install-recommends openssl ca-certificates \
+ && apt-get install -y --no-install-recommends openssl ca-certificates curl \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app/apps/server

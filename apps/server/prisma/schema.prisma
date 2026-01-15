@@ -49,6 +49,7 @@ model ReviewTask {
   createdAt     DateTime @default(now())
 
   records ReviewRecord[]
+  machineReviewJobs MachineReviewJob[]
 }
 
 model ReviewRecord {
@@ -104,6 +105,81 @@ model RiskSignal {
   record ReviewRecord? @relation(fields: [recordId], references: [id])
 
   @@index([isbn, createdAt])
+}
+
+model MachineReviewPolicy {
+  id        Int      @id @default(autoincrement())
+  enabled   Boolean  @default(true)
+  autoRun   Boolean  @default(true)
+  quota     Int      @default(9999)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SensitiveTerm {
+  id        Int      @id @default(autoincrement())
+  term      String
+  category  String
+  version   String?
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([category])
+  @@index([term])
+}
+
+model MachineReviewJob {
+  id          Int      @id @default(autoincrement())
+  taskId      Int
+  status      String   // PENDING / RUNNING / DONE / FAILED
+  triggeredBy String
+  ruleVersion String?
+  model       String?
+  summary     Json?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  error       String?
+  createdAt   DateTime @default(now())
+
+  task     ReviewTask             @relation(fields: [taskId], references: [id])
+  findings MachineReviewFinding[]
+
+  @@index([taskId, createdAt])
+}
+
+model MachineReviewFinding {
+  id          Int      @id @default(autoincrement())
+  jobId       Int
+  taskId      Int
+  source      String   // TEXT / OCR
+  category    String
+  term        String
+  variant     String?
+  context     String?
+  chapter     String?
+  page        String?
+  paragraph   String?
+  offsetStart Int?
+  offsetEnd   Int?
+  createdAt   DateTime @default(now())
+
+  job       MachineReviewJob        @relation(fields: [jobId], references: [id])
+  task      ReviewTask              @relation(fields: [taskId], references: [id])
+  feedbacks MachineReviewFeedback[]
+
+  @@index([taskId, createdAt])
+}
+
+model MachineReviewFeedback {
+  id        Int      @id @default(autoincrement())
+  findingId Int
+  reviewer  String
+  status    String   // CONFIRMED / FALSE_POSITIVE
+  note      String?
+  createdAt DateTime @default(now())
+
+  finding MachineReviewFinding @relation(fields: [findingId], references: [id])
 }
 
 model UploadSession {
