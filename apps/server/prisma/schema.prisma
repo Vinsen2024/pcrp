@@ -50,6 +50,7 @@ model ReviewTask {
 
   records ReviewRecord[]
   machineReviewJobs MachineReviewJob[]
+  machineReviewFindings MachineReviewFinding[]
 }
 
 model ReviewRecord {
