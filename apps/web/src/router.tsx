@@ -11,6 +11,7 @@ import { AdminUsersPage } from './ui/pages/AdminUsersPage'
 import { ReviewPage } from './ui/pages/ReviewPage'
 import { AdminAiConfigPage } from './ui/pages/AdminAiConfigPage'
 import { RiskFactorsPage } from './ui/pages/RiskFactorsPage'
+import { PlatformMasterDataPage } from './ui/pages/PlatformMasterDataPage'
 import { isLoggedIn } from './utils/auth'
 
 function RequireAuth() {
@@ -37,6 +38,7 @@ export function AppRouter() {
           <Route path="/admin/users" element={<AdminUsersPage />} />
           <Route path="/admin/ai-config" element={<AdminAiConfigPage />} />
           <Route path="/admin/risk-factors" element={<RiskFactorsPage />} />
+          <Route path="/admin/platform-master-data" element={<PlatformMasterDataPage />} />
         </Route>
       </Route>
 

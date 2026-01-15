@@ -66,6 +66,10 @@ export function AppLayout() {
               <span className="navTitle">Risk Factors</span>
               <span className="navSub">风险要素管理</span>
             </NavLink>
+            <NavLink to="/admin/platform-master-data" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">Platform Master Data</span>
+              <span className="navSub">平台主数据</span>
+            </NavLink>
           </>
         ) : null}
       </aside>
