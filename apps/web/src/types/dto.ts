@@ -76,6 +76,15 @@ export type MachineReviewFinding = {
   feedback?: MachineReviewFeedback | null
 }
 
+export type MachineReviewConfig = {
+  id: number
+  enabled: boolean
+  autoRun: boolean
+  quota: number
+  usedCount: number
+  updatedAt: string
+}
+
 export type AiConfig = {
   apiUrl: string
   apiKey: string
