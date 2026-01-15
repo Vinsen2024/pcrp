@@ -42,6 +42,7 @@ model ReviewTask {
   status        String   // PENDING / IN_PROGRESS / DONE
   isbn          String
   machineResult String?
+  usePlatformData Boolean @default(false)
   orderItemId   Int?
   lockedBy      String?
   lockedAt      DateTime?
@@ -180,4 +181,46 @@ model User {
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+}
+
+model PlatformBookField {
+  id        Int      @id @default(autoincrement())
+  key       String   @unique
+  label     String
+  dataType  String
+  enabled   Boolean  @default(true)
+  sort      Int      @default(0)
+  createdAt DateTime @default(now())
+}
+
+model PlatformBook {
+  id        Int      @id @default(autoincrement())
+  isbn      String   @unique
+  data      Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model PlatformBookPending {
+  id        Int      @id @default(autoincrement())
+  isbn      String
+  data      Json
+  source    String   // SCRAPE / MANUAL
+  status    String   // PENDING / CONFIRMED / REJECTED
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isbn, status])
+}
+
+model PlatformDataUsage {
+  id         Int      @id @default(autoincrement())
+  taskId     Int?
+  isbn       String
+  mode       String   // MASTER_DB / SCRAPE
+  status     String   // HIT / PENDING
+  billable   Boolean  @default(true)
+  operator   String
+  fieldsUsed Json?
+  createdAt  DateTime @default(now())
 }

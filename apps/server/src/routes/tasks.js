@@ -80,6 +80,7 @@ router.get("/", async (req, res) => {
     source: t.source,
     status: t.status,
     isbn: t.isbn,
+    usePlatformData: t.usePlatformData,
     book: bookMap.get(t.isbn) ? {
       title: bookMap.get(t.isbn).title,
       author: bookMap.get(t.isbn).author,
@@ -117,6 +118,7 @@ router.get("/:taskId", async (req, res) => {
     source: task.source,
     status: task.status,
     isbn: task.isbn,
+    usePlatformData: task.usePlatformData,
     book: book ? {
       title: book.title,
       author: book.author,

@@ -41,6 +41,41 @@ async function main() {
     skipDuplicates: true
   });
 
+  await prisma.platformBookField.createMany({
+    data: [
+      { key: "title", label: "书名", dataType: "text", sort: 1 },
+      { key: "author", label: "作者/编者", dataType: "text", sort: 2 },
+      { key: "publisher", label: "出版社", dataType: "text", sort: 3 },
+      { key: "publishDate", label: "出版时间", dataType: "text", sort: 4 },
+      { key: "binding", label: "装帧", dataType: "text", sort: 5 },
+      { key: "language", label: "语种", dataType: "text", sort: 6 },
+      { key: "category", label: "分类", dataType: "text", sort: 7 },
+      { key: "series", label: "丛书", dataType: "text", sort: 8 },
+      { key: "edition", label: "版次", dataType: "text", sort: 9 }
+    ],
+    skipDuplicates: true
+  });
+
+  await prisma.platformBook.createMany({
+    data: [
+      {
+        isbn: "9787111122334",
+        data: {
+          title: "示例图书A（平台主库）",
+          author: "作者A",
+          publisher: "出版社A",
+          publishDate: "2024-01",
+          binding: "精装",
+          language: "中文",
+          category: "进口图书",
+          series: "示例丛书",
+          edition: "第2版"
+        }
+      }
+    ],
+    skipDuplicates: true
+  });
+
   // Orders
   const order1 = await prisma.order.create({
     data: {
