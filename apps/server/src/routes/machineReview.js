@@ -48,6 +48,33 @@ function normalizeMachineResult(hitCount) {
   return "YELLOW_1";
 }
 
+async function ensureConfig() {
+  const existing = await prisma.machineReviewConfig.findFirst();
+  if (existing) return existing;
+  return prisma.machineReviewConfig.create({
+    data: { enabled: true, autoRun: true, quota: 0, usedCount: 0 }
+  });
+}
+
+router.get("/config", async (req, res) => {
+  const config = await ensureConfig();
+  res.json(config);
+});
+
+router.put("/config", async (req, res) => {
+  const config = await ensureConfig();
+  const { enabled, autoRun, quota } = req.body || {};
+  const updated = await prisma.machineReviewConfig.update({
+    where: { id: config.id },
+    data: {
+      enabled: typeof enabled === "boolean" ? enabled : config.enabled,
+      autoRun: typeof autoRun === "boolean" ? autoRun : config.autoRun,
+      quota: Number.isFinite(Number(quota)) ? Number(quota) : config.quota,
+    },
+  });
+  res.json(updated);
+});
+
 router.get("/jobs", async (req, res) => {
   const taskId = toInt(req.query.taskId, null);
   const page = Math.max(1, toInt(req.query.page, 1));
@@ -143,6 +170,19 @@ router.post("/run", async (req, res) => {
 
   const task = await prisma.reviewTask.findUnique({ where: { id: Number(taskId) } });
   if (!task) return res.status(404).json({ error: "task not found" });
+
+  const config = await ensureConfig();
+  if (!config.enabled) {
+    return res.status(403).json({ error: "machine review disabled" });
+  }
+  if (config.quota > 0 && config.usedCount >= config.quota) {
+    return res.status(403).json({ error: "machine review quota exceeded" });
+  }
+
+  await prisma.machineReviewConfig.update({
+    where: { id: config.id },
+    data: { usedCount: config.usedCount + 1 }
+  });
 
   const job = await prisma.machineReviewJob.create({
     data: {
