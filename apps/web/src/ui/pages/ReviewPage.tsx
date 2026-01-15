@@ -63,7 +63,6 @@ export function ReviewPage() {
   const [machineFindings, setMachineFindings] = useState<MachineReviewFinding[]>([])
   const [machineFindingsErr, setMachineFindingsErr] = useState('')
   const [machineFeedbackBusyId, setMachineFeedbackBusyId] = useState<number | null>(null)
-  const [machineCategoryFilter, setMachineCategoryFilter] = useState('')
 
   const [aiLoading, setAiLoading] = useState(false)
   const [aiErr, setAiErr] = useState('')
@@ -485,20 +484,9 @@ export function ReviewPage() {
 
             <div style={{ marginTop: 8 }}>
               <div className="subTitle">机审命中</div>
-              {machineCategories.length > 0 && (
-                <div className="row" style={{ marginTop: 6 }}>
-                  <div className="small" style={{ width: 120 }}>风险类别</div>
-                  <select value={machineCategoryFilter} onChange={(e) => setMachineCategoryFilter(e.target.value)}>
-                    <option value="">全部</option>
-                    {machineCategories.map((category) => (
-                      <option key={category} value={category}>{category}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
               {machineFindingsErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{machineFindingsErr}</div>}
-              {visibleFindings.length === 0 && !machineFindingsErr && <div className="small">暂无机审命中</div>}
-              {visibleFindings.map((finding) => (
+              {machineFindings.length === 0 && !machineFindingsErr && <div className="small">暂无机审命中</div>}
+              {machineFindings.map((finding) => (
                 <div key={finding.id} className="softPanel" style={{ marginTop: 8 }}>
                   <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                     <span className="badge">{finding.category}</span>

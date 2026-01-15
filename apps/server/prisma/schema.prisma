@@ -107,15 +107,6 @@ model RiskSignal {
   @@index([isbn, createdAt])
 }
 
-model MachineReviewPolicy {
-  id        Int      @id @default(autoincrement())
-  enabled   Boolean  @default(true)
-  autoRun   Boolean  @default(true)
-  quota     Int      @default(9999)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-
 model SensitiveTerm {
   id        Int      @id @default(autoincrement())
   term      String

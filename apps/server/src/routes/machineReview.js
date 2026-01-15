@@ -48,49 +48,6 @@ function normalizeMachineResult(hitCount) {
   return "YELLOW_1";
 }
 
-async function ensurePolicy() {
-  const existing = await prisma.machineReviewPolicy.findFirst();
-  if (existing) return existing;
-  return prisma.machineReviewPolicy.create({
-    data: { enabled: true, autoRun: true, quota: 9999 },
-  });
-}
-
-router.get("/config", async (_req, res) => {
-  const policy = await ensurePolicy();
-  const usedCount = await prisma.machineReviewJob.count();
-  res.json({
-    id: policy.id,
-    enabled: policy.enabled,
-    autoRun: policy.autoRun,
-    quota: policy.quota,
-    usedCount,
-    updatedAt: policy.updatedAt,
-  });
-});
-
-router.put("/config", async (req, res) => {
-  const { enabled, autoRun, quota } = req.body || {};
-  const policy = await ensurePolicy();
-  const updated = await prisma.machineReviewPolicy.update({
-    where: { id: policy.id },
-    data: {
-      enabled: enabled !== undefined ? Boolean(enabled) : policy.enabled,
-      autoRun: autoRun !== undefined ? Boolean(autoRun) : policy.autoRun,
-      quota: quota !== undefined ? Number(quota) : policy.quota,
-    },
-  });
-  const usedCount = await prisma.machineReviewJob.count();
-  res.json({
-    id: updated.id,
-    enabled: updated.enabled,
-    autoRun: updated.autoRun,
-    quota: updated.quota,
-    usedCount,
-    updatedAt: updated.updatedAt,
-  });
-});
-
 router.get("/jobs", async (req, res) => {
   const taskId = toInt(req.query.taskId, null);
   const page = Math.max(1, toInt(req.query.page, 1));
@@ -182,15 +139,6 @@ router.post("/run", async (req, res) => {
   const { taskId, segments, ruleVersion, model, triggeredBy } = req.body || {};
   if (!taskId || !Array.isArray(segments)) {
     return res.status(400).json({ error: "taskId and segments are required" });
-  }
-
-  const policy = await ensurePolicy();
-  if (!policy.enabled) {
-    return res.status(403).json({ error: "machine review disabled" });
-  }
-  const usedCount = await prisma.machineReviewJob.count();
-  if (usedCount >= policy.quota) {
-    return res.status(403).json({ error: "machine review quota exceeded" });
   }
 
   const task = await prisma.reviewTask.findUnique({ where: { id: Number(taskId) } });
