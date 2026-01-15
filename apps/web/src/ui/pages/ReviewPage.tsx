@@ -317,6 +317,32 @@ export function ReviewPage() {
   const hasMachineReview = machineFindings.length > 0 || Boolean(task?.machineResult) || Boolean(aiSummary)
   const remainingQuota = machineConfig ? Math.max(0, machineConfig.quota - machineConfig.usedCount) : 0
   const canRunMachineReview = Boolean(machineConfig?.enabled) && remainingQuota > 0
+  const platformToggleLabel = platformEnabled ? '关闭平台数据' : '启用平台数据'
+  const coverNode = task?.book?.coverUrl ? (
+    <img
+      className="thumb"
+      src={task.book.coverUrl}
+      alt="封面"
+      style={{ cursor: 'zoom-in' }}
+      onClick={() => setCoverOpen(true)}
+    />
+  ) : (
+    <div
+      className="thumb"
+      style={{
+        width: 96,
+        height: 96,
+        border: '1px dashed #ddd',
+        borderRadius: 10,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        color: '#888'
+      }}
+    >
+      无封面
+    </div>
+  )
 
   return (
     <div>
@@ -334,173 +360,20 @@ export function ReviewPage() {
 
       <div className="reviewGrid">
         <div className="reviewColumn">
-          <div className="card" style={{ position: 'relative' }}>
-            <span className="badge" style={{ position: 'absolute', top: 12, right: 12 }}>来源：{task?.source || '-'}</span>
-            <div className="sectionTitle">图书基本信息</div>
-            <div className="row" style={{ alignItems: 'flex-start' }}>
-              <div>
-                {task?.book?.coverUrl ? (
-                  <img
-                    className="thumb"
-                    src={task.book.coverUrl}
-                    alt="封面"
-                    style={{ cursor: 'zoom-in' }}
-                    onClick={() => setCoverOpen(true)}
-                  />
-                ) : (
-                  <div
-                    className="thumb"
-                    style={{
-                      width: 96,
-                      height: 96,
-                      border: '1px dashed #ddd',
-                      borderRadius: 10,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: '#888'
-                    }}
-                  >
-                    无封面
-                  </div>
-                )}
-              </div>
-              <div style={{ flex: 1, minWidth: 260 }}>
-                <div className="grid2">
-                  <div>
-                    <div className="small">书名</div>
-                    <div style={{ fontWeight: 700 }}>{task?.book?.title || '-'}</div>
-                  </div>
-                  <div>
-                    <div className="small">ISBN</div>
-                    <div style={{ fontWeight: 700 }}>{task?.isbn || '-'}</div>
-                  </div>
-                  <div>
-                    <div className="small">作者</div>
-                    <div>{task?.book?.author || '-'}</div>
-                  </div>
-                  <div>
-                    <div className="small">出版社</div>
-                    <div>{task?.book?.publisher || '-'}</div>
-                  </div>
-                  <div>
-                    <div className="small">出版时间</div>
-                    <div>{task?.book?.publishDate || '-'}</div>
-                  </div>
-                  <div>
-                    <div className="small">装帧</div>
-                    <div>{task?.book?.binding || '-'}</div>
-                  </div>
-                </div>
-
-                <div className="row" style={{ marginTop: 10 }}>
-                  <span className="badge">机审：{task?.machineResult || '-'}</span>
-                  <span className="badge">状态：{task?.status || '-'}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="card">
-            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-              <div className="sectionTitle">平台图书主数据库（可选）</div>
-              <button
-                className={platformEnabled ? '' : 'primary'}
-                disabled={platformLoading}
-                onClick={() => togglePlatformEnhancement(!platformEnabled)}
-              >
-                {platformEnabled ? '关闭平台数据' : '启用平台数据'}
-              </button>
-            </div>
-            <div className="small" style={{ marginTop: 6 }}>
-              启用后系统会在审读中补充平台主库信息，不会覆盖用户导入数据，并生成可计费的调用记录。
-            </div>
-            {platformErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{platformErr}</div>}
-            {!platformEnabled && !platformErr && (
-              <div className="small" style={{ marginTop: 8 }}>未启用平台增强，本次审读仅使用用户自带信息。</div>
-            )}
-            {platformEnabled && (
-              <div style={{ marginTop: 10 }}>
-                {platformLoading && <div className="small">平台数据加载中…</div>}
-                {!platformLoading && platformInfo && (
-                  <>
-                    <div className="row" style={{ marginBottom: 8 }}>
-                      <span className="badge">来源：{platformInfo.source === 'MASTER' ? '平台主库' : platformInfo.source === 'PENDING' ? '待确认数据' : '暂无数据'}</span>
-                      {platformInfo.usageId ? <span className="badge">调用记录：#{platformInfo.usageId}</span> : null}
-                    </div>
-                    {platformInfo.source === 'NONE' ? (
-                      <div className="small">平台主库暂无该书，已进入定制增强流程。</div>
-                    ) : (
-                      <>
-                        <div className="row" style={{ alignItems: 'flex-start', gap: 16 }}>
-                          <div>
-                            {platformCover ? (
-                              <img className="thumb" src={platformCover} alt="平台封面" />
-                            ) : (
-                              <div
-                                className="thumb"
-                                style={{
-                                  width: 96,
-                                  height: 96,
-                                  border: '1px dashed #ddd',
-                                  borderRadius: 10,
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  color: '#888'
-                                }}
-                              >
-                                无封面
-                              </div>
-                            )}
-                          </div>
-                          <div style={{ flex: 1 }} className="grid2">
-                            {platformFields.map((field) => (
-                              <div key={field.label}>
-                                <div className="small">{field.label}</div>
-                                <div>{field.value || '-'}</div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div style={{ marginTop: 16 }}>
-                          <div className="subTitle">内页图</div>
-                          {platformImageList.length === 0 && <div className="small">暂无内页图</div>}
-                          {platformImageList.length > 0 && (
-                            <div style={{ marginTop: 8 }}>
-                              <div className="row" style={{ alignItems: 'center', gap: 12 }}>
-                                <button
-                                  disabled={platformImageIndex === 0}
-                                  onClick={() => setPlatformImageIndex((prev) => Math.max(0, prev - 1))}
-                                >
-                                  上一张
-                                </button>
-                                <div className="small">第 {platformImageIndex + 1} / {platformImageList.length} 张</div>
-                                <button
-                                  disabled={platformImageIndex === platformImageList.length - 1}
-                                  onClick={() => setPlatformImageIndex((prev) => Math.min(platformImageList.length - 1, prev + 1))}
-                                >
-                                  下一张
-                                </button>
-                              </div>
-                              <div style={{ marginTop: 10 }}>
-                                <img
-                                  src={platformImageList[platformImageIndex]}
-                                  alt={`内页图 ${platformImageIndex + 1}`}
-                                  style={{ maxWidth: '100%', borderRadius: 12, border: '1px solid #eee' }}
-                                />
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-          </div>
+          <BookInfoCard task={task} coverNode={coverNode} />
+          <PlatformCard
+            platformEnabled={platformEnabled}
+            platformToggleLabel={platformToggleLabel}
+            platformLoading={platformLoading}
+            platformErr={platformErr}
+            platformInfo={platformInfo}
+            platformCover={platformCover}
+            platformFields={platformFields}
+            platformImageIndex={platformImageIndex}
+            platformImageList={platformImageList}
+            onToggle={togglePlatformEnhancement}
+            onChangeImageIndex={setPlatformImageIndex}
+          />
           <div className="card">
             <div className="sectionTitle">机审信息</div>
             {!task?.machineResult && machineFindings.length === 0 && signals.length === 0 && (
@@ -528,7 +401,7 @@ export function ReviewPage() {
                   </tbody>
                 </table>
               </div>
-            </div>
+            )}
 
             <div style={{ marginTop: 8 }}>
               <div className="subTitle">机审命中</div>
@@ -763,6 +636,192 @@ export function ReviewPage() {
           </div>
         </div>
       ) : null}
+    </div>
+  )
+}
+
+type BookInfoCardProps = {
+  task: TaskItem | null
+  coverNode: React.ReactNode
+}
+
+function BookInfoCard({ task, coverNode }: BookInfoCardProps) {
+  return (
+    <div className="card" style={{ position: 'relative' }}>
+      <span className="badge" style={{ position: 'absolute', top: 12, right: 12 }}>来源：{task?.source || '-'}</span>
+      <div className="sectionTitle">图书基本信息</div>
+      <div className="row" style={{ alignItems: 'flex-start' }}>
+        <div>{coverNode}</div>
+        <div style={{ flex: 1, minWidth: 260 }}>
+          <div className="grid2">
+            <div>
+              <div className="small">书名</div>
+              <div style={{ fontWeight: 700 }}>{task?.book?.title || '-'}</div>
+            </div>
+            <div>
+              <div className="small">ISBN</div>
+              <div style={{ fontWeight: 700 }}>{task?.isbn || '-'}</div>
+            </div>
+            <div>
+              <div className="small">作者</div>
+              <div>{task?.book?.author || '-'}</div>
+            </div>
+            <div>
+              <div className="small">出版社</div>
+              <div>{task?.book?.publisher || '-'}</div>
+            </div>
+            <div>
+              <div className="small">出版时间</div>
+              <div>{task?.book?.publishDate || '-'}</div>
+            </div>
+            <div>
+              <div className="small">装帧</div>
+              <div>{task?.book?.binding || '-'}</div>
+            </div>
+          </div>
+
+          <div className="row" style={{ marginTop: 10 }}>
+            <span className="badge">机审：{task?.machineResult || '-'}</span>
+            <span className="badge">状态：{task?.status || '-'}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+type PlatformField = {
+  label: string
+  value?: string
+}
+
+type PlatformCardProps = {
+  platformEnabled: boolean
+  platformToggleLabel: string
+  platformLoading: boolean
+  platformErr: string
+  platformInfo: PlatformBookResponse | null
+  platformCover: string
+  platformFields: PlatformField[]
+  platformImageIndex: number
+  platformImageList: string[]
+  onToggle: (nextValue: boolean) => void
+  onChangeImageIndex: React.Dispatch<React.SetStateAction<number>>
+}
+
+function PlatformCard({
+  platformEnabled,
+  platformToggleLabel,
+  platformLoading,
+  platformErr,
+  platformInfo,
+  platformCover,
+  platformFields,
+  platformImageIndex,
+  platformImageList,
+  onToggle,
+  onChangeImageIndex,
+}: PlatformCardProps) {
+  return (
+    <div className="card">
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="sectionTitle">平台图书主数据库（可选）</div>
+        <button
+          className={platformEnabled ? '' : 'primary'}
+          disabled={platformLoading}
+          onClick={() => onToggle(!platformEnabled)}
+        >
+          {platformToggleLabel}
+        </button>
+      </div>
+      <div className="small" style={{ marginTop: 6 }}>
+        启用后系统会在审读中补充平台主库信息，不会覆盖用户导入数据，并生成可计费的调用记录。
+      </div>
+      {platformErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{platformErr}</div>}
+      {!platformEnabled && !platformErr && (
+        <div className="small" style={{ marginTop: 8 }}>未启用平台增强，本次审读仅使用用户自带信息。</div>
+      )}
+      {platformEnabled && (
+        <div style={{ marginTop: 10 }}>
+          {platformLoading && <div className="small">平台数据加载中…</div>}
+          {!platformLoading && platformInfo && (
+            <>
+              <div className="row" style={{ marginBottom: 8 }}>
+                <span className="badge">来源：{platformInfo.source === 'MASTER' ? '平台主库' : platformInfo.source === 'PENDING' ? '待确认数据' : '暂无数据'}</span>
+                {platformInfo.usageId ? <span className="badge">调用记录：#{platformInfo.usageId}</span> : null}
+              </div>
+              {platformInfo.source === 'NONE' ? (
+                <div className="small">平台主库暂无该书，已进入定制增强流程。</div>
+              ) : (
+                <>
+                  <div className="row" style={{ alignItems: 'flex-start', gap: 16 }}>
+                    <div>
+                      {platformCover ? (
+                        <img className="thumb" src={platformCover} alt="平台封面" />
+                      ) : (
+                        <div
+                          className="thumb"
+                          style={{
+                            width: 96,
+                            height: 96,
+                            border: '1px dashed #ddd',
+                            borderRadius: 10,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: '#888'
+                          }}
+                        >
+                          无封面
+                        </div>
+                      )}
+                    </div>
+                    <div style={{ flex: 1 }} className="grid2">
+                      {platformFields.map((field) => (
+                        <div key={field.label}>
+                          <div className="small">{field.label}</div>
+                          <div>{field.value || '-'}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div style={{ marginTop: 16 }}>
+                    <div className="subTitle">内页图</div>
+                    {platformImageList.length === 0 && <div className="small">暂无内页图</div>}
+                    {platformImageList.length > 0 && (
+                      <div style={{ marginTop: 8 }}>
+                        <div className="row" style={{ alignItems: 'center', gap: 12 }}>
+                          <button
+                            disabled={platformImageIndex === 0}
+                            onClick={() => onChangeImageIndex((prev) => Math.max(0, prev - 1))}
+                          >
+                            上一张
+                          </button>
+                          <div className="small">第 {platformImageIndex + 1} / {platformImageList.length} 张</div>
+                          <button
+                            disabled={platformImageIndex === platformImageList.length - 1}
+                            onClick={() => onChangeImageIndex((prev) => Math.min(platformImageList.length - 1, prev + 1))}
+                          >
+                            下一张
+                          </button>
+                        </div>
+                        <div style={{ marginTop: 10 }}>
+                          <img
+                            src={platformImageList[platformImageIndex]}
+                            alt={`内页图 ${platformImageIndex + 1}`}
+                            style={{ maxWidth: '100%', borderRadius: 12, border: '1px solid #eee' }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }
