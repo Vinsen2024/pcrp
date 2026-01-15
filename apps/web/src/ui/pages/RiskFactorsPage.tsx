@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useMemo, useState } from 'react'
 
 const subjectFactors = {
   authors: [
@@ -95,7 +95,110 @@ const statusStyle: Record<string, React.CSSProperties> = {
   停用: { background: '#DFE1E6', color: '#42526E', borderColor: '#C1C7D0' },
 }
 
+const pageSize = 5
+
+type TabKey = 'subject' | 'content' | 'topic' | 'config'
+
+const tabLabels: Record<TabKey, string> = {
+  subject: '主体要素',
+  content: '内容要素',
+  topic: '主题要素',
+  config: '要素配置',
+}
+
+const includesSearch = (value: string, keyword: string) => value.toLowerCase().includes(keyword.toLowerCase())
+
+function Pager(props: { page: number; pageSize: number; total: number; onPage: (p: number) => void }) {
+  const maxPage = Math.max(1, Math.ceil(props.total / props.pageSize))
+
+  return (
+    <div className="row" style={{ marginTop: 10 }}>
+      <button disabled={props.page <= 1} onClick={() => props.onPage(props.page - 1)}>上一页</button>
+      <div className="small">{props.page} / {maxPage}</div>
+      <button disabled={props.page >= maxPage} onClick={() => props.onPage(props.page + 1)}>下一页</button>
+    </div>
+  )
+}
+
 export function RiskFactorsPage() {
+  const [tab, setTab] = useState<TabKey>('subject')
+  const [subjectQuery, setSubjectQuery] = useState('')
+  const [contentQuery, setContentQuery] = useState('')
+  const [topicQuery, setTopicQuery] = useState('')
+  const [configQuery, setConfigQuery] = useState('')
+  const [authorPage, setAuthorPage] = useState(1)
+  const [publisherPage, setPublisherPage] = useState(1)
+  const [contentPage, setContentPage] = useState(1)
+  const [topicPage, setTopicPage] = useState(1)
+  const [triggerPage, setTriggerPage] = useState(1)
+  const [rulePage, setRulePage] = useState(1)
+
+  const filteredAuthors = useMemo(() => {
+    if (!subjectQuery) return subjectFactors.authors
+    return subjectFactors.authors.filter((item) => (
+      includesSearch(item.name, subjectQuery)
+      || includesSearch(item.role, subjectQuery)
+      || item.reasons.some((reason) => includesSearch(reason, subjectQuery))
+    ))
+  }, [subjectQuery])
+
+  const filteredPublishers = useMemo(() => {
+    if (!subjectQuery) return subjectFactors.publishers
+    return subjectFactors.publishers.filter((item) => (
+      includesSearch(item.name, subjectQuery)
+      || item.reasons.some((reason) => includesSearch(reason, subjectQuery))
+    ))
+  }, [subjectQuery])
+
+  const filteredContentFactors = useMemo(() => {
+    if (!contentQuery) return contentFactors
+    return contentFactors.filter((item) => (
+      includesSearch(item.word, contentQuery)
+      || includesSearch(item.category, contentQuery)
+      || includesSearch(item.status, contentQuery)
+      || includesSearch(item.addedBy, contentQuery)
+      || item.reasons.some((reason) => includesSearch(reason, contentQuery))
+    ))
+  }, [contentQuery])
+
+  const filteredTopicFactors = useMemo(() => {
+    if (!topicQuery) return topicFactors
+    return topicFactors.filter((item) => (
+      includesSearch(item.topic, topicQuery)
+      || includesSearch(item.description, topicQuery)
+      || includesSearch(item.linkedRules, topicQuery)
+    ))
+  }, [topicQuery])
+
+  const filteredTriggerFields = useMemo(() => {
+    if (!configQuery) return triggerFields
+    return triggerFields.filter((item) => (
+      includesSearch(item.field, configQuery)
+      || includesSearch(item.reason, configQuery)
+      || includesSearch(item.impact, configQuery)
+    ))
+  }, [configQuery])
+
+  const filteredRiskRules = useMemo(() => {
+    if (!configQuery) return riskRules
+    return riskRules.filter((item) => (
+      includesSearch(item.rule, configQuery)
+      || includesSearch(item.action, configQuery)
+      || includesSearch(item.scope, configQuery)
+    ))
+  }, [configQuery])
+
+  const authorRows = filteredAuthors.slice((authorPage - 1) * pageSize, authorPage * pageSize)
+  const publisherRows = filteredPublishers.slice((publisherPage - 1) * pageSize, publisherPage * pageSize)
+  const contentRows = filteredContentFactors.slice((contentPage - 1) * pageSize, contentPage * pageSize)
+  const topicRows = filteredTopicFactors.slice((topicPage - 1) * pageSize, topicPage * pageSize)
+  const triggerRows = filteredTriggerFields.slice((triggerPage - 1) * pageSize, triggerPage * pageSize)
+  const ruleRows = filteredRiskRules.slice((rulePage - 1) * pageSize, rulePage * pageSize)
+
+  const handleAddFactor = () => {
+    alert(`进入${tabLabels[tab]}新增流程（示意）`)
+  }
+
   return (
     <div>
       <div className="pageHeader">
@@ -104,7 +207,7 @@ export function RiskFactorsPage() {
           <div className="small">集中维护主体、内容、主题要素与规则配置，统一驱动审读风险判定。</div>
         </div>
         <div className="row">
-          <button className="primary">新增要素</button>
+          <button className="primary" onClick={handleAddFactor}>新增要素</button>
           <button>导出配置</button>
         </div>
       </div>
@@ -118,153 +221,219 @@ export function RiskFactorsPage() {
         </ul>
       </div>
 
-      <div className="card">
-        <div className="sectionTitle">主体要素</div>
-        <div className="small" style={{ marginBottom: 8 }}>作者/编者、出版机构的风险画像将随审读任务自动绑定。</div>
-        <div className="subTitle">作者/编者</div>
-        <table>
-          <thead>
-            <tr>
-              <th>姓名</th>
-              <th>角色</th>
-              <th>风险等级</th>
-              <th>风险原因标签</th>
-            </tr>
-          </thead>
-          <tbody>
-            {subjectFactors.authors.map((item) => (
-              <tr key={`${item.name}-${item.role}`}>
-                <td>{item.name}</td>
-                <td>{item.role}</td>
-                <td><span className="badge" style={riskLevelStyle[item.riskLevel]}>{item.riskLevel}</span></td>
-                <td>{item.reasons.map((reason) => (<span key={reason} className="badge" style={{ marginRight: 6 }}>{reason}</span>))}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div className="divider" />
-        <div className="subTitle">出版机构</div>
-        <table>
-          <thead>
-            <tr>
-              <th>机构名称</th>
-              <th>风险等级</th>
-              <th>风险原因标签</th>
-            </tr>
-          </thead>
-          <tbody>
-            {subjectFactors.publishers.map((item) => (
-              <tr key={item.name}>
-                <td>{item.name}</td>
-                <td><span className="badge" style={riskLevelStyle[item.riskLevel]}>{item.riskLevel}</span></td>
-                <td>{item.reasons.map((reason) => (<span key={reason} className="badge" style={{ marginRight: 6 }}>{reason}</span>))}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="tabs" style={{ marginTop: 12 }}>
+        {(['subject', 'content', 'topic', 'config'] as TabKey[]).map((item) => (
+          <button key={item} className={`tab ${tab === item ? 'active' : ''}`} onClick={() => setTab(item)}>
+            {tabLabels[item]}
+          </button>
+        ))}
       </div>
 
-      <div className="card">
-        <div className="sectionTitle">内容要素（敏感词）</div>
-        <div className="small" style={{ marginBottom: 8 }}>敏感词命中结果会记录在审读日志，并作为规则触发依据。</div>
-        <table>
-          <thead>
-            <tr>
-              <th>敏感词</th>
-              <th>风险等级</th>
-              <th>风险类别</th>
-              <th>风险原因标签</th>
-              <th>添加时间</th>
-              <th>添加人</th>
-              <th>状态</th>
-            </tr>
-          </thead>
-          <tbody>
-            {contentFactors.map((item) => (
-              <tr key={item.word}>
-                <td>{item.word}</td>
-                <td><span className="badge" style={riskLevelStyle[item.riskLevel]}>{item.riskLevel}</span></td>
-                <td>{item.category}</td>
-                <td>{item.reasons.map((reason) => (<span key={reason} className="badge" style={{ marginRight: 6 }}>{reason}</span>))}</td>
-                <td>{item.addedAt}</td>
-                <td>{item.addedBy}</td>
-                <td><span className="badge" style={statusStyle[item.status]}>{item.status}</span></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {tab === 'subject' && (
+        <div className="card">
+          <div className="sectionTitle">主体要素</div>
+          <div className="small" style={{ marginBottom: 8 }}>作者/编者、出版机构的风险画像将随审读任务自动绑定。</div>
+          <div className="row" style={{ marginBottom: 12 }}>
+            <input
+              placeholder="搜索作者、机构、风险原因"
+              value={subjectQuery}
+              onChange={(e) => {
+                setSubjectQuery(e.target.value)
+                setAuthorPage(1)
+                setPublisherPage(1)
+              }}
+            />
+          </div>
 
-      <div className="card">
-        <div className="sectionTitle">主题要素</div>
-        <div className="small" style={{ marginBottom: 8 }}>主题要素与审读任务绑定，用于快速识别高风险主题内容。</div>
-        <table>
-          <thead>
-            <tr>
-              <th>主题</th>
-              <th>描述</th>
-              <th>风险等级</th>
-              <th>关联规则</th>
-            </tr>
-          </thead>
-          <tbody>
-            {topicFactors.map((item) => (
-              <tr key={item.topic}>
-                <td>{item.topic}</td>
-                <td>{item.description}</td>
-                <td><span className="badge" style={riskLevelStyle[item.riskLevel]}>{item.riskLevel}</span></td>
-                <td>{item.linkedRules}</td>
+          <div className="subTitle">作者/编者</div>
+          <table>
+            <thead>
+              <tr>
+                <th>姓名</th>
+                <th>角色</th>
+                <th>风险等级</th>
+                <th>风险原因标签</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {authorRows.map((item) => (
+                <tr key={`${item.name}-${item.role}`}>
+                  <td>{item.name}</td>
+                  <td>{item.role}</td>
+                  <td><span className="badge" style={riskLevelStyle[item.riskLevel]}>{item.riskLevel}</span></td>
+                  <td>{item.reasons.map((reason) => (<span key={reason} className="badge" style={{ marginRight: 6 }}>{reason}</span>))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pager page={authorPage} pageSize={pageSize} total={filteredAuthors.length} onPage={setAuthorPage} />
+          <div className="divider" />
 
-      <div className="card">
-        <div className="sectionTitle">要素配置</div>
-        <div className="small" style={{ marginBottom: 8 }}>配置字段变化触发机制与风险规则，保证审读策略一致性。</div>
-        <div className="subTitle">触发敏感词重跑的字段</div>
-        <table>
-          <thead>
-            <tr>
-              <th>字段</th>
-              <th>原因</th>
-              <th>影响</th>
-            </tr>
-          </thead>
-          <tbody>
-            {triggerFields.map((item) => (
-              <tr key={item.field}>
-                <td>{item.field}</td>
-                <td>{item.reason}</td>
-                <td>{item.impact}</td>
+          <div className="subTitle">出版机构</div>
+          <table>
+            <thead>
+              <tr>
+                <th>机构名称</th>
+                <th>风险等级</th>
+                <th>风险原因标签</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {publisherRows.map((item) => (
+                <tr key={item.name}>
+                  <td>{item.name}</td>
+                  <td><span className="badge" style={riskLevelStyle[item.riskLevel]}>{item.riskLevel}</span></td>
+                  <td>{item.reasons.map((reason) => (<span key={reason} className="badge" style={{ marginRight: 6 }}>{reason}</span>))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pager page={publisherPage} pageSize={pageSize} total={filteredPublishers.length} onPage={setPublisherPage} />
+        </div>
+      )}
 
-        <div className="divider" />
-
-        <div className="subTitle">风险规则</div>
-        <table>
-          <thead>
-            <tr>
-              <th>规则条件</th>
-              <th>触发动作</th>
-              <th>作用范围</th>
-            </tr>
-          </thead>
-          <tbody>
-            {riskRules.map((item, index) => (
-              <tr key={`${item.rule}-${index}`}>
-                <td>{item.rule}</td>
-                <td>{item.action}</td>
-                <td>{item.scope}</td>
+      {tab === 'content' && (
+        <div className="card">
+          <div className="sectionTitle">内容要素（敏感词）</div>
+          <div className="small" style={{ marginBottom: 8 }}>敏感词命中结果会记录在审读日志，并作为规则触发依据。</div>
+          <div className="row" style={{ marginBottom: 12 }}>
+            <input
+              placeholder="搜索敏感词、类别、状态"
+              value={contentQuery}
+              onChange={(e) => {
+                setContentQuery(e.target.value)
+                setContentPage(1)
+              }}
+            />
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>敏感词</th>
+                <th>风险等级</th>
+                <th>风险类别</th>
+                <th>风险原因标签</th>
+                <th>添加时间</th>
+                <th>添加人</th>
+                <th>状态</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {contentRows.map((item) => (
+                <tr key={item.word}>
+                  <td>{item.word}</td>
+                  <td><span className="badge" style={riskLevelStyle[item.riskLevel]}>{item.riskLevel}</span></td>
+                  <td>{item.category}</td>
+                  <td>{item.reasons.map((reason) => (<span key={reason} className="badge" style={{ marginRight: 6 }}>{reason}</span>))}</td>
+                  <td>{item.addedAt}</td>
+                  <td>{item.addedBy}</td>
+                  <td><span className="badge" style={statusStyle[item.status]}>{item.status}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pager page={contentPage} pageSize={pageSize} total={filteredContentFactors.length} onPage={setContentPage} />
+        </div>
+      )}
+
+      {tab === 'topic' && (
+        <div className="card">
+          <div className="sectionTitle">主题要素</div>
+          <div className="small" style={{ marginBottom: 8 }}>主题要素与审读任务绑定，用于快速识别高风险主题内容。</div>
+          <div className="row" style={{ marginBottom: 12 }}>
+            <input
+              placeholder="搜索主题、描述、规则"
+              value={topicQuery}
+              onChange={(e) => {
+                setTopicQuery(e.target.value)
+                setTopicPage(1)
+              }}
+            />
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>主题</th>
+                <th>描述</th>
+                <th>风险等级</th>
+                <th>关联规则</th>
+              </tr>
+            </thead>
+            <tbody>
+              {topicRows.map((item) => (
+                <tr key={item.topic}>
+                  <td>{item.topic}</td>
+                  <td>{item.description}</td>
+                  <td><span className="badge" style={riskLevelStyle[item.riskLevel]}>{item.riskLevel}</span></td>
+                  <td>{item.linkedRules}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pager page={topicPage} pageSize={pageSize} total={filteredTopicFactors.length} onPage={setTopicPage} />
+        </div>
+      )}
+
+      {tab === 'config' && (
+        <div className="card">
+          <div className="sectionTitle">要素配置</div>
+          <div className="small" style={{ marginBottom: 8 }}>配置字段变化触发机制与风险规则，保证审读策略一致性。</div>
+          <div className="row" style={{ marginBottom: 12 }}>
+            <input
+              placeholder="搜索字段、原因、规则"
+              value={configQuery}
+              onChange={(e) => {
+                setConfigQuery(e.target.value)
+                setTriggerPage(1)
+                setRulePage(1)
+              }}
+            />
+          </div>
+          <div className="subTitle">触发敏感词重跑的字段</div>
+          <table>
+            <thead>
+              <tr>
+                <th>字段</th>
+                <th>原因</th>
+                <th>影响</th>
+              </tr>
+            </thead>
+            <tbody>
+              {triggerRows.map((item) => (
+                <tr key={item.field}>
+                  <td>{item.field}</td>
+                  <td>{item.reason}</td>
+                  <td>{item.impact}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pager page={triggerPage} pageSize={pageSize} total={filteredTriggerFields.length} onPage={setTriggerPage} />
+
+          <div className="divider" />
+
+          <div className="subTitle">风险规则</div>
+          <table>
+            <thead>
+              <tr>
+                <th>规则条件</th>
+                <th>触发动作</th>
+                <th>作用范围</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ruleRows.map((item, index) => (
+                <tr key={`${item.rule}-${index}`}>
+                  <td>{item.rule}</td>
+                  <td>{item.action}</td>
+                  <td>{item.scope}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pager page={rulePage} pageSize={pageSize} total={filteredRiskRules.length} onPage={setRulePage} />
+        </div>
+      )}
     </div>
   )
 }
