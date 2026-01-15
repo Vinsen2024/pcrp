@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import QRCode from 'qrcode.react'
 import { apiGet, apiPost } from '../../api/client'
-import type { AiConfig, Attachment, DictItem, MachineReviewFinding, PlatformBookResponse, RiskSignal, TaskItem, UploadSessionResp } from '../../types/dto'
+import type { AiConfig, Attachment, DictItem, MachineReviewConfig, MachineReviewFinding, PlatformBookResponse, RiskSignal, TaskItem, UploadSessionResp } from '../../types/dto'
 import { parsePages } from '../../utils/parsePages'
 
 type DictsResp = Record<string, DictItem[]>
@@ -21,6 +21,8 @@ type RecordHistoryItem = {
 type SensitiveTerm = { term: string; context?: string }
 
 type SensitiveEntity = { type: string; value: string }
+
+type SensitiveTopic = { topic: string; note?: string }
 
 const defaultAiPrompt = '你是审读系统的AI助手，请基于图书信息、风险点与历史记录，给出风险概要、可能问题与建议处置。'
 
@@ -42,9 +44,9 @@ export function ReviewPage() {
   const [humanResult, setHumanResult] = useState('')
   const [decision, setDecision] = useState<'PASS' | 'PASS_AFTER_HANDLE' | 'REJECT'>('PASS')
   const [sensitiveReason, setSensitiveReason] = useState('')
-  const [sensitiveTerms, setSensitiveTerms] = useState<SensitiveTerm[]>([])
-  const [activeTerm, setActiveTerm] = useState<SensitiveTerm | null>(null)
-  const [sensitiveEntities, setSensitiveEntities] = useState<SensitiveEntity[]>([])
+  const [manualSensitiveTerms, setManualSensitiveTerms] = useState<SensitiveTerm[]>([])
+  const [manualSensitiveEntities, setManualSensitiveEntities] = useState<SensitiveEntity[]>([])
+  const [manualSensitiveTopics, setManualSensitiveTopics] = useState<SensitiveTopic[]>([])
   const [passType, setPassType] = useState('ONCE')
   const [remark, setRemark] = useState('')
 
@@ -67,7 +69,6 @@ export function ReviewPage() {
   const [machineFeedbackBusyId, setMachineFeedbackBusyId] = useState<number | null>(null)
   const [machineCategoryFilter, setMachineCategoryFilter] = useState('')
 
-  const [aiLoading, setAiLoading] = useState(false)
   const [aiErr, setAiErr] = useState('')
   const [aiSummary, setAiSummary] = useState('')
   const [aiConfig, setAiConfig] = useState<AiConfig | null>(null)
@@ -127,8 +128,8 @@ export function ReviewPage() {
         const us = await apiPost<UploadSessionResp>('/api/upload-sessions', { taskId: Number(taskId) })
         if (cancelled) return
         setUploadSession(us)
-        const list = await apiGet<Attachment[]>(`/api/upload-sessions/${us.sessionId}/files`)
-        if (!cancelled) setAttachments(list)
+        const attachmentsResp = await apiGet<Attachment[]>(`/api/tasks/${taskId}/attachments`)
+        if (!cancelled) setAttachments(attachmentsResp)
 
         const resp = await apiGet<{ items: any[] }>(`/api/decisions?isbn=${encodeURIComponent(t.isbn)}&page=1&pageSize=10`)
         if (!cancelled) {
@@ -166,6 +167,12 @@ export function ReviewPage() {
           })
           .catch(() => {})
 
+        apiGet<MachineReviewConfig>('/api/machine-review/config')
+          .then((cfg) => {
+            if (!cancelled) setMachineConfig(cfg)
+          })
+          .catch(() => {})
+
         if (t.usePlatformData) {
           setPlatformLoading(true)
           try {
@@ -199,31 +206,6 @@ export function ReviewPage() {
       setUseStamp(false)
     }
   }, [handleEnabled])
-
-  useEffect(() => {
-    if (signals.length === 0) return
-    const termSignals = signals.filter((s) => s.dimension === 'SENSITIVE_TERM')
-    if (termSignals.length > 0 && sensitiveTerms.length === 0) {
-      const next = termSignals
-        .map((s) => ({
-          term: String((s.evidence as any)?.term || ''),
-          context: (s.evidence as any)?.context ? String((s.evidence as any).context) : '',
-        }))
-        .filter((t) => t.term)
-      if (next.length > 0) setSensitiveTerms(next)
-    }
-
-    const entitySignals = signals.filter((s) => s.dimension === 'SENSITIVE_ENTITY')
-    if (entitySignals.length > 0 && sensitiveEntities.length === 0) {
-      const next = entitySignals
-        .map((s) => ({
-          type: String((s.evidence as any)?.type || ''),
-          value: String((s.evidence as any)?.value || ''),
-        }))
-        .filter((t) => t.type && t.value)
-      if (next.length > 0) setSensitiveEntities(next)
-    }
-  }, [signals, sensitiveEntities.length, sensitiveTerms.length])
 
   useEffect(() => {
     if (aiSignals.length === 0) return
@@ -270,8 +252,9 @@ export function ReviewPage() {
         humanResult,
         decision,
         sensitiveReason: sensitiveReason || null,
-        sensitiveTerms: sensitiveTerms.filter((t) => t.term).map((t) => ({ term: t.term, context: t.context || '' })),
-        sensitiveEntities: sensitiveEntities.filter((e) => e.type && e.value),
+        sensitiveTerms: manualSensitiveTerms.filter((t) => t.term).map((t) => ({ term: t.term, context: t.context || '' })),
+        sensitiveEntities: manualSensitiveEntities.filter((e) => e.type && e.value),
+        sensitiveTopics: manualSensitiveTopics.filter((t) => t.topic).map((t) => ({ topic: t.topic, note: t.note || '' })),
         handleActions,
         passType,
         remark,
@@ -310,32 +293,56 @@ export function ReviewPage() {
       fileName: file.name,
       mime: file.type || 'image/jpeg',
     })
-    const list = await apiGet<Attachment[]>(`/api/upload-sessions/${uploadSession.sessionId}/files`)
+    const list = await apiGet<Attachment[]>(`/api/tasks/${task?.id}/attachments`)
     setAttachments(list)
   }
 
-  async function generateAiSummary() {
+  async function refreshMachineData(currentTaskId: number, isbn: string) {
+    const findingsResp = await apiGet<{ items: MachineReviewFinding[] }>(`/api/machine-review/findings?taskId=${currentTaskId}`)
+    setMachineFindings(findingsResp.items || [])
+    const refreshed = await apiGet<{ items: RiskSignal[] }>(`/api/signals?isbn=${encodeURIComponent(isbn)}&page=1&pageSize=200`)
+    setSignals(refreshed.items || [])
+    const updatedTask = await apiGet<TaskItem>(`/api/tasks/${currentTaskId}`)
+    setTask(updatedTask)
+    const configResp = await apiGet<MachineReviewConfig>('/api/machine-review/config')
+    setMachineConfig(configResp)
+  }
+
+  async function runMachineReview() {
     if (!task) return
-    setAiLoading(true)
+    setMachineRunning(true)
+    setMachineRunErr('')
     setAiErr('')
     try {
-      const resp = await apiPost<{ text: string }>(`/api/ai/semantic`, { taskId: task.id })
-      setAiSummary(resp.text)
-      const refreshed = await apiGet<{ items: RiskSignal[] }>(`/api/signals?isbn=${encodeURIComponent(task.isbn)}&page=1&pageSize=200`)
-      setSignals(refreshed.items || [])
+      const text = [task.isbn, task.book?.title, task.book?.author, task.book?.publisher].filter(Boolean).join(' ')
+      await apiPost('/api/machine-review/run', {
+        taskId: task.id,
+        segments: [{ source: 'TEXT', text }],
+        triggeredBy: 'manual',
+      })
+      try {
+        const aiResp = await apiPost<{ text: string }>(`/api/ai/semantic`, { taskId: task.id })
+        setAiSummary(aiResp.text)
+      } catch (e: any) {
+        setAiErr(String(e?.message || e))
+      }
+      await refreshMachineData(task.id, task.isbn)
     } catch (e: any) {
-      setAiErr(String(e?.message || e))
+      setMachineRunErr(String(e?.message || e))
     } finally {
-      setAiLoading(false)
+      setMachineRunning(false)
     }
   }
+
+  const hasMachineReview = machineFindings.length > 0 || Boolean(task?.machineResult) || Boolean(aiSummary)
+  const remainingQuota = machineConfig ? Math.max(0, machineConfig.quota - machineConfig.usedCount) : 0
+  const canRunMachineReview = Boolean(machineConfig?.enabled) && remainingQuota > 0
 
   return (
     <div>
       <div className="pageHeader">
         <div>
-          <div className="title">审读任务 - {task?.isbn || '-'}</div>
-          <div className="small">{task?.book?.title || '-'} / {task?.book?.author || '-'} / {task?.book?.publisher || '-'}</div>
+          <div className="title">审读任务 - {task?.id ?? '-'}</div>
         </div>
         <div className="row">
           <button onClick={() => nav(-1)}>返回</button>
@@ -550,11 +557,23 @@ export function ReviewPage() {
               </div>
               {activeTerm && (
                 <div className="softPanel" style={{ marginTop: 8 }}>
-                  <div className="small" style={{ fontWeight: 700 }}>上下文</div>
-                  <div className="small" style={{ marginTop: 4 }}>{activeTerm.context || '暂无上下文'}</div>
+                  <div className="small">当前任务尚未执行机审。</div>
+                  {machineConfig && (
+                    <div className="small" style={{ marginTop: 4 }}>剩余额度：{remainingQuota} / {machineConfig.quota}</div>
+                  )}
+                  {machineRunErr && <div className="small" style={{ marginTop: 6, color: '#c00' }}>{machineRunErr}</div>}
+                  <div style={{ marginTop: 8 }}>
+                    <button className="primary" disabled={!canRunMachineReview || machineRunning} onClick={runMachineReview}>
+                      {machineRunning ? '执行中…' : '执行机审'}
+                    </button>
+                    {!canRunMachineReview && machineConfig && (
+                      <div className="small" style={{ marginTop: 6, color: '#c00' }}>
+                        {machineConfig.enabled ? '机审额度已用完' : '机审能力未启用'}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
-              <SensitiveTermEditor rows={sensitiveTerms} onChange={setSensitiveTerms} />
             </div>
 
             <div style={{ marginTop: 16 }}>
@@ -581,7 +600,9 @@ export function ReviewPage() {
                 })}
                 {entityOptions.length === 0 && <div className="small">暂无可选实体</div>}
               </div>
-              <SensitiveEntityEditor rows={sensitiveEntities} onChange={setSensitiveEntities} />
+              {aiSignals.length > 0 && (
+                <div className="small" style={{ marginTop: 8 }}>最近生成：{String(aiSignals[0].createdAt).slice(0, 19).replace('T', ' ')}</div>
+              )}
             </div>
 
             <div style={{ marginTop: 16 }}>
@@ -714,8 +735,20 @@ export function ReviewPage() {
               </div>
             </div>
 
-            <div className="sectionTitle" style={{ marginTop: 16 }}>处理方式</div>
-            <div className="small">当审读结果选择“处置后通过”时可勾选</div>
+            {handleEnabled && (
+              <>
+                <div className="sectionTitle" style={{ marginTop: 16 }}>处理方式</div>
+                <div className="small">当审读结果选择“处置后通过”时可勾选</div>
+
+                <label className="row" style={{ marginTop: 8 }}>
+                  <input type="checkbox" checked={useRedact} onChange={(e) => setUseRedact(e.target.checked)} />
+                  <span>涂改</span>
+                </label>
+                {useRedact && (
+                  <div style={{ marginTop: 8 }}>
+                    <RedactEditor rows={redactRows} onChange={setRedactRows} />
+                  </div>
+                )}
 
             <label className="row" style={{ marginTop: 8, opacity: handleEnabled ? 1 : 0.5 }}>
               <input type="checkbox" disabled={!handleEnabled} checked={useRedact} onChange={(e) => setUseRedact(e.target.checked)} />
@@ -1030,6 +1063,48 @@ function SensitiveEntityEditor(props: {
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+function SensitiveTopicEditor(props: {
+  rows: SensitiveTopic[]
+  onChange: (rows: SensitiveTopic[]) => void
+}) {
+  const rows = props.rows
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div className="row small" style={{ fontWeight: 700 }}>
+        <div style={{ width: 160 }}>敏感主题</div>
+        <div style={{ flex: 1 }}>备注</div>
+        <div style={{ width: 80 }} />
+      </div>
+      {rows.map((r, idx) => (
+        <div key={idx} className="row" style={{ marginTop: 6 }}>
+          <input
+            style={{ width: 160 }}
+            value={r.topic}
+            onChange={(e) => {
+              const next = [...rows]
+              next[idx] = { ...next[idx], topic: e.target.value }
+              props.onChange(next)
+            }}
+            placeholder="主题"
+          />
+          <input
+            style={{ flex: 1 }}
+            placeholder="备注"
+            value={r.note || ''}
+            onChange={(e) => {
+              const next = [...rows]
+              next[idx] = { ...next[idx], note: e.target.value }
+              props.onChange(next)
+            }}
+          />
+          <button onClick={() => props.onChange(rows.filter((_, i) => i !== idx))}>删除</button>
+        </div>
+      ))}
+      <button style={{ marginTop: 8 }} onClick={() => props.onChange([...rows, { topic: '', note: '' }])}>+ 添加敏感主题</button>
     </div>
   )
 }
