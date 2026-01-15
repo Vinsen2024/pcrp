@@ -25,6 +25,18 @@ docker compose -f docker-compose.local.yml up --build
 
 ---
 
+## 常见问题
+### 1) 浏览器提示 “localhost 拒绝了我们的连接请求”
+请先确认服务是否正常启动：
+```bash
+cd deploy
+docker compose -f docker-compose.local.yml ps
+docker compose -f docker-compose.local.yml logs -f app
+```
+正常情况下，`app` 服务日志会包含 `listening on 3000`，且 `Health` 可访问：`http://localhost:3000/healthz`。
+
+如果 `app` 容器退出或反复重启，请检查是否有数据库连接失败或 Prisma 初始化报错。
+
 ## 本地开发（前后端分开）
 ### 1) 启动 MySQL（本地或 Docker）
 例如用 Docker：
