@@ -4,6 +4,8 @@ import QRCode from 'qrcode.react'
 import { apiGet, apiPost } from '../../api/client'
 import type { AiConfig, Attachment, DictItem, MachineReviewConfig, MachineReviewFinding, PlatformBookResponse, RiskSignal, TaskItem, UploadSessionResp } from '../../types/dto'
 import { parsePages } from '../../utils/parsePages'
+import { BookInfoCard } from '../review/BookInfoCard'
+import { PlatformCard } from '../review/PlatformCard'
 
 type DictsResp = Record<string, DictItem[]>
 
