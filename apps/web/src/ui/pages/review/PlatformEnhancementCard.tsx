@@ -34,7 +34,7 @@ export function PlatformEnhancementCard({
   return (
     <div className="card">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <div className="sectionTitle">平台图书主数据库（可选）</div>
+        <div className="sectionTitle">关联平台数据</div>
         {!platformEnabled && (
           <button
             className="primary"

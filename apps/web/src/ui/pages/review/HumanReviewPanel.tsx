@@ -3,6 +3,7 @@ import QRCode from 'qrcode.react'
 import { apiGet } from '../../../api/client'
 import type { Attachment, DictItem, UploadSessionResp } from '../../../types/dto'
 import type { DecisionValue, RedactRow, SensitiveEntity, SensitiveTerm, SensitiveTopic } from './types'
+import { resolveAssetUrl } from './utils'
 
 type HumanReviewPanelProps = {
   dicts: Record<string, DictItem[]>
@@ -41,6 +42,7 @@ type HumanReviewPanelProps = {
   onSubmit: () => void
   hasMachineReview: boolean
   onReuseMachineReview: () => void
+  onPreviewImage: (url: string, title: string) => void
 }
 
 export function HumanReviewPanel({
@@ -80,6 +82,7 @@ export function HumanReviewPanel({
   onSubmit,
   hasMachineReview,
   onReuseMachineReview,
+  onPreviewImage,
 }: HumanReviewPanelProps) {
   const fileRef = useRef<HTMLInputElement | null>(null)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
@@ -104,14 +107,6 @@ export function HumanReviewPanel({
   async function handleDeleteAttachment(attachmentId: number) {
     if (!confirm('确认删除该图片？')) return
     await onDeleteAttachment(attachmentId)
-  }
-
-  function resolveAttachmentUrl(url: string) {
-    if (!url) return ''
-    if (url.startsWith('http') || url.startsWith('data:') || url.startsWith('blob:')) return url
-    if (typeof window === 'undefined') return url
-    const prefix = url.startsWith('/') ? '' : '/'
-    return `${window.location.origin}${prefix}${url}`
   }
 
   useEffect(() => {
@@ -196,7 +191,7 @@ export function HumanReviewPanel({
     <div className="card">
       <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
         <div className="sectionTitle">人工审读</div>
-        {hasMachineReview && <button onClick={onReuseMachineReview}>一键复用机审结果</button>}
+        {hasMachineReview && <button className="primary" onClick={onReuseMachineReview}>一键复用机审结果</button>}
       </div>
       <div className="row" style={{ marginTop: 10 }}>
         <div style={{ flex: 1 }}>
@@ -377,12 +372,16 @@ export function HumanReviewPanel({
 
           <div style={{ marginTop: 12 }} className="row">
             {attachments.map((a) => {
-              const url = resolveAttachmentUrl(a.url)
+              const url = resolveAssetUrl(a.url)
               return (
                 <div key={a.id} style={{ position: 'relative' }}>
-                  <a href={url} target="_blank" rel="noreferrer">
+                  <button
+                    type="button"
+                    onClick={() => onPreviewImage(url, '敏感图片预览')}
+                    style={{ padding: 0, border: 'none', background: 'transparent', cursor: 'zoom-in' }}
+                  >
                     <img className="thumb" src={url} alt="上传图片" />
-                  </a>
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleDeleteAttachment(a.id)}

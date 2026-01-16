@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiDelete, apiGet, apiPost } from '../../../api/client'
 import type {
-  AiConfig,
   Attachment,
   MachineReviewConfig,
   MachineReviewFinding,
+  MachineReviewJob,
   PlatformBookResponse,
   RiskSignal,
   TaskItem,
@@ -48,7 +48,6 @@ export function useReviewPage(taskId?: string) {
   const [uploadSession, setUploadSession] = useState<UploadSessionResp | null>(null)
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [uploading, setUploading] = useState(false)
-  const [coverOpen, setCoverOpen] = useState(false)
   const [platformEnabled, setPlatformEnabled] = useState(false)
   const [platformInfo, setPlatformInfo] = useState<PlatformBookResponse | null>(null)
   const [platformLoading, setPlatformLoading] = useState(false)
@@ -85,10 +84,10 @@ export function useReviewPage(taskId?: string) {
   const [machineConfig, setMachineConfig] = useState<MachineReviewConfig | null>(null)
   const [machineRunErr, setMachineRunErr] = useState('')
   const [machineRunning, setMachineRunning] = useState(false)
+  const [machineJobs, setMachineJobs] = useState<MachineReviewJob[]>([])
 
   const [aiErr, setAiErr] = useState('')
   const [aiSummary, setAiSummary] = useState('')
-  const [aiConfig, setAiConfig] = useState<AiConfig | null>(null)
 
   const handleEnabled = decision === 'PASS_AFTER_HANDLE'
 
@@ -238,11 +237,14 @@ export function useReviewPage(taskId?: string) {
           if (!cancelled) setMachineFindingsErr(getErrorMessage(findingError, '加载机审命中失败'))
         }
 
-        apiGet<AiConfig>('/api/ai/config')
-          .then((cfg) => {
-            if (!cancelled) setAiConfig(cfg)
-          })
-          .catch(() => {})
+        try {
+          const jobsResp = await apiGet<{ items: MachineReviewJob[] }>(
+            `/api/machine-review/jobs?taskId=${t.id}&page=1&pageSize=1`
+          )
+          if (!cancelled) setMachineJobs(jobsResp.items || [])
+        } catch {
+          if (!cancelled) setMachineJobs([])
+        }
 
         apiGet<MachineReviewConfig>('/api/machine-review/config')
           .then((cfg) => {
@@ -434,6 +436,10 @@ export function useReviewPage(taskId?: string) {
   async function refreshMachineData(currentTaskId: number, isbn: string) {
     const findingsResp = await apiGet<{ items: MachineReviewFinding[] }>(`/api/machine-review/findings?taskId=${currentTaskId}`)
     setMachineFindings(findingsResp.items || [])
+    const jobsResp = await apiGet<{ items: MachineReviewJob[] }>(
+      `/api/machine-review/jobs?taskId=${currentTaskId}&page=1&pageSize=1`
+    )
+    setMachineJobs(jobsResp.items || [])
     const refreshed = await apiGet<{ items: RiskSignal[] }>(`/api/signals?isbn=${encodeURIComponent(isbn)}&page=1&pageSize=200`)
     setSignals(refreshed.items || [])
     const updatedTask = await apiGet<TaskItem>(`/api/tasks/${currentTaskId}`)
@@ -472,14 +478,7 @@ export function useReviewPage(taskId?: string) {
   const remainingQuota = machineConfig ? Math.max(0, machineConfig.quota - machineConfig.usedCount) : 0
   const canRunMachineReview = Boolean(machineConfig?.enabled) && remainingQuota > 0
   const platformToggleLabel = '获取平台数据'
-
-  function closeCover() {
-    setCoverOpen(false)
-  }
-
-  function openCover() {
-    setCoverOpen(true)
-  }
+  const machineReviewAt = machineJobs[0]?.finishedAt || machineJobs[0]?.startedAt || machineJobs[0]?.createdAt || ''
 
   function onBack() {
     nav(-1)
@@ -491,7 +490,6 @@ export function useReviewPage(taskId?: string) {
     uploadSession,
     attachments,
     uploading,
-    coverOpen,
     platformEnabled,
     platformInfo,
     platformLoading,
@@ -525,7 +523,7 @@ export function useReviewPage(taskId?: string) {
     machineRunning,
     aiErr,
     aiSummary,
-    aiConfig,
+    machineReviewAt,
     handleEnabled,
     machineRisk,
     machineRiskCategories,
@@ -544,7 +542,6 @@ export function useReviewPage(taskId?: string) {
     canRunMachineReview,
     platformToggleLabel,
     reuseMachineReview,
-    openCover,
     submit,
     togglePlatformEnhancement,
     uploadLocal,
@@ -566,7 +563,6 @@ export function useReviewPage(taskId?: string) {
     setRedactRows,
     setTearPagesText,
     setMachineCategoryFilter,
-    closeCover,
     onBack,
   }
 }
