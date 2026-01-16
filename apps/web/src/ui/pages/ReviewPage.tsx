@@ -67,6 +67,7 @@ export function ReviewPage() {
             platformLoading={review.platformLoading}
             platformErr={review.platformErr}
             platformInfo={review.platformInfo}
+            platformUpdatedAt={review.platformUpdatedAt}
             platformCover={review.platformCover}
             platformFields={review.platformFields}
             platformImageIndex={review.platformImageIndex}
@@ -95,6 +96,7 @@ export function ReviewPage() {
             aiSummary={review.aiSummary}
             aiConfig={review.aiConfig}
             aiSignals={review.aiSignals}
+            sensitiveEntitySignals={review.sensitiveEntitySignals}
             sensitiveTopicSignals={review.sensitiveTopicSignals}
             sensitiveImageSignals={review.sensitiveImageSignals}
           />
@@ -102,35 +104,40 @@ export function ReviewPage() {
         </div>
 
         <div className="reviewColumn">
-          <HumanReviewPanel
-            dicts={review.dicts}
-            decision={review.decision}
-            onDecisionChange={review.setDecision}
-            sensitiveReason={review.sensitiveReason}
-            onSensitiveReasonChange={review.setSensitiveReason}
-            humanResult={review.humanResult}
-            onHumanResultChange={review.setHumanResult}
-            handleEnabled={review.handleEnabled}
-            useRedact={review.useRedact}
-            onUseRedactChange={review.setUseRedact}
-            useTear={review.useTear}
-            onUseTearChange={review.setUseTear}
-            useStamp={review.useStamp}
-            onUseStampChange={review.setUseStamp}
-            redactRows={review.redactRows}
-            onRedactRowsChange={review.setRedactRows}
-            tearPagesText={review.tearPagesText}
-            onTearPagesTextChange={review.setTearPagesText}
-            remark={review.remark}
-            onRemarkChange={review.setRemark}
-            manualSensitiveTerms={review.manualSensitiveTerms}
-            onManualSensitiveTermsChange={review.setManualSensitiveTerms}
-            manualSensitiveEntities={review.manualSensitiveEntities}
-            onManualSensitiveEntitiesChange={review.setManualSensitiveEntities}
-            manualSensitiveTopics={review.manualSensitiveTopics}
-            onManualSensitiveTopicsChange={review.setManualSensitiveTopics}
-            entityOptions={review.entityOptions}
-          />
+          <div className="reviewSticky">
+            <HumanReviewPanel
+              dicts={review.dicts}
+              decision={review.decision}
+              onDecisionChange={review.setDecision}
+              sensitiveReason={review.sensitiveReason}
+              onSensitiveReasonChange={review.setSensitiveReason}
+              humanResult={review.humanResult}
+              onHumanResultChange={review.setHumanResult}
+              handleEnabled={review.handleEnabled}
+              useRedact={review.useRedact}
+              onUseRedactChange={review.setUseRedact}
+              useTear={review.useTear}
+              onUseTearChange={review.setUseTear}
+              useStamp={review.useStamp}
+              onUseStampChange={review.setUseStamp}
+              redactRows={review.redactRows}
+              onRedactRowsChange={review.setRedactRows}
+              tearPagesText={review.tearPagesText}
+              onTearPagesTextChange={review.setTearPagesText}
+              remark={review.remark}
+              onRemarkChange={review.setRemark}
+              manualSensitiveTerms={review.manualSensitiveTerms}
+              onManualSensitiveTermsChange={review.setManualSensitiveTerms}
+              manualSensitiveEntities={review.manualSensitiveEntities}
+              onManualSensitiveEntitiesChange={review.setManualSensitiveEntities}
+              manualSensitiveTopics={review.manualSensitiveTopics}
+              onManualSensitiveTopicsChange={review.setManualSensitiveTopics}
+              entityOptions={review.entityOptions}
+              uploadSession={review.uploadSession}
+              attachments={review.attachments}
+              onUploadLocal={review.uploadLocal}
+            />
+          </div>
         </div>
       </div>
 

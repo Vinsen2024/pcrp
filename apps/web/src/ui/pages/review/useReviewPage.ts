@@ -52,6 +52,7 @@ export function useReviewPage(taskId?: string) {
   const [platformLoading, setPlatformLoading] = useState(false)
   const [platformErr, setPlatformErr] = useState('')
   const [platformImageIndex, setPlatformImageIndex] = useState(0)
+  const [platformUpdatedAt, setPlatformUpdatedAt] = useState('')
 
   const [humanResult, setHumanResult] = useState('')
   const [decision, setDecision] = useState<DecisionValue>('PASS')
@@ -101,6 +102,10 @@ export function useReviewPage(taskId?: string) {
   }, [task?.book])
 
   const aiSignals = useMemo(() => signals.filter((s) => s.dimension === 'AI_SEMANTIC'), [signals])
+  const sensitiveEntitySignals = useMemo(
+    () => signals.filter((s) => s.dimension.includes('ENTITY')),
+    [signals]
+  )
   const sensitiveTopicSignals = useMemo(
     () => signals.filter((s) => ['SENSITIVE_TOPIC', 'SENSITIVE_THEME'].includes(s.dimension)),
     [signals]
@@ -121,6 +126,51 @@ export function useReviewPage(taskId?: string) {
   const platformCover = useMemo(() => getPlatformCover(platformInfo), [platformInfo])
   const platformFields = useMemo(() => getPlatformFields(platformInfo), [platformInfo])
 
+  function getPlatformStorageKey(isbn: string) {
+    return `platform-data:${isbn}`
+  }
+
+  function getPlatformSignature(info: PlatformBookResponse | null) {
+    if (!info) return ''
+    return JSON.stringify({
+      source: info.source,
+      fields: info.fields,
+      data: info.data,
+      usageId: info.usageId,
+    })
+  }
+
+  function readPlatformMeta(isbn: string) {
+    if (typeof window === 'undefined') return null
+    try {
+      const raw = window.localStorage.getItem(getPlatformStorageKey(isbn))
+      if (!raw) return null
+      const parsed = JSON.parse(raw) as { signature?: string; updatedAt?: string }
+      if (!parsed?.signature || !parsed?.updatedAt) return null
+      return { signature: parsed.signature, updatedAt: parsed.updatedAt }
+    } catch {
+      return null
+    }
+  }
+
+  function writePlatformMeta(isbn: string, meta: { signature: string; updatedAt: string }) {
+    if (typeof window === 'undefined') return
+    window.localStorage.setItem(getPlatformStorageKey(isbn), JSON.stringify(meta))
+  }
+
+  function syncPlatformUpdatedAt(isbn: string, info: PlatformBookResponse | null) {
+    const signature = getPlatformSignature(info)
+    if (!signature) return
+    const stored = readPlatformMeta(isbn)
+    if (!stored || stored.signature !== signature) {
+      const updatedAt = new Date().toISOString()
+      writePlatformMeta(isbn, { signature, updatedAt })
+      setPlatformUpdatedAt(updatedAt)
+    } else {
+      setPlatformUpdatedAt(stored.updatedAt)
+    }
+  }
+
   useEffect(() => {
     let cancelled = false
     async function init() {
@@ -134,6 +184,10 @@ export function useReviewPage(taskId?: string) {
         if (cancelled) return
         setTask(t)
         setPlatformEnabled(Boolean(t.usePlatformData))
+        if (t.usePlatformData) {
+          const stored = readPlatformMeta(t.isbn)
+          if (stored?.updatedAt) setPlatformUpdatedAt(stored.updatedAt)
+        }
 
         const d = await apiGet<DictsResp>('/api/dicts?types=human_result,pass_type,sensitive_reason')
         if (!cancelled) setDicts(d)
@@ -198,7 +252,10 @@ export function useReviewPage(taskId?: string) {
           setPlatformLoading(true)
           try {
             const platform = await apiGet<PlatformBookResponse>(`/api/platform-books/${encodeURIComponent(t.isbn)}?taskId=${t.id}`)
-            if (!cancelled) setPlatformInfo(platform)
+            if (!cancelled) {
+              setPlatformInfo(platform)
+              syncPlatformUpdatedAt(t.isbn, platform)
+            }
           } catch (platformError) {
             if (!cancelled) setPlatformErr(getErrorMessage(platformError, '加载平台数据失败'))
           } finally {
@@ -277,6 +334,11 @@ export function useReviewPage(taskId?: string) {
       const resp = await apiPost<PlatformBookResponse>(`/api/platform-books/enhance`, { taskId: task.id, enable })
       setPlatformEnabled(resp.enabled)
       setPlatformInfo(resp.enabled ? resp : null)
+      if (resp.enabled) {
+        syncPlatformUpdatedAt(task.isbn, resp)
+      } else {
+        setPlatformUpdatedAt('')
+      }
       setTask((prev) => (prev ? { ...prev, usePlatformData: resp.enabled } : prev))
     } catch (platformError) {
       setPlatformErr(getErrorMessage(platformError, '平台数据切换失败'))
@@ -337,7 +399,7 @@ export function useReviewPage(taskId?: string) {
   const hasMachineReview = machineFindings.length > 0 || Boolean(task?.machineResult) || Boolean(aiSummary)
   const remainingQuota = machineConfig ? Math.max(0, machineConfig.quota - machineConfig.usedCount) : 0
   const canRunMachineReview = Boolean(machineConfig?.enabled) && remainingQuota > 0
-  const platformToggleLabel = platformEnabled ? '关闭平台数据' : '启用平台数据'
+  const platformToggleLabel = '获取平台数据'
 
   function closeCover() {
     setCoverOpen(false)
@@ -362,6 +424,7 @@ export function useReviewPage(taskId?: string) {
     platformLoading,
     platformErr,
     platformImageIndex,
+    platformUpdatedAt,
     humanResult,
     decision,
     sensitiveReason,
@@ -395,6 +458,7 @@ export function useReviewPage(taskId?: string) {
     machineRiskCategories,
     entityOptions,
     aiSignals,
+    sensitiveEntitySignals,
     sensitiveTopicSignals,
     sensitiveImageSignals,
     machineCategories,

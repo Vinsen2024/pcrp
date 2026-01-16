@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-import type { DictItem } from '../../../types/dto'
+import QRCode from 'qrcode.react'
+import type { Attachment, DictItem, UploadSessionResp } from '../../../types/dto'
 import type { DecisionValue, RedactRow, SensitiveEntity, SensitiveTerm, SensitiveTopic } from './types'
 
 type HumanReviewPanelProps = {
@@ -30,6 +31,9 @@ type HumanReviewPanelProps = {
   manualSensitiveTopics: SensitiveTopic[]
   onManualSensitiveTopicsChange: (rows: SensitiveTopic[]) => void
   entityOptions: SensitiveEntity[]
+  uploadSession: UploadSessionResp | null
+  attachments: Attachment[]
+  onUploadLocal: (file: File | null) => void
 }
 
 export function HumanReviewPanel({
@@ -60,26 +64,13 @@ export function HumanReviewPanel({
   manualSensitiveTopics,
   onManualSensitiveTopicsChange,
   entityOptions,
+  uploadSession,
+  attachments,
+  onUploadLocal,
 }: HumanReviewPanelProps) {
   return (
     <div className="card">
       <div className="sectionTitle">人审操作</div>
-      <div className="row" style={{ marginTop: 10 }}>
-        <div style={{ flex: 1 }}>
-          <div className="small">敏感原因</div>
-          <select
-            value={sensitiveReason}
-            onChange={(e) => onSensitiveReasonChange(e.target.value)}
-            style={{ width: '100%' }}
-          >
-            <option value="">请选择</option>
-            {(dicts.sensitive_reason || []).map((d) => (
-              <option key={d.code} value={d.code}>{d.name}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-
       <div className="row" style={{ marginTop: 10 }}>
         <div style={{ flex: 1 }}>
           <div className="small">敏感等级</div>
@@ -165,6 +156,39 @@ export function HumanReviewPanel({
       <div style={{ marginTop: 12 }}>
         <div className="small">人工审读备注</div>
         <textarea style={{ width: '100%', minHeight: 80 }} value={remark} onChange={(e) => onRemarkChange(e.target.value)} />
+      </div>
+
+      <div style={{ marginTop: 16 }}>
+        <div className="sectionTitle">图片证据</div>
+        <div className="small">可本地上传，也可用手机扫码拍照上传（推荐）。</div>
+
+        <div style={{ marginTop: 10 }} className="row">
+          <input type="file" accept="image/*" onChange={(e) => onUploadLocal(e.target.files?.[0] || null)} />
+          {uploadSession && (
+            <div style={{ marginLeft: 'auto' }} className="small">
+              会话有效期至：{new Date(uploadSession.expireAt).toLocaleTimeString()}
+            </div>
+          )}
+        </div>
+
+        {uploadSession && (
+          <div style={{ marginTop: 12 }}>
+            <div className="small">手机微信扫一扫：</div>
+            <div style={{ marginTop: 8, display: 'inline-block', padding: 10, border: '1px solid #eee', borderRadius: 12 }}>
+              <QRCode value={uploadSession.mobileUrl} size={160} />
+            </div>
+            <div className="small" style={{ marginTop: 8, wordBreak: 'break-all' }}>{uploadSession.mobileUrl}</div>
+          </div>
+        )}
+
+        <div style={{ marginTop: 12 }} className="row">
+          {attachments.map((a) => (
+            <a key={a.id} href={a.url} target="_blank" rel="noreferrer">
+              <img className="thumb" src={a.url} alt="上传图片" />
+            </a>
+          ))}
+          {attachments.length === 0 && <div className="small">暂无图片</div>}
+        </div>
       </div>
 
       <div style={{ marginTop: 16 }}>

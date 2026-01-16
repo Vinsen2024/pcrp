@@ -41,10 +41,6 @@ export function BookInfoCard({ task, coverNode }: BookInfoCardProps) {
             </div>
           </div>
 
-          <div className="row" style={{ marginTop: 10 }}>
-            <span className="badge">机审：{task?.machineResult || '-'}</span>
-            <span className="badge">状态：{task?.status || '-'}</span>
-          </div>
         </div>
       </div>
     </div>
