@@ -1,0 +1,433 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { apiGet, apiPost } from '../../../api/client'
+import type {
+  AiConfig,
+  Attachment,
+  MachineReviewConfig,
+  MachineReviewFinding,
+  PlatformBookResponse,
+  RiskSignal,
+  TaskItem,
+  UploadSessionResp,
+} from '../../../types/dto'
+import { parsePages } from '../../../utils/parsePages'
+import type {
+  DecisionRecord,
+  DecisionValue,
+  DictsResp,
+  MachineRiskLevel,
+  RedactRow,
+  RecordHistoryItem,
+  SensitiveEntity,
+  SensitiveTerm,
+  SensitiveTopic,
+} from './types'
+import {
+  fileToDataUrl,
+  getErrorMessage,
+  getPlatformCover,
+  getPlatformFields,
+  getPlatformImages,
+  toMachineRiskCategories,
+  toRiskLevel,
+} from './utils'
+
+type HandleActions = {
+  redact?: RedactRow[]
+  tear?: number[]
+  stamp?: boolean
+}
+
+export function useReviewPage(taskId?: string) {
+  const nav = useNavigate()
+
+  const [task, setTask] = useState<TaskItem | null>(null)
+  const [dicts, setDicts] = useState<DictsResp>({})
+  const [uploadSession, setUploadSession] = useState<UploadSessionResp | null>(null)
+  const [attachments, setAttachments] = useState<Attachment[]>([])
+  const [coverOpen, setCoverOpen] = useState(false)
+  const [platformEnabled, setPlatformEnabled] = useState(false)
+  const [platformInfo, setPlatformInfo] = useState<PlatformBookResponse | null>(null)
+  const [platformLoading, setPlatformLoading] = useState(false)
+  const [platformErr, setPlatformErr] = useState('')
+  const [platformImageIndex, setPlatformImageIndex] = useState(0)
+
+  const [humanResult, setHumanResult] = useState('')
+  const [decision, setDecision] = useState<DecisionValue>('PASS')
+  const [sensitiveReason, setSensitiveReason] = useState('')
+  const [manualSensitiveTerms, setManualSensitiveTerms] = useState<SensitiveTerm[]>([])
+  const [manualSensitiveEntities, setManualSensitiveEntities] = useState<SensitiveEntity[]>([])
+  const [manualSensitiveTopics, setManualSensitiveTopics] = useState<SensitiveTopic[]>([])
+  const [passType, setPassType] = useState('ONCE')
+  const [remark, setRemark] = useState('')
+
+  const [useRedact, setUseRedact] = useState(false)
+  const [useTear, setUseTear] = useState(false)
+  const [useStamp, setUseStamp] = useState(false)
+  const [redactRows, setRedactRows] = useState<RedactRow[]>([])
+  const [tearPagesText, setTearPagesText] = useState('')
+
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState<string>('')
+
+  const [history, setHistory] = useState<RecordHistoryItem[]>([])
+  const [historyErr, setHistoryErr] = useState('')
+
+  const [signals, setSignals] = useState<RiskSignal[]>([])
+  const [signalsErr, setSignalsErr] = useState('')
+  const [machineFindings, setMachineFindings] = useState<MachineReviewFinding[]>([])
+  const [machineFindingsErr, setMachineFindingsErr] = useState('')
+  const [machineCategoryFilter, setMachineCategoryFilter] = useState('')
+  const [machineConfig, setMachineConfig] = useState<MachineReviewConfig | null>(null)
+  const [machineRunErr, setMachineRunErr] = useState('')
+  const [machineRunning, setMachineRunning] = useState(false)
+
+  const [aiErr, setAiErr] = useState('')
+  const [aiSummary, setAiSummary] = useState('')
+  const [aiConfig, setAiConfig] = useState<AiConfig | null>(null)
+
+  const handleEnabled = decision === 'PASS_AFTER_HANDLE'
+
+  const machineRisk: MachineRiskLevel = useMemo(() => toRiskLevel(task?.machineResult || ''), [task?.machineResult])
+  const machineRiskCategories = useMemo(() => toMachineRiskCategories(machineFindings), [machineFindings])
+
+  const entityOptions = useMemo(() => {
+    if (!task?.book) return []
+    const options: SensitiveEntity[] = []
+    if (task.book.author) options.push({ type: '作者', value: task.book.author })
+    if (task.book.publisher) options.push({ type: '出版社', value: task.book.publisher })
+    return options
+  }, [task?.book])
+
+  const aiSignals = useMemo(() => signals.filter((s) => s.dimension === 'AI_SEMANTIC'), [signals])
+  const sensitiveTopicSignals = useMemo(
+    () => signals.filter((s) => ['SENSITIVE_TOPIC', 'SENSITIVE_THEME'].includes(s.dimension)),
+    [signals]
+  )
+  const sensitiveImageSignals = useMemo(
+    () => signals.filter((s) => ['SENSITIVE_IMAGE', 'IMAGE'].includes(s.dimension)),
+    [signals]
+  )
+  const machineCategories = useMemo(
+    () => Array.from(new Set(machineFindings.map((finding) => finding.category))).filter(Boolean),
+    [machineFindings]
+  )
+  const visibleFindings = useMemo(
+    () => (machineCategoryFilter ? machineFindings.filter((finding) => finding.category === machineCategoryFilter) : machineFindings),
+    [machineCategoryFilter, machineFindings]
+  )
+  const platformImageList = useMemo(() => getPlatformImages(platformInfo), [platformInfo])
+  const platformCover = useMemo(() => getPlatformCover(platformInfo), [platformInfo])
+  const platformFields = useMemo(() => getPlatformFields(platformInfo), [platformInfo])
+
+  useEffect(() => {
+    let cancelled = false
+    async function init() {
+      if (!taskId) return
+      try {
+        setErr('')
+        setSignalsErr('')
+        setPlatformErr('')
+        setHistoryErr('')
+        const t = await apiGet<TaskItem>(`/api/tasks/${taskId}`)
+        if (cancelled) return
+        setTask(t)
+        setPlatformEnabled(Boolean(t.usePlatformData))
+
+        const d = await apiGet<DictsResp>('/api/dicts?types=human_result,pass_type,sensitive_reason')
+        if (!cancelled) setDicts(d)
+
+        await apiPost(`/api/tasks/${taskId}/lock`, {})
+
+        const us = await apiPost<UploadSessionResp>('/api/upload-sessions', { taskId: Number(taskId) })
+        if (cancelled) return
+        setUploadSession(us)
+        const attachmentsResp = await apiGet<Attachment[]>(`/api/tasks/${taskId}/attachments`)
+        if (!cancelled) setAttachments(attachmentsResp)
+
+        const resp = await apiGet<{ items: DecisionRecord[] }>(
+          `/api/decisions?isbn=${encodeURIComponent(t.isbn)}&page=1&pageSize=10`
+        )
+        if (!cancelled) {
+          setHistory(
+            (resp.items || []).map((r) => ({
+              id: r.id,
+              humanResult: r.decision,
+              passType: r.passType,
+              reviewType: r.reviewType || r.reviewMode || null,
+              sensitiveReason: r.remark,
+              reviewer: r.reviewer,
+              createdAt: r.createdAt,
+              remark: r.remark,
+            }))
+          )
+        }
+
+        try {
+          const signalResp = await apiGet<{ items: RiskSignal[] }>(
+            `/api/signals?isbn=${encodeURIComponent(t.isbn)}&page=1&pageSize=200`
+          )
+          if (!cancelled) setSignals(signalResp.items || [])
+        } catch (signalError) {
+          if (!cancelled) setSignalsErr(getErrorMessage(signalError, '加载风险信号失败'))
+        }
+
+        try {
+          const findingsResp = await apiGet<{ items: MachineReviewFinding[] }>(
+            `/api/machine-review/findings?taskId=${t.id}`
+          )
+          if (!cancelled) setMachineFindings(findingsResp.items || [])
+        } catch (findingError) {
+          if (!cancelled) setMachineFindingsErr(getErrorMessage(findingError, '加载机审命中失败'))
+        }
+
+        apiGet<AiConfig>('/api/ai/config')
+          .then((cfg) => {
+            if (!cancelled) setAiConfig(cfg)
+          })
+          .catch(() => {})
+
+        apiGet<MachineReviewConfig>('/api/machine-review/config')
+          .then((cfg) => {
+            if (!cancelled) setMachineConfig(cfg)
+          })
+          .catch(() => {})
+
+        if (t.usePlatformData) {
+          setPlatformLoading(true)
+          try {
+            const platform = await apiGet<PlatformBookResponse>(`/api/platform-books/${encodeURIComponent(t.isbn)}?taskId=${t.id}`)
+            if (!cancelled) setPlatformInfo(platform)
+          } catch (platformError) {
+            if (!cancelled) setPlatformErr(getErrorMessage(platformError, '加载平台数据失败'))
+          } finally {
+            if (!cancelled) setPlatformLoading(false)
+          }
+        }
+      } catch (error) {
+        if (!cancelled) setErr(getErrorMessage(error))
+      }
+    }
+
+    init()
+
+    return () => {
+      cancelled = true
+      if (taskId) {
+        apiPost(`/api/tasks/${taskId}/unlock`, {}).catch(() => {})
+      }
+    }
+  }, [taskId])
+
+  useEffect(() => {
+    if (!handleEnabled) {
+      setUseRedact(false)
+      setUseTear(false)
+      setUseStamp(false)
+    }
+  }, [handleEnabled])
+
+  useEffect(() => {
+    if (aiSignals.length === 0) return
+    const latest = aiSignals[0]
+    const evidence = typeof latest.evidence === 'object' && latest.evidence ? latest.evidence : {}
+    const text = typeof (evidence as { text?: unknown }).text === 'string' ? (evidence as { text: string }).text : ''
+    if (text) setAiSummary(text)
+  }, [aiSignals])
+
+  async function submit() {
+    if (!task) return
+    setSaving(true)
+    setErr('')
+    try {
+      const handleActions: HandleActions = {}
+      if (handleEnabled) {
+        if (useRedact) handleActions.redact = redactRows
+        if (useTear) handleActions.tear = parsePages(tearPagesText)
+        if (useStamp) handleActions.stamp = true
+      }
+      const payload = {
+        machineResult: task.machineResult,
+        humanResult,
+        decision,
+        sensitiveReason: sensitiveReason || null,
+        sensitiveTerms: manualSensitiveTerms.filter((t) => t.term).map((t) => ({ term: t.term, context: t.context || '' })),
+        sensitiveEntities: manualSensitiveEntities.filter((e) => e.type && e.value),
+        sensitiveTopics: manualSensitiveTopics.filter((t) => t.topic).map((t) => ({ topic: t.topic, note: t.note || '' })),
+        handleActions,
+        passType,
+        remark,
+        uploadSessionId: uploadSession?.sessionId || null,
+      }
+      await apiPost(`/api/tasks/${task.id}/submit`, payload)
+      nav(-1)
+    } catch (error) {
+      setErr(getErrorMessage(error))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function togglePlatformEnhancement(enable: boolean) {
+    if (!task) return
+    setPlatformLoading(true)
+    setPlatformErr('')
+    try {
+      const resp = await apiPost<PlatformBookResponse>(`/api/platform-books/enhance`, { taskId: task.id, enable })
+      setPlatformEnabled(resp.enabled)
+      setPlatformInfo(resp.enabled ? resp : null)
+      setTask((prev) => (prev ? { ...prev, usePlatformData: resp.enabled } : prev))
+    } catch (platformError) {
+      setPlatformErr(getErrorMessage(platformError, '平台数据切换失败'))
+    } finally {
+      setPlatformLoading(false)
+    }
+  }
+
+  async function uploadLocal(file: File | null) {
+    if (!file || !uploadSession) return
+    const base64 = await fileToDataUrl(file)
+    await apiPost(`/api/upload-sessions/${uploadSession.sessionId}/files`, {
+      fileBase64: base64,
+      fileName: file.name,
+      mime: file.type || 'image/jpeg',
+    })
+    const list = await apiGet<Attachment[]>(`/api/tasks/${task?.id}/attachments`)
+    setAttachments(list)
+  }
+
+  async function refreshMachineData(currentTaskId: number, isbn: string) {
+    const findingsResp = await apiGet<{ items: MachineReviewFinding[] }>(`/api/machine-review/findings?taskId=${currentTaskId}`)
+    setMachineFindings(findingsResp.items || [])
+    const refreshed = await apiGet<{ items: RiskSignal[] }>(`/api/signals?isbn=${encodeURIComponent(isbn)}&page=1&pageSize=200`)
+    setSignals(refreshed.items || [])
+    const updatedTask = await apiGet<TaskItem>(`/api/tasks/${currentTaskId}`)
+    setTask(updatedTask)
+    const configResp = await apiGet<MachineReviewConfig>('/api/machine-review/config')
+    setMachineConfig(configResp)
+  }
+
+  async function runMachineReview() {
+    if (!task) return
+    setMachineRunning(true)
+    setMachineRunErr('')
+    setAiErr('')
+    try {
+      const text = [task.isbn, task.book?.title, task.book?.author, task.book?.publisher].filter(Boolean).join(' ')
+      await apiPost('/api/machine-review/run', {
+        taskId: task.id,
+        segments: [{ source: 'TEXT', text }],
+        triggeredBy: 'manual',
+      })
+      try {
+        const aiResp = await apiPost<{ text: string }>(`/api/ai/semantic`, { taskId: task.id })
+        setAiSummary(aiResp.text)
+      } catch (error) {
+        setAiErr(getErrorMessage(error))
+      }
+      await refreshMachineData(task.id, task.isbn)
+    } catch (error) {
+      setMachineRunErr(getErrorMessage(error))
+    } finally {
+      setMachineRunning(false)
+    }
+  }
+
+  const hasMachineReview = machineFindings.length > 0 || Boolean(task?.machineResult) || Boolean(aiSummary)
+  const remainingQuota = machineConfig ? Math.max(0, machineConfig.quota - machineConfig.usedCount) : 0
+  const canRunMachineReview = Boolean(machineConfig?.enabled) && remainingQuota > 0
+  const platformToggleLabel = platformEnabled ? '关闭平台数据' : '启用平台数据'
+
+  function closeCover() {
+    setCoverOpen(false)
+  }
+
+  function openCover() {
+    setCoverOpen(true)
+  }
+
+  function onBack() {
+    nav(-1)
+  }
+
+  return {
+    task,
+    dicts,
+    uploadSession,
+    attachments,
+    coverOpen,
+    platformEnabled,
+    platformInfo,
+    platformLoading,
+    platformErr,
+    platformImageIndex,
+    humanResult,
+    decision,
+    sensitiveReason,
+    manualSensitiveTerms,
+    manualSensitiveEntities,
+    manualSensitiveTopics,
+    passType,
+    remark,
+    useRedact,
+    useTear,
+    useStamp,
+    redactRows,
+    tearPagesText,
+    saving,
+    err,
+    history,
+    historyErr,
+    signals,
+    signalsErr,
+    machineFindings,
+    machineFindingsErr,
+    machineCategoryFilter,
+    machineConfig,
+    machineRunErr,
+    machineRunning,
+    aiErr,
+    aiSummary,
+    aiConfig,
+    handleEnabled,
+    machineRisk,
+    machineRiskCategories,
+    entityOptions,
+    aiSignals,
+    sensitiveTopicSignals,
+    sensitiveImageSignals,
+    machineCategories,
+    visibleFindings,
+    platformImageList,
+    platformCover,
+    platformFields,
+    hasMachineReview,
+    remainingQuota,
+    canRunMachineReview,
+    platformToggleLabel,
+    openCover,
+    submit,
+    togglePlatformEnhancement,
+    uploadLocal,
+    refreshMachineData,
+    runMachineReview,
+    setPlatformImageIndex,
+    setHumanResult,
+    setDecision,
+    setSensitiveReason,
+    setManualSensitiveTerms,
+    setManualSensitiveEntities,
+    setManualSensitiveTopics,
+    setPassType,
+    setRemark,
+    setUseRedact,
+    setUseTear,
+    setUseStamp,
+    setRedactRows,
+    setTearPagesText,
+    setMachineCategoryFilter,
+    closeCover,
+    onBack,
+  }
+}
