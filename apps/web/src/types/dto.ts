@@ -76,6 +76,20 @@ export type MachineReviewFinding = {
   feedback?: MachineReviewFeedback | null
 }
 
+export type MachineReviewJob = {
+  id: number
+  taskId: number
+  status: string
+  triggeredBy: string
+  ruleVersion?: string | null
+  model?: string | null
+  summary?: any
+  startedAt?: string | null
+  finishedAt?: string | null
+  error?: string | null
+  createdAt: string
+}
+
 export type MachineReviewConfig = {
   id: number
   enabled: boolean

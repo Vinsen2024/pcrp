@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { BookInfoCard } from './review/BookInfoCard'
 import { CoverPreviewModal } from './review/CoverPreviewModal'
@@ -11,14 +11,17 @@ import { useReviewPage } from './review/useReviewPage'
 export function ReviewPage() {
   const { taskId } = useParams()
   const review = useReviewPage(taskId)
+  const [previewImage, setPreviewImage] = useState<{ url: string; title: string } | null>(null)
   const coverUrl = review.task?.book?.coverUrl
+  const openPreview = (url: string, title: string) => setPreviewImage({ url, title })
+  const closePreview = () => setPreviewImage(null)
   const coverNode = coverUrl ? (
     <img
       className="thumb"
       src={coverUrl}
       alt="封面"
       style={{ cursor: 'zoom-in' }}
-      onClick={review.openCover}
+      onClick={() => openPreview(coverUrl, '封面预览')}
     />
   ) : (
     <div
@@ -91,11 +94,12 @@ export function ReviewPage() {
             signalsErr={review.signalsErr}
             aiErr={review.aiErr}
             aiSummary={review.aiSummary}
-            aiConfig={review.aiConfig}
             aiSignals={review.aiSignals}
             sensitiveEntitySignals={review.sensitiveEntitySignals}
             sensitiveTopicSignals={review.sensitiveTopicSignals}
             sensitiveImageSignals={review.sensitiveImageSignals}
+            machineReviewAt={review.machineReviewAt}
+            onPreviewImage={(url) => openPreview(url, '敏感图片预览')}
           />
           <ReviewHistoryPanel history={review.history} historyErr={review.historyErr} />
         </div>
@@ -139,15 +143,17 @@ export function ReviewPage() {
               onSubmit={review.submit}
               hasMachineReview={review.hasMachineReview}
               onReuseMachineReview={review.reuseMachineReview}
+              onPreviewImage={openPreview}
             />
           </div>
         </div>
       </div>
 
       <CoverPreviewModal
-        isOpen={review.coverOpen}
-        coverUrl={coverUrl || ''}
-        onClose={review.closeCover}
+        isOpen={Boolean(previewImage)}
+        coverUrl={previewImage?.url || ''}
+        title={previewImage?.title}
+        onClose={closePreview}
       />
     </div>
   )

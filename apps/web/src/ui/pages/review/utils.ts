@@ -21,6 +21,14 @@ export function getErrorMessage(error: unknown, fallback = '请求失败') {
   return fallback
 }
 
+export function resolveAssetUrl(url: string) {
+  if (!url) return ''
+  if (url.startsWith('http') || url.startsWith('data:') || url.startsWith('blob:')) return url
+  if (typeof window === 'undefined') return url
+  const prefix = url.startsWith('/') ? '' : '/'
+  return `${window.location.origin}${prefix}${url}`
+}
+
 export function toRiskLevel(code: string): MachineRiskLevel {
   if (!code) return { level: '-', code: '-' }
   const value = String(code).toUpperCase()
