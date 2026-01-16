@@ -13,7 +13,9 @@ export function OrderPage() {
 
   const [sp, setSp] = useSearchParams()
   const tab = (sp.get('tab') as Tab) || 'PENDING'
-  const sourceParam = sp.get('source') || ''
+  const rawSourceParam = sp.get('source') || ''
+  const sourceParam = rawSourceParam === 'PHYSICAL' ? '' : rawSourceParam
+  const taskTypeParam = sp.get('taskType') || (rawSourceParam === 'PHYSICAL' ? 'PHYSICAL' : '')
   const scope = sp.get('scope') || ''
   const mine = sp.get('mine') || ''
 
@@ -22,6 +24,7 @@ export function OrderPage() {
   const [author, setAuthor] = useState('')
   const [publisher, setPublisher] = useState('')
   const [source, setSource] = useState(sourceParam)
+  const [taskType, setTaskType] = useState(taskTypeParam)
 
   const [page, setPage] = useState(1)
   const [data, setData] = useState<Paged<TaskItem> | null>(null)
@@ -42,6 +45,10 @@ export function OrderPage() {
     setSource(sourceParam)
   }, [sourceParam])
 
+  useEffect(() => {
+    setTaskType(taskTypeParam)
+  }, [taskTypeParam])
+
   function resolveTaskType(selectedSource: string) {
     if (selectedSource === 'PHYSICAL') return 'PHYSICAL'
     if (selectedSource === 'RBS' || selectedSource === 'ERP') return 'ORDER'
@@ -57,10 +64,10 @@ export function OrderPage() {
     q.set('page', String(page))
     q.set('pageSize', '20')
     if (source) q.set('source', source)
-    const taskType = resolveTaskType(source)
-    if (taskType) q.set('taskType', taskType)
+    const resolvedTaskType = taskType || resolveTaskType(source)
+    if (resolvedTaskType) q.set('taskType', resolvedTaskType)
     return q
-  }, [isbn, title, author, publisher, page, source])
+  }, [isbn, title, author, publisher, page, source, taskType])
 
   function applyScopeMine(q: URLSearchParams) {
     if (scope === 'month') {
@@ -154,9 +161,9 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
     q.set('publisher', publisher)
     if (source) {
       q.set('source', source)
-      const taskType = resolveTaskType(source)
-      if (taskType) q.set('taskType', taskType)
     }
+    const resolvedTaskType = taskType || resolveTaskType(source)
+    if (resolvedTaskType) q.set('taskType', resolvedTaskType)
     applyScopeMine(q)
     const ids = Object.keys(selectedIds).filter((k) => selectedIds[k]).join(',')
     if (ids) q.set('ids', ids)
@@ -189,10 +196,10 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
         </div>
 
         <div className="tabs" style={{ marginTop: 12 }}>
-          <button className={`tab ${tab === 'PENDING' ? 'active' : ''}`} onClick={() => setSp({ tab: 'PENDING', source })}>
+          <button className={`tab ${tab === 'PENDING' ? 'active' : ''}`} onClick={() => setSp({ tab: 'PENDING', source, taskType })}>
             待审读
           </button>
-          <button className={`tab ${tab === 'DONE' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', source })}>
+          <button className={`tab ${tab === 'DONE' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', source, taskType })}>
             已审读
           </button>
         </div>
@@ -203,17 +210,32 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
           <input placeholder="作者" value={author} onChange={(e) => setAuthor(e.target.value)} />
           <input placeholder="出版社" value={publisher} onChange={(e) => setPublisher(e.target.value)} />
           <select
+            value={taskType}
+            onChange={(e) => {
+              const next = e.target.value
+              const nextSource = next === 'PHYSICAL' ? '' : source
+              if (next === 'PHYSICAL') setSource('')
+              setTaskType(next)
+              setSp({ tab, scope, mine, source: nextSource, taskType: next })
+            }}
+          >
+            <option value="">全部类型</option>
+            <option value="ORDER">订单</option>
+            <option value="PHYSICAL">实物</option>
+          </select>
+          <select
             value={source}
             onChange={(e) => {
               const next = e.target.value
+              const nextTaskType = next ? 'ORDER' : taskType
               setSource(next)
-              setSp({ tab, scope, mine, source: next })
+              if (nextTaskType !== taskType) setTaskType(nextTaskType)
+              setSp({ tab, scope, mine, source: next, taskType: nextTaskType })
             }}
           >
             <option value="">全部来源</option>
             <option value="RBS">RBS</option>
             <option value="ERP">ERP</option>
-            <option value="PHYSICAL">实物</option>
           </select>
           <button className="primary" onClick={() => { setPage(1); load() }}>搜索</button>
           <button onClick={() => {
@@ -222,16 +244,17 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
             setAuthor('')
             setPublisher('')
             setSource('')
+            setTaskType('')
             setPage(1)
-            setSp({ tab, scope, mine, source: '' })
+            setSp({ tab, scope, mine, source: '', taskType: '' })
           }}>重置</button>
         </div>
 
         {tab === 'DONE' ? (
           <div className="row" style={{ marginTop: 8 }}>
-            <button className={`tab ${scope === 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope: 'month', mine, source })}>本月</button>
-            <button className={`tab ${scope !== 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', mine, source })}>全部</button>
-            <button className={`tab ${mine === '1' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope, mine: mine === '1' ? '' : '1', source })}>只看我</button>
+            <button className={`tab ${scope === 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope: 'month', mine, source, taskType })}>本月</button>
+            <button className={`tab ${scope !== 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', mine, source, taskType })}>全部</button>
+            <button className={`tab ${mine === '1' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope, mine: mine === '1' ? '' : '1', source, taskType })}>只看我</button>
           </div>
         ) : null}
       </div>
@@ -244,26 +267,24 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
             <table>
               <thead>
                 <tr>
+                  <th>任务类型</th>
                   <th>任务来源</th>
                   <th>ISBN</th>
                   <th>书名</th>
                   <th>作者</th>
                   <th>出版社</th>
-                  <th>机审结果</th>
-                  <th>锁定</th>
                   <th>操作</th>
                 </tr>
               </thead>
               <tbody>
                 {data.items.map((t) => (
                   <tr key={t.id}>
+                    <td><span className="badge">{t.taskType === 'PHYSICAL' ? '实物' : '订单'}</span></td>
                     <td><span className="badge">{t.source}</span></td>
                     <td>{t.isbn}</td>
                     <td>{t.book?.title || '-'}</td>
                     <td>{t.book?.author || '-'}</td>
                     <td>{t.book?.publisher || '-'}</td>
-                    <td><span className="badge">{t.machineResult || '-'}</span></td>
-                    <td>{t.lockedBy ? `🔒 ${t.lockedBy}` : '-'}</td>
                     <td>
                       <button className="primary" onClick={() => nav(`/review/${t.id}`)}>去审读</button>
                     </td>
@@ -289,8 +310,8 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
                   </th>
                   <th>ISBN</th>
                   <th>书名</th>
+                  <th>任务类型</th>
                   <th>任务来源</th>
-                  <th>机审</th>
                   <th>风险等级</th>
                   <th>审读结果</th>
                   <th>通过方式</th>
@@ -307,8 +328,8 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
                     </td>
                     <td>{r.isbn}</td>
                     <td>{r.book?.title || '-'}</td>
+                    <td><span className="badge">{r.taskType === 'PHYSICAL' ? '实物' : '订单'}</span></td>
                     <td><span className="badge">{r.source}</span></td>
-                    <td><span className="badge">{r.machineResult || '-'}</span></td>
                     <td><span className="badge">{r.humanResult}</span></td>
                     <td><span className="badge">{r.decision || '-'}</span></td>
                     <td><span className="badge">{r.passType}</span></td>
