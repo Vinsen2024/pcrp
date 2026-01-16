@@ -62,7 +62,7 @@ export function AdminMachineReviewConfigPage() {
       <div className="pageHeader">
         <div>
           <div className="title">机审策略配置</div>
-          <div className="small">控制机审是否启用、自动触发与使用额度。</div>
+          <div className="small">控制基础规则机审是否启用、自动触发与使用额度；平台增强机审在服务开通后叠加执行。</div>
         </div>
         <div className="row">
           <button className="primary" disabled={saving || loading} onClick={save}>{saving ? '保存中…' : '保存配置'}</button>

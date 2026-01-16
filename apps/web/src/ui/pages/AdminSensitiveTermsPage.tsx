@@ -160,8 +160,8 @@ export function AdminSensitiveTermsPage() {
     <div>
       <div className="pageHeader">
         <div>
-          <div className="title">敏感词库管理</div>
-          <div className="small">维护敏感词及类别，用于机审命中与风险定位。</div>
+          <div className="title">平台敏感词/模式库管理</div>
+          <div className="small">维护平台基线规则资产，仅在开通平台增强机审后参与检测并标注来源。</div>
         </div>
         <div className="row">
           <button onClick={() => load()}>刷新</button>

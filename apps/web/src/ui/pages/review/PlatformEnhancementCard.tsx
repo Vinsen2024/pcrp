@@ -46,7 +46,7 @@ export function PlatformEnhancementCard({
         )}
       </div>
       <div className="small" style={{ marginTop: 6 }}>
-        启用后系统会在审读中补充平台主库信息，不会覆盖用户导入数据，并生成可计费的调用记录。
+        启用后系统会在基础规则机审之上补充平台主库信息，不会覆盖用户导入数据，并生成可计费的调用记录。
       </div>
       {platformEnabled && platformUpdatedAt && (
         <div className="small" style={{ marginTop: 6 }}>
@@ -55,7 +55,7 @@ export function PlatformEnhancementCard({
       )}
       {platformErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{platformErr}</div>}
       {!platformEnabled && !platformErr && (
-        <div className="small" style={{ marginTop: 8 }}>未启用平台增强，本次审读仅使用用户自带信息。</div>
+        <div className="small" style={{ marginTop: 8 }}>未启用平台增强，本次审读仅使用用户自带信息与基础规则机审结果。</div>
       )}
       {platformEnabled && (
         <div style={{ marginTop: 10 }}>
