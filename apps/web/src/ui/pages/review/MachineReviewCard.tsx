@@ -24,6 +24,7 @@ type MachineReviewCardProps = {
   aiSummary: string
   aiConfig: AiConfig | null
   aiSignals: RiskSignal[]
+  sensitiveEntitySignals: RiskSignal[]
   sensitiveTopicSignals: RiskSignal[]
   sensitiveImageSignals: RiskSignal[]
 }
@@ -49,6 +50,7 @@ export function MachineReviewCard({
   aiSummary,
   aiConfig,
   aiSignals,
+  sensitiveEntitySignals,
   sensitiveTopicSignals,
   sensitiveImageSignals,
 }: MachineReviewCardProps) {
@@ -65,7 +67,7 @@ export function MachineReviewCard({
       </div>
 
       <div style={{ marginTop: 8 }}>
-        <div className="subTitle">机审命中</div>
+        <div className="subTitle">命中敏感词</div>
         <div className="row" style={{ marginTop: 6, alignItems: 'center' }}>
           <div className="small" style={{ width: 80 }}>分类筛选</div>
           <select value={machineCategoryFilter} onChange={(e) => onMachineCategoryFilterChange(e.target.value)}>
@@ -122,18 +124,13 @@ export function MachineReviewCard({
       </div>
 
       <div style={{ marginTop: 16 }}>
-        <div className="subTitle">AI语义分析</div>
-        <div className="small" style={{ marginTop: 4 }}>模型提示词：{aiConfig?.prompt || defaultAiPrompt}</div>
-        {signalsErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{signalsErr}</div>}
-        {aiErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{aiErr}</div>}
-        <div className="softPanel" style={{ marginTop: 8 }}>
-          <div className="small" style={{ whiteSpace: 'pre-wrap' }}>
-            {aiSummary || (hasMachineReview ? '暂无分析内容' : '机审完成后生成AI语义分析结果。')}
-          </div>
+        <div className="subTitle">命中实体</div>
+        <div className="row" style={{ marginTop: 6, flexWrap: 'wrap', gap: 8 }}>
+          {sensitiveEntitySignals.length === 0 && <div className="small">暂无命中实体</div>}
+          {sensitiveEntitySignals.map((signal) => (
+            <span key={signal.id} className="pill">{formatSignalText(signal)}</span>
+          ))}
         </div>
-        {aiSignals.length > 0 && (
-          <div className="small" style={{ marginTop: 8 }}>最近生成：{String(aiSignals[0].createdAt).slice(0, 19).replace('T', ' ')}</div>
-        )}
       </div>
 
       <div style={{ marginTop: 16 }}>
@@ -156,6 +153,21 @@ export function MachineReviewCard({
             </a>
           ))}
         </div>
+      </div>
+
+      <div style={{ marginTop: 16 }}>
+        <div className="subTitle">AI语义分析</div>
+        <div className="small" style={{ marginTop: 4 }}>模型提示词：{aiConfig?.prompt || defaultAiPrompt}</div>
+        {signalsErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{signalsErr}</div>}
+        {aiErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{aiErr}</div>}
+        <div className="softPanel" style={{ marginTop: 8 }}>
+          <div className="small" style={{ whiteSpace: 'pre-wrap' }}>
+            {aiSummary || (hasMachineReview ? '暂无分析内容' : '机审完成后生成AI语义分析结果。')}
+          </div>
+        </div>
+        {aiSignals.length > 0 && (
+          <div className="small" style={{ marginTop: 8 }}>最近生成：{String(aiSignals[0].createdAt).slice(0, 19).replace('T', ' ')}</div>
+        )}
       </div>
     </div>
   )

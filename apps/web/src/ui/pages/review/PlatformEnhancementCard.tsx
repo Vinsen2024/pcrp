@@ -8,6 +8,7 @@ type PlatformEnhancementCardProps = {
   platformLoading: boolean
   platformErr: string
   platformInfo: PlatformBookResponse | null
+  platformUpdatedAt: string
   platformCover: string
   platformFields: PlatformField[]
   platformImageIndex: number
@@ -22,6 +23,7 @@ export function PlatformEnhancementCard({
   platformLoading,
   platformErr,
   platformInfo,
+  platformUpdatedAt,
   platformCover,
   platformFields,
   platformImageIndex,
@@ -33,17 +35,24 @@ export function PlatformEnhancementCard({
     <div className="card">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <div className="sectionTitle">平台图书主数据库（可选）</div>
-        <button
-          className={platformEnabled ? '' : 'primary'}
-          disabled={platformLoading}
-          onClick={() => onToggle(!platformEnabled)}
-        >
-          {platformToggleLabel}
-        </button>
+        {!platformEnabled && (
+          <button
+            className="primary"
+            disabled={platformLoading}
+            onClick={() => onToggle(true)}
+          >
+            {platformToggleLabel}
+          </button>
+        )}
       </div>
       <div className="small" style={{ marginTop: 6 }}>
         启用后系统会在审读中补充平台主库信息，不会覆盖用户导入数据，并生成可计费的调用记录。
       </div>
+      {platformEnabled && platformUpdatedAt && (
+        <div className="small" style={{ marginTop: 6 }}>
+          最近一次数据更新时间：{new Date(platformUpdatedAt).toLocaleString()}
+        </div>
+      )}
       {platformErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{platformErr}</div>}
       {!platformEnabled && !platformErr && (
         <div className="small" style={{ marginTop: 8 }}>未启用平台增强，本次审读仅使用用户自带信息。</div>
