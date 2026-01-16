@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { apiGet, apiPost } from '../../../api/client'
+import { apiDelete, apiGet, apiPost } from '../../../api/client'
 import type {
   AiConfig,
   Attachment,
@@ -25,6 +25,7 @@ import type {
 } from './types'
 import {
   fileToDataUrl,
+  formatSignalText,
   getErrorMessage,
   getPlatformCover,
   getPlatformFields,
@@ -46,6 +47,7 @@ export function useReviewPage(taskId?: string) {
   const [dicts, setDicts] = useState<DictsResp>({})
   const [uploadSession, setUploadSession] = useState<UploadSessionResp | null>(null)
   const [attachments, setAttachments] = useState<Attachment[]>([])
+  const [uploading, setUploading] = useState(false)
   const [coverOpen, setCoverOpen] = useState(false)
   const [platformEnabled, setPlatformEnabled] = useState(false)
   const [platformInfo, setPlatformInfo] = useState<PlatformBookResponse | null>(null)
@@ -348,15 +350,85 @@ export function useReviewPage(taskId?: string) {
   }
 
   async function uploadLocal(file: File | null) {
-    if (!file || !uploadSession) return
-    const base64 = await fileToDataUrl(file)
-    await apiPost(`/api/upload-sessions/${uploadSession.sessionId}/files`, {
-      fileBase64: base64,
-      fileName: file.name,
-      mime: file.type || 'image/jpeg',
+    if (!file || !uploadSession || !task) return
+    setUploading(true)
+    try {
+      const base64 = await fileToDataUrl(file)
+      const created = await apiPost<Attachment>(`/api/upload-sessions/${uploadSession.sessionId}/files`, {
+        fileBase64: base64,
+        fileName: file.name,
+        mime: file.type || 'image/jpeg',
+      })
+      setAttachments((prev) => [...prev, created])
+      const list = await apiGet<Attachment[]>(`/api/tasks/${task.id}/attachments`)
+      setAttachments(list)
+    } catch (error) {
+      setErr(getErrorMessage(error, '上传失败'))
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  async function deleteAttachment(attachmentId: number) {
+    if (!task) return
+    setErr('')
+    try {
+      await apiDelete(`/api/tasks/${task.id}/attachments/${attachmentId}`)
+      const list = await apiGet<Attachment[]>(`/api/tasks/${task.id}/attachments`)
+      setAttachments(list)
+    } catch (error) {
+      setErr(getErrorMessage(error, '删除图片失败'))
+    }
+  }
+
+  function getEvidenceValue(signal: RiskSignal, keys: string[]) {
+    const evidence = typeof signal.evidence === 'object' && signal.evidence ? signal.evidence as Record<string, unknown> : {}
+    for (const key of keys) {
+      const value = evidence[key]
+      if (typeof value === 'string' && value.trim()) return value.trim()
+    }
+    return ''
+  }
+
+  function reuseMachineReview() {
+    if (!task || !hasMachineReview) return
+    if (task.machineResult) setHumanResult(task.machineResult)
+
+    if (machineRisk.level === '高') {
+      setDecision('REJECT')
+    } else if (machineRisk.level === '中') {
+      setDecision('PASS_AFTER_HANDLE')
+    } else if (machineRisk.level === '低') {
+      setDecision('PASS')
+    }
+
+    const termMap = new Map<string, SensitiveTerm>()
+    machineFindings.forEach((finding) => {
+      const term = String(finding.term || '').trim()
+      if (!term) return
+      const context = finding.context || ''
+      const key = `${term}:${context}`
+      if (!termMap.has(key)) termMap.set(key, { term, context })
     })
-    const list = await apiGet<Attachment[]>(`/api/tasks/${task?.id}/attachments`)
-    setAttachments(list)
+    setManualSensitiveTerms(Array.from(termMap.values()))
+
+    const topicMap = new Map<string, SensitiveTopic>()
+    sensitiveTopicSignals.forEach((signal) => {
+      const topic = getEvidenceValue(signal, ['topic', 'theme', 'name', 'term', 'text']) || formatSignalText(signal)
+      if (!topic) return
+      if (!topicMap.has(topic)) topicMap.set(topic, { topic })
+    })
+    setManualSensitiveTopics(Array.from(topicMap.values()))
+
+    const entityMap = new Map<string, SensitiveEntity>()
+    sensitiveEntitySignals.forEach((signal) => {
+      const type = getEvidenceValue(signal, ['type', 'entityType', 'role', 'category']) || '实体'
+      const value = getEvidenceValue(signal, ['value', 'name', 'text', 'term']) || formatSignalText(signal)
+      if (!value) return
+      const key = `${type}:${value}`
+      if (!entityMap.has(key)) entityMap.set(key, { type, value })
+    })
+    setManualSensitiveEntities(Array.from(entityMap.values()))
   }
 
   async function refreshMachineData(currentTaskId: number, isbn: string) {
@@ -418,6 +490,7 @@ export function useReviewPage(taskId?: string) {
     dicts,
     uploadSession,
     attachments,
+    uploading,
     coverOpen,
     platformEnabled,
     platformInfo,
@@ -470,10 +543,12 @@ export function useReviewPage(taskId?: string) {
     remainingQuota,
     canRunMachineReview,
     platformToggleLabel,
+    reuseMachineReview,
     openCover,
     submit,
     togglePlatformEnhancement,
     uploadLocal,
+    deleteAttachment,
     refreshMachineData,
     runMachineReview,
     setPlatformImageIndex,
