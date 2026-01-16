@@ -30,49 +30,45 @@ export function AppLayout() {
           </button>
         </div>
 
+        <div className="navSection">组织与个人用户</div>
         <NavLink to="/dashboard" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-          <span className="navTitle">Dashboard</span>
-          <span className="navSub">首页</span>
+          <span className="navTitle">仪表盘</span>
+          <span className="navSub">统计数据</span>
         </NavLink>
 
         <NavLink to="/order" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-          <span className="navTitle">Review Tasks</span>
-          <span className="navSub">待审任务</span>
+          <span className="navTitle">审读任务</span>
+          <span className="navSub">待审任务入口</span>
         </NavLink>
 
-        <div className="small" style={{ marginTop: 16, marginBottom: 6, opacity: 0.8 }}>
-          Catalog
-        </div>
-        <NavLink to="/books/permanent-pass" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-          <span className="navTitle">Permanent Pass</span>
-          <span className="navSub">永久通过书目</span>
+        <NavLink to="/sensitive-elements" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+          <span className="navTitle">敏感要素管理</span>
+          <span className="navSub">用户自建敏感资产</span>
+        </NavLink>
+
+        <NavLink to="/account" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+          <span className="navTitle">账号管理</span>
+          <span className="navSub">机构与账号信息</span>
         </NavLink>
 
         {me?.role === 'ADMIN' ? (
           <>
-            <NavLink to="/admin/users" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">User Management</span>
-              <span className="navSub">用户管理</span>
-            </NavLink>
-            <NavLink to="/admin/ai-config" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">AI Configuration</span>
-              <span className="navSub">AI配置</span>
-            </NavLink>
-            <NavLink to="/admin/machine-review-config" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">Machine Review</span>
-              <span className="navSub">机审策略配置</span>
-            </NavLink>
-            <NavLink to="/admin/sensitive-terms" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">Sensitive Terms</span>
-              <span className="navSub">敏感词库管理</span>
-            </NavLink>
-            <NavLink to="/admin/risk-factors" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">Risk Factors</span>
-              <span className="navSub">风险要素管理</span>
-            </NavLink>
-            <NavLink to="/admin/platform-master-data" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">Platform Master Data</span>
+            <div className="navSection" style={{ marginTop: 12 }}>运营管理用户</div>
+            <NavLink to="/ops/book-metadata" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">图书元数据中心</span>
               <span className="navSub">平台主数据</span>
+            </NavLink>
+            <NavLink to="/ops/risk-factors" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">风险要素中心</span>
+              <span className="navSub">平台风险要素库</span>
+            </NavLink>
+            <NavLink to="/ops/users" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">用户中心</span>
+              <span className="navSub">机构与子账号</span>
+            </NavLink>
+            <NavLink to="/ops/config-center" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">配置中心</span>
+              <span className="navSub">AI/机审/抓取配置</span>
             </NavLink>
           </>
         ) : null}

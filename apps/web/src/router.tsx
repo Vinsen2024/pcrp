@@ -4,16 +4,14 @@ import { AppLayout } from './ui/AppLayout'
 import { OrderPage } from './ui/pages/OrderPage'
 import { DashboardPage } from './ui/pages/DashboardPage'
 import { PhysicalPage } from './ui/pages/PhysicalPage'
-import { PermanentPassPage } from './ui/pages/PermanentPassPage'
 import { MobileUploadPage } from './ui/pages/MobileUploadPage'
 import { LoginPage } from './ui/pages/LoginPage'
 import { AdminUsersPage } from './ui/pages/AdminUsersPage'
 import { ReviewPage } from './ui/pages/ReviewPage'
-import { AdminAiConfigPage } from './ui/pages/AdminAiConfigPage'
-import { AdminMachineReviewConfigPage } from './ui/pages/AdminMachineReviewConfigPage'
-import { AdminSensitiveTermsPage } from './ui/pages/AdminSensitiveTermsPage'
-import { RiskFactorsPage } from './ui/pages/RiskFactorsPage'
 import { PlatformMasterDataPage } from './ui/pages/PlatformMasterDataPage'
+import { ConfigCenterPage } from './ui/pages/ConfigCenterPage'
+import { AccountManagementPage } from './ui/pages/AccountManagementPage'
+import { PlatformRiskFactorsPage, UserSensitiveElementsPage } from './ui/pages/RiskFactorsPage'
 import { isLoggedIn } from './utils/auth'
 
 function RequireAuth() {
@@ -36,13 +34,12 @@ export function AppRouter() {
           <Route path="/order" element={<OrderPage />} />
           <Route path="/physical" element={<PhysicalPage />} />
           <Route path="/review/:taskId" element={<ReviewPage />} />
-          <Route path="/books/permanent-pass" element={<PermanentPassPage />} />
-          <Route path="/admin/users" element={<AdminUsersPage />} />
-          <Route path="/admin/ai-config" element={<AdminAiConfigPage />} />
-          <Route path="/admin/machine-review-config" element={<AdminMachineReviewConfigPage />} />
-          <Route path="/admin/sensitive-terms" element={<AdminSensitiveTermsPage />} />
-          <Route path="/admin/risk-factors" element={<RiskFactorsPage />} />
-          <Route path="/admin/platform-master-data" element={<PlatformMasterDataPage />} />
+          <Route path="/sensitive-elements" element={<UserSensitiveElementsPage />} />
+          <Route path="/account" element={<AccountManagementPage />} />
+          <Route path="/ops/users" element={<AdminUsersPage />} />
+          <Route path="/ops/config-center" element={<ConfigCenterPage />} />
+          <Route path="/ops/risk-factors" element={<PlatformRiskFactorsPage />} />
+          <Route path="/ops/book-metadata" element={<PlatformMasterDataPage />} />
         </Route>
       </Route>
 

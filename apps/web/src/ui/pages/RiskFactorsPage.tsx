@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react'
+import { getStoredUser } from '../../utils/auth'
 
 const userSubjectFactors = [
   { name: '张某某', subjectType: '作者', role: '作者', riskLevel: '高', reasons: ['涉恐历史背景', '极端言论记录'] },
@@ -152,6 +153,12 @@ const platformReviewsBinding = [
   '平台策略配置用于增强识别，不会覆盖用户自定义要素。',
 ]
 
+const userLists = [
+  { name: '重点黑名单', listType: '黑名单', rule: '命中后审读结果：不通过', status: '启用', updatedAt: '2024-07-20 09:10', count: 42 },
+  { name: '白名单', listType: '白名单', rule: '命中后审读结果：通过', status: '启用', updatedAt: '2024-07-18 15:30', count: 18 },
+  { name: '重点观察名单', listType: '灰名单', rule: '命中后审读结果：需复核', status: '停用', updatedAt: '2024-07-10 11:05', count: 9 },
+]
+
 const riskLevelStyle: Record<string, React.CSSProperties> = {
   高: { background: '#FFEBE6', color: '#BF2600', borderColor: '#FFBDAD' },
   中: { background: '#FFF7E6', color: '#B65D00', borderColor: '#FFE2BD' },
@@ -165,13 +172,15 @@ const statusStyle: Record<string, React.CSSProperties> = {
 
 const pageSize = 5
 
-type TabKey = 'subject' | 'content' | 'topic' | 'config'
+type Scope = 'user' | 'platform'
+type TabKey = 'subject' | 'content' | 'topic' | 'config' | 'list'
 
 const tabLabels: Record<TabKey, string> = {
   subject: '主体要素',
   content: '内容要素',
   topic: '主题要素',
   config: '要素配置',
+  list: '名单管理',
 }
 
 const platformTabLabels: Record<TabKey, string> = {
@@ -179,6 +188,7 @@ const platformTabLabels: Record<TabKey, string> = {
   content: '敏感词/模式',
   topic: '主题/语义规则',
   config: '平台策略配置',
+  list: '名单管理',
 }
 
 const includesSearch = (value: string, keyword: string) => value.toLowerCase().includes(keyword.toLowerCase())
@@ -195,19 +205,31 @@ function Pager(props: { page: number; pageSize: number; total: number; onPage: (
   )
 }
 
-export function RiskFactorsPage() {
-  const [scope, setScope] = useState<'user' | 'platform'>('user')
-  const [tab, setTab] = useState<TabKey>('subject')
-  const [subjectQuery, setSubjectQuery] = useState('')
+function BatchActions(props: { label: string; disabled?: boolean; onAction: (action: '导入' | '导出') => void }) {
+  return (
+    <div className="row" style={{ gap: 6 }}>
+      <button disabled={props.disabled} onClick={() => props.onAction('导入')}>导入{props.label}</button>
+      <button disabled={props.disabled} onClick={() => props.onAction('导出')}>导出{props.label}</button>
+    </div>
+  )
+}
+
+function RiskFactorsBase({ scope }: { scope: Scope }) {
+  const me = getStoredUser()
+  const canManage = scope === 'platform' || me?.role === 'ADMIN'
+  const [tab, setTab] = useState<TabKey>(scope === 'user' ? 'subject' : 'subject')
   const [subjectTypeFilter, setSubjectTypeFilter] = useState('全部')
+  const [subjectQuery, setSubjectQuery] = useState('')
   const [contentQuery, setContentQuery] = useState('')
   const [topicQuery, setTopicQuery] = useState('')
   const [configQuery, setConfigQuery] = useState('')
+  const [listQuery, setListQuery] = useState('')
   const [subjectPage, setSubjectPage] = useState(1)
   const [contentPage, setContentPage] = useState(1)
   const [topicPage, setTopicPage] = useState(1)
   const [triggerPage, setTriggerPage] = useState(1)
   const [rulePage, setRulePage] = useState(1)
+  const [listPage, setListPage] = useState(1)
 
   const subjectFactors = scope === 'user' ? userSubjectFactors : platformSubjectFactors
   const contentFactors = scope === 'user' ? userContentFactors : platformContentFactors
@@ -216,27 +238,22 @@ export function RiskFactorsPage() {
   const riskRules = scope === 'user' ? userRiskRules : platformRiskRules
   const reviewsBinding = scope === 'user' ? userReviewsBinding : platformReviewsBinding
   const currentTabLabels = scope === 'user' ? tabLabels : platformTabLabels
+  const availableTabs: TabKey[] = scope === 'user' ? ['subject', 'content', 'topic', 'list', 'config'] : ['subject', 'content', 'topic', 'config']
 
   const filteredSubjects = useMemo(() => {
     return subjectFactors.filter((item) => (
       (subjectTypeFilter === '全部' || item.subjectType === subjectTypeFilter)
-      && (
-        !subjectQuery
-        || includesSearch(item.name, subjectQuery)
-        || includesSearch(item.subjectType, subjectQuery)
-        || (item.role ? includesSearch(item.role, subjectQuery) : false)
-        || item.reasons.some((reason) => includesSearch(reason, subjectQuery))
-      )
+      && (includesSearch(item.name, subjectQuery)
+      || includesSearch(item.subjectType, subjectQuery)
+      || item.reasons.some((reason) => includesSearch(reason, subjectQuery)))
     ))
-  }, [subjectQuery, subjectTypeFilter, subjectFactors])
+  }, [subjectFactors, subjectQuery, subjectTypeFilter])
 
   const filteredContentFactors = useMemo(() => {
     if (!contentQuery) return contentFactors
     return contentFactors.filter((item) => (
       includesSearch(item.word, contentQuery)
       || includesSearch(item.category, contentQuery)
-      || includesSearch(item.status, contentQuery)
-      || ('addedBy' in item && includesSearch(item.addedBy, contentQuery))
       || ('ruleType' in item && includesSearch(item.ruleType, contentQuery))
       || ('matchStrategy' in item && includesSearch(item.matchStrategy, contentQuery))
       || item.reasons.some((reason) => includesSearch(reason, contentQuery))
@@ -270,41 +287,48 @@ export function RiskFactorsPage() {
     ))
   }, [configQuery, riskRules])
 
+  const filteredLists = useMemo(() => {
+    if (!listQuery) return userLists
+    return userLists.filter((item) => (
+      includesSearch(item.name, listQuery)
+      || includesSearch(item.listType, listQuery)
+      || includesSearch(item.rule, listQuery)
+    ))
+  }, [listQuery])
+
   const subjectRows = filteredSubjects.slice((subjectPage - 1) * pageSize, subjectPage * pageSize)
   const contentRows = filteredContentFactors.slice((contentPage - 1) * pageSize, contentPage * pageSize)
   const topicRows = filteredTopicFactors.slice((topicPage - 1) * pageSize, topicPage * pageSize)
   const triggerRows = filteredTriggerFields.slice((triggerPage - 1) * pageSize, triggerPage * pageSize)
   const ruleRows = filteredRiskRules.slice((rulePage - 1) * pageSize, rulePage * pageSize)
+  const listRows = filteredLists.slice((listPage - 1) * pageSize, listPage * pageSize)
 
   const handleAddFactor = (label: string) => {
+    if (!canManage && scope === 'user') {
+      alert('子账号仅可查看，无法维护敏感要素。')
+      return
+    }
     alert(`进入${label}新增流程（示意）`)
   }
 
-  const handleScopeChange = (nextScope: 'user' | 'platform') => {
-    setScope(nextScope)
-    setTab('subject')
-    setSubjectTypeFilter('全部')
-    setSubjectQuery('')
-    setContentQuery('')
-    setTopicQuery('')
-    setConfigQuery('')
-    setSubjectPage(1)
-    setContentPage(1)
-    setTopicPage(1)
-    setTriggerPage(1)
-    setRulePage(1)
+  const handleBatchAction = (label: string, action: '导入' | '导出') => {
+    if (!canManage && scope === 'user') {
+      alert('子账号仅可查看，无法执行导入/导出。')
+      return
+    }
+    alert(`${action}${label}（示意）`)
   }
 
   return (
     <div>
       <div className="pageHeader">
         <div>
-          <div className="title">风险要素管理</div>
-          <div className="small">区分用户自定义要素与平台风险资产，驱动基础规则机审与平台增强机审的统一判断。</div>
-        </div>
-        <div className="row" style={{ gap: 8 }}>
-          <button className={scope === 'user' ? 'primary' : ''} onClick={() => handleScopeChange('user')}>用户敏感要素</button>
-          <button className={scope === 'platform' ? 'primary' : ''} onClick={() => handleScopeChange('platform')}>平台风险要素</button>
+          <div className="title">{scope === 'user' ? '敏感要素管理' : '风险要素中心'}</div>
+          <div className="small">
+            {scope === 'user'
+              ? '管理用户自建敏感词、敏感实体、主题与名单规则，用于支撑审读流程。'
+              : '平台风险要素库与策略配置，用于增强机审引擎能力。'}
+          </div>
         </div>
       </div>
 
@@ -317,8 +341,14 @@ export function RiskFactorsPage() {
         </ul>
       </div>
 
+      {!canManage && scope === 'user' ? (
+        <div className="card" style={{ borderColor: '#FFBDAD', color: '#BF2600' }}>
+          当前账号为子账号，仅支持查看敏感要素与名单配置，无法新增或导入导出。
+        </div>
+      ) : null}
+
       <div className="tabs" style={{ marginTop: 12 }}>
-        {(['subject', 'content', 'topic', 'config'] as TabKey[]).map((item) => (
+        {availableTabs.map((item) => (
           <button key={item} className={`tab ${tab === item ? 'active' : ''}`} onClick={() => setTab(item)}>
             {currentTabLabels[item]}
           </button>
@@ -333,55 +363,60 @@ export function RiskFactorsPage() {
               ? '作者/编者、出版机构的风险画像将随审读任务自动绑定。'
               : '平台高风险人物、组织、事件作为增强识别基线，仅在平台机审启用后参与检测。'}
           </div>
-          <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-            <button className="primary" onClick={() => handleAddFactor(scope === 'user' ? '主体要素' : '平台敏感实体')}>新增要素</button>
-            <select
-              value={subjectTypeFilter}
-              onChange={(e) => {
-                setSubjectTypeFilter(e.target.value)
-                setSubjectPage(1)
-              }}
-            >
-              <option value="全部">主体类型：全部</option>
-              {scope === 'user' ? (
-                <>
-                  <option value="作者">主体类型：作者</option>
-                  <option value="出版机构">主体类型：出版机构</option>
-                </>
-              ) : (
-                <>
-                  <option value="人物">主体类型：人物</option>
-                  <option value="机构">主体类型：机构</option>
-                  <option value="事件">主体类型：事件</option>
-                </>
-              )}
-            </select>
-            <input
-              placeholder="搜索主体名称、类型、风险原因"
-              value={subjectQuery}
-              onChange={(e) => {
-                setSubjectQuery(e.target.value)
-                setSubjectPage(1)
-              }}
-            />
+          <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap', justifyContent: 'space-between' }}>
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              <button className="primary" onClick={() => handleAddFactor(scope === 'user' ? '主体要素' : '平台敏感实体')} disabled={!canManage}>
+                新增要素
+              </button>
+              <BatchActions label="主体要素" disabled={!canManage} onAction={(action) => handleBatchAction('主体要素', action)} />
+              <select
+                value={subjectTypeFilter}
+                onChange={(e) => {
+                  setSubjectTypeFilter(e.target.value)
+                  setSubjectPage(1)
+                }}
+              >
+                <option value="全部">主体类型：全部</option>
+                {scope === 'user' ? (
+                  <>
+                    <option value="作者">主体类型：作者</option>
+                    <option value="出版机构">主体类型：出版机构</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="人物">主体类型：人物</option>
+                    <option value="机构">主体类型：机构</option>
+                    <option value="事件">主体类型：事件</option>
+                  </>
+                )}
+              </select>
+              <input
+                placeholder="搜索主体名称、类型、风险原因"
+                value={subjectQuery}
+                onChange={(e) => {
+                  setSubjectQuery(e.target.value)
+                  setSubjectPage(1)
+                }}
+              />
+            </div>
           </div>
           {scope === 'user' ? (
             <div className="card" style={{ background: '#F7F8FA', marginBottom: 16 }}>
               <div className="subTitle">新增主体要素</div>
               <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
-                <select>
+                <select disabled={!canManage}>
                   <option>主体类型：作者</option>
                   <option>主体类型：出版机构</option>
                 </select>
-                <input placeholder="主体名称" />
-                <input placeholder="角色/岗位（作者/编者）" />
-                <select>
+                <input placeholder="主体名称" disabled={!canManage} />
+                <input placeholder="角色/岗位（作者/编者）" disabled={!canManage} />
+                <select disabled={!canManage}>
                   <option>风险等级：高</option>
                   <option>风险等级：中</option>
                   <option>风险等级：低</option>
                 </select>
-                <input placeholder="风险原因标签（逗号分隔）" />
-                <button onClick={() => handleAddFactor('主体要素')}>提交新增</button>
+                <input placeholder="风险原因标签（逗号分隔）" disabled={!canManage} />
+                <button onClick={() => handleAddFactor('主体要素')} disabled={!canManage}>提交新增</button>
               </div>
             </div>
           ) : (
@@ -440,7 +475,10 @@ export function RiskFactorsPage() {
               : '平台基线规则支持正则、变体与组合模式，命中后会标注来源。'}
           </div>
           <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-            <button className="primary" onClick={() => handleAddFactor(scope === 'user' ? '内容要素' : '平台敏感词/模式')}>新增要素</button>
+            <button className="primary" onClick={() => handleAddFactor(scope === 'user' ? '内容要素' : '平台敏感词/模式')} disabled={!canManage}>
+              新增要素
+            </button>
+            <BatchActions label="内容要素" disabled={!canManage} onAction={(action) => handleBatchAction('内容要素', action)} />
             <input
               placeholder="搜索敏感词、类别、状态"
               value={contentQuery}
@@ -454,19 +492,19 @@ export function RiskFactorsPage() {
             <div className="card" style={{ background: '#F7F8FA', marginBottom: 16 }}>
               <div className="subTitle">新增内容要素</div>
               <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
-                <input placeholder="敏感词" />
-                <select>
+                <input placeholder="敏感词" disabled={!canManage} />
+                <select disabled={!canManage}>
                   <option>风险等级：高</option>
                   <option>风险等级：中</option>
                   <option>风险等级：低</option>
                 </select>
-                <input placeholder="风险类别" />
-                <input placeholder="风险原因标签（逗号分隔）" />
-                <select>
+                <input placeholder="风险类别" disabled={!canManage} />
+                <input placeholder="风险原因标签（逗号分隔）" disabled={!canManage} />
+                <select disabled={!canManage}>
                   <option>状态：启用</option>
                   <option>状态：停用</option>
                 </select>
-                <button onClick={() => handleAddFactor('内容要素')}>提交新增</button>
+                <button onClick={() => handleAddFactor('内容要素')} disabled={!canManage}>提交新增</button>
               </div>
             </div>
           ) : (
@@ -537,7 +575,10 @@ export function RiskFactorsPage() {
               : '平台主题规则用于语义分类与阈值判断，仅在平台机审开通后生效。'}
           </div>
           <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-            <button className="primary" onClick={() => handleAddFactor(scope === 'user' ? '主题要素' : '平台主题规则')}>新增要素</button>
+            <button className="primary" onClick={() => handleAddFactor(scope === 'user' ? '主题要素' : '平台主题规则')} disabled={!canManage}>
+              新增要素
+            </button>
+            <BatchActions label="主题要素" disabled={!canManage} onAction={(action) => handleBatchAction('主题要素', action)} />
             <input
               placeholder="搜索主题、描述、规则"
               value={topicQuery}
@@ -551,15 +592,15 @@ export function RiskFactorsPage() {
             <div className="card" style={{ background: '#F7F8FA', marginBottom: 16 }}>
               <div className="subTitle">新增主题要素</div>
               <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
-                <input placeholder="主题名称" />
-                <input placeholder="主题描述" />
-                <select>
+                <input placeholder="主题名称" disabled={!canManage} />
+                <input placeholder="主题描述" disabled={!canManage} />
+                <select disabled={!canManage}>
                   <option>风险等级：高</option>
                   <option>风险等级：中</option>
                   <option>风险等级：低</option>
                 </select>
-                <input placeholder="关联规则说明" />
-                <button onClick={() => handleAddFactor('主题要素')}>提交新增</button>
+                <input placeholder="关联规则说明" disabled={!canManage} />
+                <button onClick={() => handleAddFactor('主题要素')} disabled={!canManage}>提交新增</button>
               </div>
             </div>
           ) : (
@@ -602,6 +643,73 @@ export function RiskFactorsPage() {
         </div>
       )}
 
+      {tab === 'list' && scope === 'user' && (
+        <div className="card">
+          <div className="sectionTitle">名单管理</div>
+          <div className="small" style={{ marginBottom: 8 }}>
+            创建黑/白/灰名单并绑定审读结果规则，支持按名单命中自动判定。
+          </div>
+          <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+            <button className="primary" onClick={() => handleAddFactor('名单')} disabled={!canManage}>新增名单</button>
+            <BatchActions label="名单" disabled={!canManage} onAction={(action) => handleBatchAction('名单', action)} />
+            <input
+              placeholder="搜索名单名称、类型、规则"
+              value={listQuery}
+              onChange={(e) => {
+                setListQuery(e.target.value)
+                setListPage(1)
+              }}
+            />
+          </div>
+          <div className="card" style={{ background: '#F7F8FA', marginBottom: 16 }}>
+            <div className="subTitle">新增名单</div>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+              <input placeholder="名单名称" disabled={!canManage} />
+              <select disabled={!canManage}>
+                <option>名单类型：黑名单</option>
+                <option>名单类型：白名单</option>
+                <option>名单类型：灰名单</option>
+              </select>
+              <select disabled={!canManage}>
+                <option>命中结果：不通过</option>
+                <option>命中结果：通过</option>
+                <option>命中结果：需复核</option>
+              </select>
+              <select disabled={!canManage}>
+                <option>状态：启用</option>
+                <option>状态：停用</option>
+              </select>
+              <button onClick={() => handleAddFactor('名单')} disabled={!canManage}>提交新增</button>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>名单名称</th>
+                <th>类型</th>
+                <th>命中规则</th>
+                <th>条目数</th>
+                <th>状态</th>
+                <th>更新时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              {listRows.map((item) => (
+                <tr key={item.name}>
+                  <td>{item.name}</td>
+                  <td>{item.listType}</td>
+                  <td>{item.rule}</td>
+                  <td>{item.count}</td>
+                  <td><span className="badge" style={statusStyle[item.status]}>{item.status}</span></td>
+                  <td>{item.updatedAt}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pager page={listPage} pageSize={pageSize} total={filteredLists.length} onPage={setListPage} />
+        </div>
+      )}
+
       {tab === 'config' && (
         <div>
           <div className="card" style={{ marginBottom: 16 }}>
@@ -612,7 +720,10 @@ export function RiskFactorsPage() {
                 : '配置平台增强机审策略与服务接入项，确保叠加能力透明可控。'}
             </div>
             <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-              <button className="primary" onClick={() => handleAddFactor(scope === 'user' ? '要素配置' : '平台策略')}>新增配置</button>
+              <button className="primary" onClick={() => handleAddFactor(scope === 'user' ? '要素配置' : '平台策略')} disabled={!canManage}>
+                新增配置
+              </button>
+              <BatchActions label="配置" disabled={!canManage} onAction={(action) => handleBatchAction('配置', action)} />
               <input
                 placeholder="搜索字段、原因、规则"
                 value={configQuery}
@@ -627,10 +738,10 @@ export function RiskFactorsPage() {
           <div className="card" style={{ marginBottom: 16 }}>
             <div className="subTitle">{scope === 'user' ? '触发敏感词重跑的字段' : '平台服务配置项'}</div>
             <div className="row" style={{ flexWrap: 'wrap', gap: 12, marginBottom: 12 }}>
-              <input placeholder={scope === 'user' ? '字段名称' : '服务名称'} />
-              <input placeholder={scope === 'user' ? '触发原因' : '作用说明'} />
-              <input placeholder={scope === 'user' ? '影响说明' : '输出范围'} />
-              <button onClick={() => handleAddFactor(scope === 'user' ? '触发字段配置' : '平台服务配置')}>提交新增</button>
+              <input placeholder={scope === 'user' ? '字段名称' : '服务名称'} disabled={!canManage} />
+              <input placeholder={scope === 'user' ? '触发原因' : '作用说明'} disabled={!canManage} />
+              <input placeholder={scope === 'user' ? '影响说明' : '输出范围'} disabled={!canManage} />
+              <button onClick={() => handleAddFactor(scope === 'user' ? '触发字段配置' : '平台服务配置')} disabled={!canManage}>提交新增</button>
             </div>
             <table>
               <thead>
@@ -656,10 +767,10 @@ export function RiskFactorsPage() {
           <div className="card">
             <div className="subTitle">{scope === 'user' ? '风险规则' : '平台机审策略'}</div>
             <div className="row" style={{ flexWrap: 'wrap', gap: 12, marginBottom: 12 }}>
-              <input placeholder="规则条件" />
-              <input placeholder="触发动作" />
-              <input placeholder="作用范围" />
-              <button onClick={() => handleAddFactor(scope === 'user' ? '风险规则配置' : '平台机审策略')}>提交新增</button>
+              <input placeholder="规则条件" disabled={!canManage} />
+              <input placeholder="触发动作" disabled={!canManage} />
+              <input placeholder="作用范围" disabled={!canManage} />
+              <button onClick={() => handleAddFactor(scope === 'user' ? '风险规则配置' : '平台机审策略')} disabled={!canManage}>提交新增</button>
             </div>
             <table>
               <thead>
@@ -685,4 +796,12 @@ export function RiskFactorsPage() {
       )}
     </div>
   )
+}
+
+export function UserSensitiveElementsPage() {
+  return <RiskFactorsBase scope="user" />
+}
+
+export function PlatformRiskFactorsPage() {
+  return <RiskFactorsBase scope="platform" />
 }

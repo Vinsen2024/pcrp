@@ -1,4 +1,11 @@
-export type AuthUser = { id?: number; username: string; role: string; isActive?: boolean }
+export type AuthUser = {
+  id?: number
+  username: string
+  role: string
+  isActive?: boolean
+  orgName?: string
+  displayName?: string
+}
 
 const TOKEN_KEY = 'auth_token'
 const USER_KEY = 'auth_user'
