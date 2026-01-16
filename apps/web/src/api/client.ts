@@ -72,3 +72,7 @@ export async function apiPatch<T>(url: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   })
 }
+
+export async function apiDelete<T>(url: string): Promise<T> {
+  return jsonRequest<T>(url, { method: 'DELETE' })
+}

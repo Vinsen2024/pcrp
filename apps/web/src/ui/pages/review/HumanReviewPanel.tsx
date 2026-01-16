@@ -1,5 +1,6 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode.react'
+import { apiGet } from '../../../api/client'
 import type { Attachment, DictItem, UploadSessionResp } from '../../../types/dto'
 import type { DecisionValue, RedactRow, SensitiveEntity, SensitiveTerm, SensitiveTopic } from './types'
 
@@ -33,7 +34,13 @@ type HumanReviewPanelProps = {
   entityOptions: SensitiveEntity[]
   uploadSession: UploadSessionResp | null
   attachments: Attachment[]
-  onUploadLocal: (file: File | null) => void
+  onUploadLocal: (file: File | null) => Promise<void>
+  onDeleteAttachment: (attachmentId: number) => Promise<void>
+  uploading: boolean
+  saving: boolean
+  onSubmit: () => void
+  hasMachineReview: boolean
+  onReuseMachineReview: () => void
 }
 
 export function HumanReviewPanel({
@@ -67,11 +74,144 @@ export function HumanReviewPanel({
   uploadSession,
   attachments,
   onUploadLocal,
+  onDeleteAttachment,
+  uploading,
+  saving,
+  onSubmit,
+  hasMachineReview,
+  onReuseMachineReview,
 }: HumanReviewPanelProps) {
+  const fileRef = useRef<HTMLInputElement | null>(null)
+  const [pendingFile, setPendingFile] = useState<File | null>(null)
+  const [termQuery, setTermQuery] = useState('')
+  const [termSuggestions, setTermSuggestions] = useState<string[]>([])
+  const [entityQuery, setEntityQuery] = useState('')
+  const [entitySuggestions, setEntitySuggestions] = useState<string[]>([])
+  const [topicQuery, setTopicQuery] = useState('')
+  const [topicSuggestions, setTopicSuggestions] = useState<string[]>([])
+
+  const entityTypeOptions = [
+    ...new Map(entityOptions.map((option) => [option.type, option.value])).entries(),
+  ].map(([type, value]) => ({ type, value }))
+
+  async function handleUpload() {
+    if (!pendingFile) return
+    await onUploadLocal(pendingFile)
+    setPendingFile(null)
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
+  async function handleDeleteAttachment(attachmentId: number) {
+    if (!confirm('确认删除该图片？')) return
+    await onDeleteAttachment(attachmentId)
+  }
+
+  function resolveAttachmentUrl(url: string) {
+    if (!url) return ''
+    if (url.startsWith('http') || url.startsWith('data:') || url.startsWith('blob:')) return url
+    if (typeof window === 'undefined') return url
+    const prefix = url.startsWith('/') ? '' : '/'
+    return `${window.location.origin}${prefix}${url}`
+  }
+
+  useEffect(() => {
+    if (!termQuery.trim()) {
+      setTermSuggestions([])
+      return
+    }
+    let active = true
+    const handle = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({
+          query: termQuery.trim(),
+          category: '敏感词',
+          enabled: 'true',
+          pageSize: '8',
+        })
+        const resp = await apiGet<{ items: Array<{ term: string }> }>(`/api/sensitive-terms?${params.toString()}`)
+        if (active) setTermSuggestions(resp.items.map((item) => item.term))
+      } catch {
+        if (active) setTermSuggestions([])
+      }
+    }, 300)
+    return () => {
+      active = false
+      window.clearTimeout(handle)
+    }
+  }, [termQuery])
+
+  useEffect(() => {
+    if (!entityQuery.trim()) {
+      setEntitySuggestions([])
+      return
+    }
+    let active = true
+    const handle = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({
+          query: entityQuery.trim(),
+          category: '敏感实体',
+          enabled: 'true',
+          pageSize: '8',
+        })
+        const resp = await apiGet<{ items: Array<{ term: string }> }>(`/api/sensitive-terms?${params.toString()}`)
+        if (active) setEntitySuggestions(resp.items.map((item) => item.term))
+      } catch {
+        if (active) setEntitySuggestions([])
+      }
+    }, 300)
+    return () => {
+      active = false
+      window.clearTimeout(handle)
+    }
+  }, [entityQuery])
+
+  useEffect(() => {
+    if (!topicQuery.trim()) {
+      setTopicSuggestions([])
+      return
+    }
+    let active = true
+    const handle = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({
+          query: topicQuery.trim(),
+          category: '敏感主题',
+          enabled: 'true',
+          pageSize: '8',
+        })
+        const resp = await apiGet<{ items: Array<{ term: string }> }>(`/api/sensitive-terms?${params.toString()}`)
+        if (active) setTopicSuggestions(resp.items.map((item) => item.term))
+      } catch {
+        if (active) setTopicSuggestions([])
+      }
+    }, 300)
+    return () => {
+      active = false
+      window.clearTimeout(handle)
+    }
+  }, [topicQuery])
+
   return (
     <div className="card">
-      <div className="sectionTitle">人审操作</div>
+      <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
+        <div className="sectionTitle">人工审读</div>
+        {hasMachineReview && <button onClick={onReuseMachineReview}>一键复用机审结果</button>}
+      </div>
       <div className="row" style={{ marginTop: 10 }}>
+        <div style={{ flex: 1 }}>
+          <div className="small">敏感原因</div>
+          <select
+            value={sensitiveReason}
+            onChange={(e) => onSensitiveReasonChange(e.target.value)}
+            style={{ width: '100%' }}
+          >
+            <option value="">请选择</option>
+            {(dicts.sensitive_reason || []).map((d) => (
+              <option key={d.code} value={d.code}>{d.name}</option>
+            ))}
+          </select>
+        </div>
         <div style={{ flex: 1 }}>
           <div className="small">敏感等级</div>
           <select
@@ -85,6 +225,9 @@ export function HumanReviewPanel({
             ))}
           </select>
         </div>
+      </div>
+
+      <div className="row" style={{ marginTop: 10 }}>
         <div style={{ flex: 1 }}>
           <div className="small">审读结果*</div>
           <select
@@ -95,22 +238,6 @@ export function HumanReviewPanel({
             <option value="PASS">通过</option>
             <option value="PASS_AFTER_HANDLE">处置后通过</option>
             <option value="REJECT">不通过</option>
-          </select>
-        </div>
-      </div>
-
-      <div className="row" style={{ marginTop: 10 }}>
-        <div style={{ flex: 1 }}>
-          <div className="small">敏感原因</div>
-          <select
-            value={sensitiveReason}
-            onChange={(e) => onSensitiveReasonChange(e.target.value)}
-            style={{ width: '100%' }}
-          >
-            <option value="">请选择</option>
-            {(dicts.sensitive_reason || []).map((d) => (
-              <option key={d.code} value={d.code}>{d.name}</option>
-            ))}
           </select>
         </div>
       </div>
@@ -159,51 +286,23 @@ export function HumanReviewPanel({
       </div>
 
       <div style={{ marginTop: 16 }}>
-        <div className="sectionTitle">图片证据</div>
-        <div className="small">可本地上传，也可用手机扫码拍照上传（推荐）。</div>
-
-        <div style={{ marginTop: 10 }} className="row">
-          <input type="file" accept="image/*" onChange={(e) => onUploadLocal(e.target.files?.[0] || null)} />
-          {uploadSession && (
-            <div style={{ marginLeft: 'auto' }} className="small">
-              会话有效期至：{new Date(uploadSession.expireAt).toLocaleTimeString()}
-            </div>
-          )}
-        </div>
-
-        {uploadSession && (
-          <div style={{ marginTop: 12 }}>
-            <div className="small">手机微信扫一扫：</div>
-            <div style={{ marginTop: 8, display: 'inline-block', padding: 10, border: '1px solid #eee', borderRadius: 12 }}>
-              <QRCode value={uploadSession.mobileUrl} size={160} />
-            </div>
-            <div className="small" style={{ marginTop: 8, wordBreak: 'break-all' }}>{uploadSession.mobileUrl}</div>
-          </div>
-        )}
-
-        <div style={{ marginTop: 12 }} className="row">
-          {attachments.map((a) => (
-            <a key={a.id} href={a.url} target="_blank" rel="noreferrer">
-              <img className="thumb" src={a.url} alt="上传图片" />
-            </a>
-          ))}
-          {attachments.length === 0 && <div className="small">暂无图片</div>}
-        </div>
-      </div>
-
-      <div style={{ marginTop: 16 }}>
-        <div className="sectionTitle">人工补充信息</div>
+        <div className="sectionTitle">敏感要素</div>
         <div className="small">新增敏感信息将与机审结果并存，用于最终审读结论。</div>
 
         <div style={{ marginTop: 12 }}>
           <div className="subTitle">敏感词</div>
-          <SensitiveTermEditor rows={manualSensitiveTerms} onChange={onManualSensitiveTermsChange} />
+          <SensitiveTermEditor
+            rows={manualSensitiveTerms}
+            onChange={onManualSensitiveTermsChange}
+            onQueryChange={setTermQuery}
+            suggestions={termSuggestions}
+          />
         </div>
 
         <div style={{ marginTop: 12 }}>
           <div className="subTitle">敏感实体</div>
           <div className="row" style={{ marginTop: 6 }}>
-            {entityOptions.map((option) => {
+            {entityTypeOptions.map((option) => {
               const checked = manualSensitiveEntities.some((e) => e.type === option.type && e.value === option.value)
               return (
                 <label key={`${option.type}-${option.value}`} className="pill" style={{ cursor: 'pointer' }}>
@@ -220,19 +319,101 @@ export function HumanReviewPanel({
                       }
                     }}
                   />
-                  <span>{option.type}：{option.value}</span>
+                  <span>{option.type}{option.value ? `（${option.value}）` : ''}</span>
                 </label>
               )
             })}
-            {entityOptions.length === 0 && <div className="small">暂无可选实体</div>}
+            {entityTypeOptions.length === 0 && <div className="small">暂无可选实体</div>}
           </div>
-          <SensitiveEntityEditor rows={manualSensitiveEntities} onChange={onManualSensitiveEntitiesChange} />
+          <SensitiveEntityEditor
+            rows={manualSensitiveEntities}
+            onChange={onManualSensitiveEntitiesChange}
+            onQueryChange={setEntityQuery}
+            suggestions={entitySuggestions}
+          />
         </div>
 
         <div style={{ marginTop: 12 }}>
           <div className="subTitle">敏感主题</div>
-          <SensitiveTopicEditor rows={manualSensitiveTopics} onChange={onManualSensitiveTopicsChange} />
+          <SensitiveTopicEditor
+            rows={manualSensitiveTopics}
+            onChange={onManualSensitiveTopicsChange}
+            onQueryChange={setTopicQuery}
+            suggestions={topicSuggestions}
+          />
         </div>
+
+        <div style={{ marginTop: 12 }}>
+          <div className="subTitle">敏感图片</div>
+          <div className="small">可本地上传，也可用手机扫码拍照上传（推荐）。</div>
+
+          <div style={{ marginTop: 10 }} className="row">
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              onChange={(e) => setPendingFile(e.target.files?.[0] || null)}
+            />
+            <button className="primary" disabled={!pendingFile || uploading || !uploadSession} onClick={handleUpload}>
+              {uploading ? '上传中…' : '上传'}
+            </button>
+            {uploadSession && (
+              <div style={{ marginLeft: 'auto' }} className="small">
+                会话有效期至：{new Date(uploadSession.expireAt).toLocaleTimeString()}
+              </div>
+            )}
+          </div>
+          {pendingFile && <div className="small" style={{ marginTop: 6 }}>待上传：{pendingFile.name}</div>}
+
+          {uploadSession && (
+            <div style={{ marginTop: 12 }}>
+              <div className="small">手机微信扫一扫：</div>
+              <div style={{ marginTop: 8, display: 'inline-block', padding: 10, border: '1px solid #eee', borderRadius: 12 }}>
+                <QRCode value={uploadSession.mobileUrl} size={160} />
+              </div>
+              <div className="small" style={{ marginTop: 8, wordBreak: 'break-all' }}>{uploadSession.mobileUrl}</div>
+            </div>
+          )}
+
+          <div style={{ marginTop: 12 }} className="row">
+            {attachments.map((a) => {
+              const url = resolveAttachmentUrl(a.url)
+              return (
+                <div key={a.id} style={{ position: 'relative' }}>
+                  <a href={url} target="_blank" rel="noreferrer">
+                    <img className="thumb" src={url} alt="上传图片" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteAttachment(a.id)}
+                    style={{
+                      position: 'absolute',
+                      top: -6,
+                      right: -6,
+                      width: 20,
+                      height: 20,
+                      borderRadius: '50%',
+                      border: '1px solid #ddd',
+                      background: '#fff',
+                      cursor: 'pointer',
+                      lineHeight: '18px',
+                      padding: 0,
+                    }}
+                  >
+                    X
+                  </button>
+                </div>
+              )
+            })}
+            {attachments.length === 0 && <div className="small">暂无图片</div>}
+          </div>
+        </div>
+      </div>
+
+      <div className="row" style={{ marginTop: 16, justifyContent: 'flex-end' }}>
+        <button className="primary" disabled={saving} onClick={onSubmit}>
+          {saving ? '提交中…' : '提交'}
+        </button>
       </div>
     </div>
   )
@@ -241,9 +422,11 @@ export function HumanReviewPanel({
 type SensitiveTermEditorProps = {
   rows: SensitiveTerm[]
   onChange: (rows: SensitiveTerm[]) => void
+  onQueryChange: (query: string) => void
+  suggestions: string[]
 }
 
-function SensitiveTermEditor({ rows, onChange }: SensitiveTermEditorProps) {
+function SensitiveTermEditor({ rows, onChange, onQueryChange, suggestions }: SensitiveTermEditorProps) {
   return (
     <div style={{ marginTop: 8 }}>
       <div className="row small" style={{ fontWeight: 700 }}>
@@ -260,8 +443,10 @@ function SensitiveTermEditor({ rows, onChange }: SensitiveTermEditorProps) {
               const next = [...rows]
               next[idx] = { ...next[idx], term: e.target.value }
               onChange(next)
+              onQueryChange(e.target.value)
             }}
             placeholder="敏感词"
+            list="sensitive-term-suggestions"
           />
           <input
             style={{ flex: 1 }}
@@ -277,6 +462,11 @@ function SensitiveTermEditor({ rows, onChange }: SensitiveTermEditorProps) {
         </div>
       ))}
       <button style={{ marginTop: 8 }} onClick={() => onChange([...rows, { term: '', context: '' }])}>+ 添加敏感词</button>
+      <datalist id="sensitive-term-suggestions">
+        {suggestions.map((item) => (
+          <option key={item} value={item} />
+        ))}
+      </datalist>
     </div>
   )
 }
@@ -284,10 +474,12 @@ function SensitiveTermEditor({ rows, onChange }: SensitiveTermEditorProps) {
 type SensitiveEntityEditorProps = {
   rows: SensitiveEntity[]
   onChange: (rows: SensitiveEntity[]) => void
+  onQueryChange: (query: string) => void
+  suggestions: string[]
 }
 
-function SensitiveEntityEditor({ rows, onChange }: SensitiveEntityEditorProps) {
-  const [type, setType] = useState('')
+function SensitiveEntityEditor({ rows, onChange, onQueryChange, suggestions }: SensitiveEntityEditorProps) {
+  const [type, setType] = useState('作者')
   const [value, setValue] = useState('')
 
   function addEntity() {
@@ -300,8 +492,20 @@ function SensitiveEntityEditor({ rows, onChange }: SensitiveEntityEditorProps) {
   return (
     <div style={{ marginTop: 8 }}>
       <div className="row">
-        <input style={{ width: 120 }} placeholder="实体类型" value={type} onChange={(e) => setType(e.target.value)} />
-        <input style={{ flex: 1 }} placeholder="实体内容" value={value} onChange={(e) => setValue(e.target.value)} />
+        <select style={{ width: 120 }} value={type} onChange={(e) => setType(e.target.value)}>
+          <option value="作者">作者</option>
+          <option value="出版社">出版社</option>
+        </select>
+        <input
+          style={{ flex: 1 }}
+          placeholder="实体内容"
+          value={value}
+          onChange={(e) => {
+            setValue(e.target.value)
+            onQueryChange(e.target.value)
+          }}
+          list="sensitive-entity-suggestions"
+        />
         <button onClick={addEntity}>添加</button>
       </div>
       {rows.length > 0 && (
@@ -314,6 +518,11 @@ function SensitiveEntityEditor({ rows, onChange }: SensitiveEntityEditorProps) {
           ))}
         </div>
       )}
+      <datalist id="sensitive-entity-suggestions">
+        {suggestions.map((item) => (
+          <option key={item} value={item} />
+        ))}
+      </datalist>
     </div>
   )
 }
@@ -321,9 +530,11 @@ function SensitiveEntityEditor({ rows, onChange }: SensitiveEntityEditorProps) {
 type SensitiveTopicEditorProps = {
   rows: SensitiveTopic[]
   onChange: (rows: SensitiveTopic[]) => void
+  onQueryChange: (query: string) => void
+  suggestions: string[]
 }
 
-function SensitiveTopicEditor({ rows, onChange }: SensitiveTopicEditorProps) {
+function SensitiveTopicEditor({ rows, onChange, onQueryChange, suggestions }: SensitiveTopicEditorProps) {
   return (
     <div style={{ marginTop: 8 }}>
       <div className="row small" style={{ fontWeight: 700 }}>
@@ -340,8 +551,10 @@ function SensitiveTopicEditor({ rows, onChange }: SensitiveTopicEditorProps) {
               const next = [...rows]
               next[idx] = { ...next[idx], topic: e.target.value }
               onChange(next)
+              onQueryChange(e.target.value)
             }}
             placeholder="主题"
+            list="sensitive-topic-suggestions"
           />
           <input
             style={{ flex: 1 }}
@@ -357,6 +570,11 @@ function SensitiveTopicEditor({ rows, onChange }: SensitiveTopicEditorProps) {
         </div>
       ))}
       <button style={{ marginTop: 8 }} onClick={() => onChange([...rows, { topic: '', note: '' }])}>+ 添加敏感主题</button>
+      <datalist id="sensitive-topic-suggestions">
+        {suggestions.map((item) => (
+          <option key={item} value={item} />
+        ))}
+      </datalist>
     </div>
   )
 }

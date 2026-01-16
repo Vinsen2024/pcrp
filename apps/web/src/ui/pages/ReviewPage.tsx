@@ -46,9 +46,6 @@ export function ReviewPage() {
         </div>
         <div className="row">
           <button onClick={review.onBack}>返回</button>
-          <button className="primary" disabled={review.saving} onClick={review.submit}>
-            {review.saving ? '提交中…' : '提交'}
-          </button>
         </div>
       </div>
 
@@ -136,6 +133,12 @@ export function ReviewPage() {
               uploadSession={review.uploadSession}
               attachments={review.attachments}
               onUploadLocal={review.uploadLocal}
+              onDeleteAttachment={review.deleteAttachment}
+              uploading={review.uploading}
+              saving={review.saving}
+              onSubmit={review.submit}
+              hasMachineReview={review.hasMachineReview}
+              onReuseMachineReview={review.reuseMachineReview}
             />
           </div>
         </div>

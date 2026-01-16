@@ -169,6 +169,38 @@ router.get("/:taskId/attachments", async (req, res) => {
   res.json(attachments);
 });
 
+// DELETE /api/tasks/:taskId/attachments/:attachmentId
+router.delete("/:taskId/attachments/:attachmentId", async (req, res) => {
+  const taskId = Number(req.params.taskId);
+  const attachmentId = Number(req.params.attachmentId);
+  const task = await prisma.reviewTask.findUnique({ where: { id: taskId } });
+  if (!task) return res.status(404).json({ error: "task not found" });
+
+  const attachment = await prisma.reviewAttachment.findUnique({ where: { id: attachmentId } });
+  if (!attachment) return res.status(404).json({ error: "attachment not found" });
+
+  const sessions = await prisma.uploadSession.findMany({
+    where: { boundTaskId: taskId },
+    select: { id: true }
+  });
+  const sessionIds = sessions.map((s) => s.id);
+
+  const records = await prisma.reviewRecord.findMany({
+    where: { taskId },
+    select: { id: true }
+  });
+  const recordIds = records.map((r) => r.id);
+
+  const allowed =
+    (attachment.uploadSessionId && sessionIds.includes(attachment.uploadSessionId)) ||
+    (attachment.recordId && recordIds.includes(attachment.recordId));
+
+  if (!allowed) return res.status(403).json({ error: "attachment not linked to task" });
+
+  await prisma.reviewAttachment.delete({ where: { id: attachmentId } });
+  res.json({ ok: true });
+});
+
 // POST /api/tasks/:taskId/lock
 router.post("/:taskId/lock", async (req, res) => {
   const taskId = Number(req.params.taskId);
