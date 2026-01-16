@@ -1,240 +1,233 @@
-import React, { useEffect, useMemo, useState } from 'react'
-import { apiGet, apiPatch, apiPost } from '../../api/client'
+import React, { useMemo, useState } from 'react'
 import { getStoredUser } from '../../utils/auth'
 
-type Role = 'ADMIN' | 'REVIEWER' | 'VIEWER'
-type User = { id: number; username: string; role: Role; isActive: boolean; createdAt: string; updatedAt: string }
-
-function Modal(props: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <div className="modalMask" onMouseDown={props.onClose}>
-      <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="modalHeader">
-          <div style={{ fontWeight: 900 }}>{props.title}</div>
-          <button onClick={props.onClose}>关闭</button>
-        </div>
-        {props.children}
-      </div>
-    </div>
-  )
+type OrgAccount = {
+  id: number
+  orgName: string
+  loginAccount: string
+  status: '启用' | '停用'
+  createdAt: string
 }
+
+type SubAccount = {
+  id: number
+  accountName: string
+  displayName: string
+  role: '审读管理员' | '审读员' | '只读'
+  status: '启用' | '停用'
+  createdAt: string
+}
+
+const initialOrgAccounts: OrgAccount[] = [
+  { id: 1001, orgName: '华文出版集团', loginAccount: 'hw_admin', status: '启用', createdAt: '2024-07-01 10:12' },
+  { id: 1002, orgName: '星河文化机构', loginAccount: 'xh_admin', status: '启用', createdAt: '2024-07-05 09:18' },
+]
+
+const initialSubAccounts: SubAccount[] = [
+  { id: 2101, accountName: 'reviewer_01', displayName: '王审读', role: '审读员', status: '启用', createdAt: '2024-07-03 14:30' },
+  { id: 2102, accountName: 'viewer_02', displayName: '李观察', role: '只读', status: '启用', createdAt: '2024-07-04 09:40' },
+]
 
 export function AdminUsersPage() {
   const me = getStoredUser()
-  const [users, setUsers] = useState<User[]>([])
+  const canManage = useMemo(() => me?.role === 'ADMIN', [me?.role])
+  const [orgAccounts, setOrgAccounts] = useState<OrgAccount[]>(initialOrgAccounts)
+  const [subAccounts, setSubAccounts] = useState<SubAccount[]>(initialSubAccounts)
 
-  // create
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [role, setRole] = useState<Role>('REVIEWER')
+  const [orgName, setOrgName] = useState('')
+  const [orgLogin, setOrgLogin] = useState('')
+  const [orgPassword, setOrgPassword] = useState('')
 
-  // edit
-  const [editing, setEditing] = useState<User | null>(null)
-  const [eUsername, setEUsername] = useState('')
-  const [ePassword, setEPassword] = useState('')
-  const [eRole, setERole] = useState<Role>('REVIEWER')
-  const [eActive, setEActive] = useState(true)
+  const [subAccountName, setSubAccountName] = useState('')
+  const [subDisplayName, setSubDisplayName] = useState('')
+  const [subRole, setSubRole] = useState<SubAccount['role']>('审读员')
+  const [subPassword, setSubPassword] = useState('')
 
   const [msg, setMsg] = useState<string | null>(null)
-  const [err, setErr] = useState<string | null>(null)
 
-  const canAdmin = useMemo(() => me?.role === 'ADMIN', [me?.role])
-
-  async function load() {
-    const resp = await apiGet<{ users: User[] }>('/api/users')
-    setUsers(resp.users || [])
-  }
-
-  useEffect(() => {
-    load().catch((e) => setErr(String(e)))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  async function createUser(e: React.FormEvent) {
+  function createOrgAccount(e: React.FormEvent) {
     e.preventDefault()
-    setMsg(null)
-    setErr(null)
-    try {
-      await apiPost('/api/users', { username, password, role })
-      setMsg('创建成功')
-      setUsername('')
-      setPassword('')
-      setRole('REVIEWER')
-      await load()
-    } catch (e: any) {
-      setErr(e?.message ? `创建失败：${e.message}` : '创建失败：可能用户名已存在或无权限')
+    if (!orgName || !orgLogin || !orgPassword) {
+      setMsg('请填写机构名称、登录账号与密码')
+      return
     }
-  }
-
-  function openEdit(u: User) {
-    setEditing(u)
-    setEUsername(u.username)
-    setERole(u.role)
-    setEActive(u.isActive)
-    setEPassword('')
-    setMsg(null)
-    setErr(null)
-  }
-
-  async function saveEdit() {
-    if (!editing) return
-    setMsg(null)
-    setErr(null)
-    try {
-      await apiPatch(`/api/users/${editing.id}`, {
-        username: eUsername,
-        role: eRole,
-        isActive: eActive,
-        password: ePassword || undefined,
-      })
-      setMsg('保存成功')
-      setEditing(null)
-      await load()
-    } catch (e: any) {
-      setErr(e?.message ? `保存失败：${e.message}` : '保存失败')
+    const next: OrgAccount = {
+      id: Date.now(),
+      orgName,
+      loginAccount: orgLogin,
+      status: '启用',
+      createdAt: new Date().toLocaleString(),
     }
+    setOrgAccounts((prev) => [next, ...prev])
+    setOrgName('')
+    setOrgLogin('')
+    setOrgPassword('')
+    setMsg('机构账号已开通（示意）')
   }
 
-  async function quickToggle(u: User) {
-    setMsg(null)
-    setErr(null)
-    try {
-      await apiPatch(`/api/users/${u.id}`, { isActive: !u.isActive })
-      await load()
-    } catch (e: any) {
-      setErr(e?.message ? `操作失败：${e.message}` : '操作失败')
+  function createSubAccount(e: React.FormEvent) {
+    e.preventDefault()
+    if (!canManage) {
+      setMsg('子账号仅允许机构管理员创建')
+      return
     }
-  }
-
-  if (!me || !canAdmin) {
-    return (
-      <div className="card" style={{ padding: 16 }}>
-        <div style={{ fontSize: 18, fontWeight: 900 }}>用户管理</div>
-        <div style={{ color: 'crimson', marginTop: 6 }}>无权限：仅管理员可访问</div>
-      </div>
-    )
+    if (!subAccountName || !subDisplayName || !subPassword) {
+      setMsg('请填写子账号名称、姓名与密码')
+      return
+    }
+    const next: SubAccount = {
+      id: Date.now(),
+      accountName: subAccountName,
+      displayName: subDisplayName,
+      role: subRole,
+      status: '启用',
+      createdAt: new Date().toLocaleString(),
+    }
+    setSubAccounts((prev) => [next, ...prev])
+    setSubAccountName('')
+    setSubDisplayName('')
+    setSubPassword('')
+    setSubRole('审读员')
+    setMsg('子账号已创建（示意）')
   }
 
   return (
     <div style={{ display: 'grid', gap: 12 }}>
-      <div className="card">
-        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
-          <div>
-            <div style={{ fontSize: 18, fontWeight: 900 }}>用户管理</div>
-            <div className="small muted">创建用户 / 编辑 / 禁用或开启（影响登录）</div>
-          </div>
+      <div className="pageHeader">
+        <div>
+          <div className="title">用户中心</div>
+          <div className="small">先开通机构账号，再由机构管理员创建子账号并分配角色。</div>
         </div>
+      </div>
 
-        <div className="divider" />
+      {msg ? <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{msg}</div> : null}
 
-        <form onSubmit={createUser} style={{ display: 'grid', gap: 10, maxWidth: 520 }}>
-          <div className="row">
-            <label style={{ flex: 1 }}>
-              <div className="small">用户名</div>
-              <input value={username} onChange={(e) => setUsername(e.target.value)} style={{ width: '100%' }} />
-            </label>
-            <label style={{ flex: 1 }}>
-              <div className="small">密码</div>
-              <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" style={{ width: '100%' }} />
-            </label>
+      <div className="card">
+        <div className="sectionTitle">机构账号开通</div>
+        <div className="small" style={{ marginTop: 6 }}>
+          机构账号用于登录系统，可访问用户域全部功能，并可创建子账号。
+        </div>
+        <form onSubmit={createOrgAccount} className="configGrid" style={{ marginTop: 12 }}>
+          <div>
+            <div className="small">机构名称</div>
+            <input value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder="请输入机构名称" />
           </div>
-          <div className="row">
-            <label>
-              <div className="small">角色</div>
-              <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
-                <option value="ADMIN">ADMIN（管理员）</option>
-                <option value="REVIEWER">REVIEWER（审读员）</option>
-                <option value="VIEWER">VIEWER（只读）</option>
-              </select>
-            </label>
-            <button className="primary" style={{ marginTop: 18 }}>创建用户</button>
+          <div>
+            <div className="small">登录账号</div>
+            <input value={orgLogin} onChange={(e) => setOrgLogin(e.target.value)} placeholder="请输入登录账号" />
           </div>
-
-          {msg ? <div style={{ color: 'green' }}>{msg}</div> : null}
-          {err ? <div style={{ color: 'crimson' }}>{err}</div> : null}
+          <div>
+            <div className="small">初始密码</div>
+            <input type="password" value={orgPassword} onChange={(e) => setOrgPassword(e.target.value)} placeholder="请输入密码" />
+          </div>
+          <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>
+            <button className="primary" type="submit">开通机构账号</button>
+          </div>
         </form>
       </div>
 
       <div className="card">
-        <div className="row" style={{ justifyContent: 'space-between' }}>
-          <div>
-            <div style={{ fontWeight: 900 }}>用户列表</div>
-            <div className="small muted">共 {users.length} 个用户</div>
-          </div>
-          <button onClick={load}>刷新</button>
-        </div>
-
+        <div className="sectionTitle">机构账号列表</div>
         <table style={{ marginTop: 10 }}>
           <thead>
             <tr>
-              <th style={{ width: 60 }}>ID</th>
-              <th>用户名</th>
-              <th style={{ width: 120 }}>角色</th>
+              <th style={{ width: 80 }}>ID</th>
+              <th>机构名称</th>
+              <th>登录账号</th>
               <th style={{ width: 120 }}>状态</th>
-              <th style={{ width: 200 }}>创建时间</th>
-              <th style={{ width: 220 }}>操作</th>
+              <th style={{ width: 180 }}>创建时间</th>
             </tr>
           </thead>
           <tbody>
-            {users.map((u) => (
-              <tr key={u.id}>
-                <td>{u.id}</td>
-                <td style={{ fontWeight: 700 }}>{u.username}</td>
-                <td><span className="badge">{u.role}</span></td>
-                <td><span className="badge">{u.isActive ? '开启' : '禁用'}</span></td>
-                <td>{new Date(u.createdAt).toLocaleString()}</td>
-                <td>
-                  <div className="row" style={{ gap: 8 }}>
-                    <button onClick={() => openEdit(u)}>编辑</button>
-                    <button className={u.isActive ? '' : 'primary'} onClick={() => quickToggle(u)}>
-                      {u.isActive ? '禁用' : '开启'}
-                    </button>
-                  </div>
-                </td>
+            {orgAccounts.map((item) => (
+              <tr key={item.id}>
+                <td>{item.id}</td>
+                <td style={{ fontWeight: 700 }}>{item.orgName}</td>
+                <td>{item.loginAccount}</td>
+                <td><span className="badge">{item.status}</span></td>
+                <td>{item.createdAt}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
 
-      {editing ? (
-        <Modal title={`编辑用户：${editing.username}`} onClose={() => setEditing(null)}>
-          <div style={{ display: 'grid', gap: 10 }}>
-            <div className="row">
-              <label style={{ flex: 1 }}>
-                <div className="small">用户名</div>
-                <input value={eUsername} onChange={(e) => setEUsername(e.target.value)} />
-              </label>
-              <label style={{ flex: 1 }}>
-                <div className="small">角色</div>
-                <select value={eRole} onChange={(e) => setERole(e.target.value as Role)}>
-                  <option value="ADMIN">ADMIN（管理员）</option>
-                  <option value="REVIEWER">REVIEWER（审读员）</option>
-                  <option value="VIEWER">VIEWER（只读）</option>
-                </select>
-              </label>
-            </div>
-
-            <label>
-              <div className="small">状态</div>
-              <select value={eActive ? '1' : '0'} onChange={(e) => setEActive(e.target.value === '1')}>
-                <option value="1">开启</option>
-                <option value="0">禁用</option>
-              </select>
-            </label>
-
-            <label>
-              <div className="small">重置密码（可选）</div>
-              <input value={ePassword} onChange={(e) => setEPassword(e.target.value)} type="password" placeholder="留空则不修改密码" />
-            </label>
-
-            <div className="row" style={{ justifyContent: 'flex-end' }}>
-              <button onClick={() => setEditing(null)}>取消</button>
-              <button className="primary" onClick={saveEdit}>保存</button>
-            </div>
+      <div className="card">
+        <div className="sectionTitle">子账号管理</div>
+        <div className="small" style={{ marginTop: 6 }}>
+          子账号可访问用户域功能，但不能新增子账号、不能维护敏感要素管理内容（仅可查看）。
+        </div>
+        <form onSubmit={createSubAccount} className="configGrid" style={{ marginTop: 12 }}>
+          <div>
+            <div className="small">账号名称</div>
+            <input
+              value={subAccountName}
+              onChange={(e) => setSubAccountName(e.target.value)}
+              placeholder="请输入账号名称"
+              disabled={!canManage}
+            />
           </div>
-        </Modal>
-      ) : null}
+          <div>
+            <div className="small">姓名</div>
+            <input
+              value={subDisplayName}
+              onChange={(e) => setSubDisplayName(e.target.value)}
+              placeholder="请输入姓名"
+              disabled={!canManage}
+            />
+          </div>
+          <div>
+            <div className="small">角色</div>
+            <select value={subRole} onChange={(e) => setSubRole(e.target.value as SubAccount['role'])} disabled={!canManage}>
+              <option value="审读管理员">审读管理员（可配置规则）</option>
+              <option value="审读员">审读员（执行审读）</option>
+              <option value="只读">只读（仅查看）</option>
+            </select>
+          </div>
+          <div>
+            <div className="small">初始密码</div>
+            <input
+              type="password"
+              value={subPassword}
+              onChange={(e) => setSubPassword(e.target.value)}
+              placeholder="请输入密码"
+              disabled={!canManage}
+            />
+          </div>
+          <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>
+            <button className="primary" type="submit" disabled={!canManage}>创建子账号</button>
+          </div>
+          {!canManage ? <div className="small" style={{ color: '#BF2600' }}>当前账号无权限创建子账号。</div> : null}
+        </form>
+      </div>
+
+      <div className="card">
+        <div className="sectionTitle">子账号列表</div>
+        <table style={{ marginTop: 10 }}>
+          <thead>
+            <tr>
+              <th style={{ width: 80 }}>ID</th>
+              <th>账号名称</th>
+              <th>姓名</th>
+              <th style={{ width: 160 }}>角色</th>
+              <th style={{ width: 120 }}>状态</th>
+              <th style={{ width: 180 }}>创建时间</th>
+            </tr>
+          </thead>
+          <tbody>
+            {subAccounts.map((item) => (
+              <tr key={item.id}>
+                <td>{item.id}</td>
+                <td style={{ fontWeight: 700 }}>{item.accountName}</td>
+                <td>{item.displayName}</td>
+                <td><span className="badge">{item.role}</span></td>
+                <td><span className="badge">{item.status}</span></td>
+                <td>{item.createdAt}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }
