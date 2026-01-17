@@ -1,0 +1,5 @@
+{
+  "name": "audit-extensions",
+  "private": true,
+  "type": "module"
+}
