@@ -20,6 +20,23 @@ fail() {
   fail_count=$((fail_count + 1))
 }
 
+require_command() {
+  local name="$1"
+  if ! command -v "$name" >/dev/null 2>&1; then
+    fail "missing dependency: ${name}"
+    return 1
+  fi
+  return 0
+}
+
+require_node_module() {
+  local module="$1"
+  node -e "require('${module}')" >/dev/null 2>&1 || {
+    fail "missing node module: ${module} (run npm install)"
+    return 1
+  }
+}
+
 json_get() {
   local expr="$1"
   python - "$expr" <<'PY'
@@ -67,7 +84,9 @@ require_token() {
   local token
   token=$(printf '%s' "$login_json" | json_get "token")
   if [[ -z "$token" ]]; then
-    fail "login failed; check API_BASE or credentials (ADMIN_USER/ADMIN_PASS)"
+    local preview
+    preview=$(printf '%s' "$login_json" | tr '\n' ' ' | cut -c1-200)
+    fail "login failed; check API_BASE or credentials (ADMIN_USER/ADMIN_PASS). response: ${preview}"
     echo ""
     return 1
   fi
@@ -116,7 +135,7 @@ test_keywords_rule() {
   local run_json
   run_json=$(curl -sS -H "Content-Type: application/json" \
     -H "Authorization: Bearer ${token}" \
-    -d "{\"taskId\":${task_id},\"segments\":[{\"source\":\"TEXT\",\"text\":\"Smoke check ${term} in content\"}]}" \
+    -d "{\"taskId\":\"${task_id}\",\"segments\":[{\"source\":\"TEXT\",\"text\":\"Smoke check ${term} in content\"}]}" \
     "${API_BASE}/api/machine-review/run") || true
   local hits
   hits=$(printf '%s' "$run_json" | json_get "summary.totalHits")
@@ -188,7 +207,7 @@ NODE
   local run_json
   run_json=$(curl -sS -H "Content-Type: application/json" \
     -H "Authorization: Bearer ${token}" \
-    -d "{\"taskId\":${task_id},\"segments\":[{\"source\":\"TEXT\",\"text\":\"Imported book scan includes ${term}\"}]}" \
+    -d "{\"taskId\":\"${task_id}\",\"segments\":[{\"source\":\"TEXT\",\"text\":\"Imported book scan includes ${term}\"}]}" \
     "${API_BASE}/api/machine-review/run") || true
   local hits
   hits=$(printf '%s' "$run_json" | json_get "summary.totalHits")
@@ -200,6 +219,11 @@ NODE
 
   rm -rf "$tmp_dir"
 }
+
+require_command curl || exit 1
+require_command python || exit 1
+require_command node || exit 1
+require_node_module xlsx || exit 1
 
 check_health
 
