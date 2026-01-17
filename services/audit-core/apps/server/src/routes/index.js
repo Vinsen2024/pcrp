@@ -10,13 +10,10 @@ import physical from "./physical.js";
 import books from "./books.js";
 import decisions from "./decisions.js";
 import signals from "./signals.js";
-import platformBooks from "./platformBooks.js";
 import uploadSessions from "./uploadSessions.js";
 import uploadSessionsPublic from "./uploadSessionsPublic.js";
 import files from "./files.js";
-import dashboard from "./dashboard.js";
 import imports from "./imports.js";
-import ai from "./ai.js";
 import sensitiveTerms from "./sensitiveTerms.js";
 import machineReview from "./machineReview.js";
 
@@ -36,14 +33,11 @@ router.use("/records", records);
 router.use("/decisions", decisions);
 router.use("/signals", signals);
 router.use("/books", books);
-router.use("/platform-books", platformBooks);
 router.use("/physical", physical);
 router.use("/upload-sessions", uploadSessions);
 router.use("/files", files);
-router.use("/dashboard", dashboard);
 router.use("/import", imports);
 router.use("/import", imports);
-router.use("/ai", ai);
 router.use("/sensitive-terms", sensitiveTerms);
 router.use("/machine-review", machineReview);
 

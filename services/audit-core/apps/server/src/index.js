@@ -6,6 +6,7 @@ import { createServer } from "http";
 
 import apiRouter from "./routes/index.js";
 import { initWs } from "./ws.js";
+import { mountExtensions } from "./extensions/index.js";
 
 const app = express();
 app.use(cors());
@@ -14,6 +15,7 @@ app.use(express.json({ limit: "25mb" }));
 app.get("/healthz", (_req, res) => res.json({ ok: true }));
 
 app.use("/api", apiRouter);
+app.use("/api", mountExtensions());
 
 // static web (Vite build output)
 const __filename = fileURLToPath(import.meta.url);
