@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
 }
 
@@ -61,10 +61,10 @@ model ReviewRecord {
   humanResult      String
   decision         String?  // PASS / PASS_AFTER_HANDLE / REJECT (2.0)
   sensitiveReason  String?
-  sensitiveTerms   Json?
-  sensitiveEntities Json?
-  sensitiveTopics  Json?
-  handleActions    Json?
+  sensitiveTerms   String?
+  sensitiveEntities String?
+  sensitiveTopics  String?
+  handleActions    String?
   passType         String
   remark           String?
   reviewer         String
@@ -83,7 +83,7 @@ model ReviewDecision {
   isbn      String
   decision  String   // PASS / PASS_AFTER_HANDLE / REJECT
   passType  String   // ONCE / PERMANENT
-  actions   Json?
+  actions   String?
   remark    String?
   reviewer  String
   recordId  Int?
@@ -99,7 +99,7 @@ model RiskSignal {
   isbn      String
   recordId  Int?
   dimension String   // SENSITIVE_TERM / SENSITIVE_REASON / MACHINE_RESULT / MANUAL_NOTE ...
-  evidence  Json?
+  evidence  String?
   source    String   // machine / human / system
   severity  String?
   createdAt DateTime @default(now())
@@ -129,7 +129,7 @@ model MachineReviewJob {
   triggeredBy String
   ruleVersion String?
   model       String?
-  summary     Json?
+  summary     String?
   startedAt   DateTime?
   finishedAt  DateTime?
   error       String?
@@ -236,8 +236,8 @@ model AuditLog {
   entityType String
   entityId   Int
   action     String
-  before     Json?
-  after      Json?
+  before     String?
+  after      String?
   reason     String?
   operator   String
   ip         String?
@@ -245,17 +245,11 @@ model AuditLog {
   createdAt  DateTime @default(now())
 }
 
-enum Role {
-  ADMIN
-  REVIEWER
-  VIEWER
-}
-
 model User {
   id           Int      @id @default(autoincrement())
   username     String   @unique
   passwordHash String
-  role         Role     @default(REVIEWER)
+  role         String   @default("REVIEWER")
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -274,7 +268,7 @@ model PlatformBookField {
 model PlatformBook {
   id        Int      @id @default(autoincrement())
   isbn      String   @unique
-  data      Json
+  data      String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -282,7 +276,7 @@ model PlatformBook {
 model PlatformBookPending {
   id        Int      @id @default(autoincrement())
   isbn      String
-  data      Json
+  data      String
   source    String   // SCRAPE / MANUAL
   status    String   // PENDING / CONFIRMED / REJECTED
   createdAt DateTime @default(now())
@@ -299,6 +293,6 @@ model PlatformDataUsage {
   status     String   // HIT / PENDING
   billable   Boolean  @default(true)
   operator   String
-  fieldsUsed Json?
+  fieldsUsed String?
   createdAt  DateTime @default(now())
 }
