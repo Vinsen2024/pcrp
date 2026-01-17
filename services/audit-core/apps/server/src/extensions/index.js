@@ -2,9 +2,9 @@ import express from "express";
 import { authMiddleware } from "../middleware/auth.js";
 import { requireFeature } from "../middleware/feature.js";
 
-import ai from "../routes/ai.js";
-import platformBooks from "../routes/platformBooks.js";
-import dashboard from "../routes/dashboard.js";
+import ai from "../../../../../extensions/ai/router.js";
+import platformBooks from "../../../../../extensions/platform-master-data/router.js";
+import dashboard from "../../../../../extensions/dashboard/router.js";
 
 export const mountExtensions = () => {
   const router = express.Router();
