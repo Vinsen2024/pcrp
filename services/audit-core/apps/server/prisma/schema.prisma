@@ -296,3 +296,15 @@ model PlatformDataUsage {
   fieldsUsed String?
   createdAt  DateTime @default(now())
 }
+
+model UsageLog {
+  id          Int      @id @default(autoincrement())
+  tenantId    String?
+  userId      Int?
+  serviceName String
+  units       Int      @default(1)
+  mode        String
+  createdAt   DateTime @default(now())
+
+  @@index([serviceName, createdAt])
+}
