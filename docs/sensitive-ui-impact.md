@@ -1,70 +1,67 @@
-# 敏感元素管理（双域：用户侧 + 平台运营侧）影响分析
+# 敏感元素维护（管理台）影响分析
 
-## A) 盘点现状（双入口页面）
+## A) 盘点现状
 
-### 1) 双入口页面与路由
+### 1) 前端 5 个 Tab 现状（组件/路由/API）
 
-| 入口 | 页面组件 | 路由入口 | 菜单入口 | 数据来源/说明 |
+> 当前“敏感元素维护”页面为用户侧 `/sensitive-elements`，由 `RiskFactorsPage` 内部 5 个 Tab 组成（主体要素/内容要素/主题要素/名单管理/要素配置）。该页面当前主要为本地演示数据与 UI 表单，未接入后端 API。
+
+| Tab | UI 文案/含义 | 组件文件 | 路由入口 | API 调用（抓取 fetch/axios/api client） |
 | --- | --- | --- | --- | --- |
-| 用户侧敏感要素管理 | `UserSensitiveElementsPage`（`RiskFactorsPage.tsx`） | `/sensitive-elements` | 侧边栏「敏感要素管理」 | 现为本地演示数据 + UI 表单，占位为主 |
-| 平台运营侧风险要素中心 | `PlatformRiskFactorsPage`（`RiskFactorsPage.tsx`） | `/ops/risk-factors` | 侧边栏「风险要素中心」 | 现为本地演示数据 + UI 表单，占位为主 |
+| 1) 敏感内容（敏感词） | 内容要素（敏感词） | `apps/web/src/ui/pages/RiskFactorsPage.tsx` | `/sensitive-elements`（`UserSensitiveElementsPage`） | **无**（本地数组 + UI 占位输入） |
+| 2) 敏感实体 | 主体要素 | `apps/web/src/ui/pages/RiskFactorsPage.tsx` | `/sensitive-elements`（`UserSensitiveElementsPage`） | **无**（本地数组 + UI 占位输入） |
+| 3) 敏感主题 | 主题要素 | `apps/web/src/ui/pages/RiskFactorsPage.tsx` | `/sensitive-elements`（`UserSensitiveElementsPage`） | **无**（本地数组 + UI 占位输入） |
+| 4) 名单管理 | 名单管理 | `apps/web/src/ui/pages/RiskFactorsPage.tsx` | `/sensitive-elements`（`UserSensitiveElementsPage`） | **无**（本地数组 + UI 占位输入） |
+| 5) 要素配置 | 要素配置（触发字段/风险规则） | `apps/web/src/ui/pages/RiskFactorsPage.tsx` | `/sensitive-elements`（`UserSensitiveElementsPage`） | **无**（本地数组 + UI 占位输入） |
 
-### 2) 用户侧 `/sensitive-elements` 5 个 Tab 现状
+补充：导航与路由入口
+- 菜单入口：`apps/web/src/ui/AppLayout.tsx` 中侧边栏“敏感要素管理”指向 `/sensitive-elements`。
+- 路由入口：`apps/web/src/router.tsx` 中 `<Route path="/sensitive-elements" element={<UserSensitiveElementsPage />} />`。
 
-> 该页面由 `RiskFactorsPage.tsx` 内部 5 个 Tab 组成（主体要素/内容要素/主题要素/名单管理/要素配置），当前均为本地数组数据 + UI 占位输入，未接入后端 API。
+### 2) 后端相关 routes/controller/service/prisma
 
-| Tab | UI 段落/区域 | 数据来源 | 是否占位 | 说明 |
-| --- | --- | --- | --- | --- |
-| 1) 敏感内容（敏感词） | 「内容要素（敏感词）」列表 + 新增表单 + 导入/导出 | 本地 `userContentFactors` | 是 | 搜索/分页基于本地数组 |
-| 2) 敏感实体 | 「主体要素」列表 + 新增表单 + 导入/导出 | 本地 `userSubjectFactors` | 是 | 角色/风险等级等为示意 |
-| 3) 敏感主题 | 「主题要素」列表 + 新增表单 + 导入/导出 | 本地 `userTopicFactors` | 是 | 规则说明为示意 |
-| 4) 名单管理 | 「名单管理」列表 + 新增表单 + 导入/导出 | 本地 `userLists` | 是 | 规则与条目数为示意 |
-| 5) 要素配置 | 「触发字段」列表 + 「风险规则」列表 + 新增表单 | 本地 `userTriggerFields` / `userRiskRules` | 是 | 目前仅展示，无实际生效 |
+> 后端目前仅存在与“敏感词”相关的 API（`/api/sensitive-terms`），其余 Tab 暂无对应服务接口。
 
-### 3) 平台运营侧 `/ops/risk-factors` 现状
+| Tab | 后端 routes | controller/service | prisma 模型 |
+| --- | --- | --- | --- |
+| 1) 敏感内容（敏感词） | `apps/server/src/routes/sensitiveTerms.js`（挂载 `/api/sensitive-terms`） | `apps/server/src/services/prisma.js`（PrismaClient） | `SensitiveTerm`（`apps/server/prisma/schema.prisma`） |
+| 2) 敏感实体 | 无 | 无 | 无 |
+| 3) 敏感主题 | 无 | 无 | 无 |
+| 4) 名单管理 | 无 | 无 | 无 |
+| 5) 要素配置 | 无 | 无 | 无 |
 
-> 平台运营侧页面复用 `RiskFactorsPage.tsx`，但展示的是 `platform*` 本地数组（演示数据），并未接入后端 API。
+### 3) 当前功能点摘要（按 Tab）
 
-- 展示模块：平台敏感实体/知识库、平台敏感词/模式、平台主题/语义规则、平台策略配置。
-- 所有新增/导入/导出按钮为 UI 占位（alert）。
+> 以下为 UI 层呈现的功能能力（多数为占位/示意，无真实 API 写入）。
 
-## B) 盘点后端现状
+- 敏感内容（敏感词）
+  - 列表浏览、分页、搜索（本地过滤）。
+  - 新增敏感词表单（按钮触发 alert）。
+  - 导入/导出按钮（按钮触发 alert）。
+  - 状态展示（启用/停用）。
+- 敏感实体
+  - 列表浏览、分页、搜索、类型筛选（本地过滤）。
+  - 新增实体表单（按钮触发 alert）。
+  - 导入/导出按钮（按钮触发 alert）。
+- 敏感主题
+  - 列表浏览、分页、搜索（本地过滤）。
+  - 新增主题表单（按钮触发 alert）。
+  - 导入/导出按钮（按钮触发 alert）。
+- 名单管理
+  - 列表浏览、分页、搜索（本地过滤）。
+  - 新增名单表单（按钮触发 alert）。
+  - 导入/导出按钮（按钮触发 alert）。
+- 要素配置
+  - 触发字段列表/分页/搜索（本地过滤）。
+  - 风险规则列表/分页/搜索（本地过滤）。
+  - 新增配置表单（按钮触发 alert）。
 
-### 1) 旧版敏感词 API 与机审使用方式
+## B) 影响评估（逐 Tab）
 
-- 旧版 API：`/api/sensitive-terms`（CRUD + import）。
-- 前端旧页：`AdminSensitiveTermsPage.tsx` 使用该 API 维护敏感词。
-- 机审：`machineReview.js` 读取 `SensitiveTerm`（`enabled=true`）参与机审规则。
-
-### 2) 审读流程中敏感相关字段
-
-- `ReviewRecord` 中包含：`sensitiveReason` / `sensitiveTerms` / `sensitiveEntities` / `sensitiveTopics`。
-- 审读流程使用这些字段记录机审/人工审读结果，但与“敏感要素管理”页面尚未打通。
-
-### 3) Prisma Schema 是否已有矩阵模型
-
-- 当前 Prisma 中仅有 `SensitiveTerm`（旧版敏感词）。
-- 未发现矩阵化模型（Group/Anchor/Context/RuleConfig）。
-- 需要新增双域模型（平台域 + 用户域）或同表带 domain/tenantId。
-
-## C) 差距清单（逐项）
-
-### 1) 用户侧（User Space）
-
-- 需要新增：用户域矩阵模型与 API（Group/Anchor/Context/Rule + slop）。
-- 需要联调：`/sensitive-elements` 页面至少让“敏感内容”Tab 读写后端数据。
-- 需要新增入口：在“要素配置”或新增页进入“矩阵规则（V2）”维护。
-- 需要数据隔离：所有 user API 强制按 tenantId 过滤。
-
-### 2) 平台侧（Platform Space）
-
-- 需要新增：平台域矩阵模型与 API（Group/Anchor/Context/Rule + slop）。
-- 需要联调：`/ops/risk-factors` 页面接入 platform API，可新增/编辑/发布/启停。
-- 需要发布/分发最小闭环：标记平台版本 + 租户引用关系。
-
-### 3) 机审引擎侧
-
-- 需要新增：矩阵规则读取与生效逻辑。
-- 需要新增：优先级策略（用户矩阵 > 平台矩阵 > 旧 SensitiveTerm）。
-- 需要新增：开关控制（默认不启用矩阵，确保不破坏旧结果）。
-- 需要提供：编译/生效入口（保存后机审可读取最新规则）。
+| Tab | 是否必须修改 | 修改策略 | 风险与回归点（验证方式） |
+| --- | --- | --- | --- |
+| 1) 敏感内容（敏感词） | NO | 完全不动（保留原 UI/路由/行为），新增 V2 入口旁路 | 风险：误改原 Tab 文案或交互；回归：进入 Tab，列表/搜索/分页/新增/导入导出按钮仍可操作（即使是示意）。 |
+| 2) 敏感实体 | NO | 完全不动（保留原 UI/路由/行为），新增 V2 入口旁路 | 风险：误改筛选/分页逻辑；回归：进入 Tab，筛选/搜索/分页正常。 |
+| 3) 敏感主题 | NO | 完全不动（保留原 UI/路由/行为），新增 V2 入口旁路 | 风险：误改搜索/分页；回归：进入 Tab，列表/搜索/分页正常。 |
+| 4) 名单管理 | NO | 完全不动（保留原 UI/路由/行为），新增 V2 入口旁路 | 风险：误改列表/分页/表单；回归：进入 Tab，列表/新增/导入导出按钮正常。 |
+| 5) 要素配置 | NO（仅新增入口） | 优先在“要素配置”内新增 V2 子区块/入口（或新增独立页面） | 风险：入口布局干扰旧逻辑；回归：进入 Tab 原有触发字段/风险规则区块正常，新增入口可达且不影响旧交互。 |
