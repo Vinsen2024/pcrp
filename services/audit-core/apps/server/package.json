@@ -11,7 +11,8 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
-    "seed": "node prisma/seed.js"
+    "seed": "node prisma/seed.js",
+    "seed:reset": "node prisma/seed.reset.js"
   },
   "dependencies": {
     "@prisma/client": "5.22.0",
