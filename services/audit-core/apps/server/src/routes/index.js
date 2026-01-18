@@ -18,6 +18,8 @@ import sensitiveTerms from "./sensitiveTerms.js";
 import machineReview from "./machineReview.js";
 import userSensitiveMatrix from "./userSensitiveMatrix.js";
 import platformSensitiveMatrix from "./platformSensitiveMatrix.js";
+import entitlements from "./entitlements.js";
+import ops from "./ops.js";
 
 const router = express.Router();
 
@@ -44,5 +46,7 @@ router.use("/sensitive-terms", sensitiveTerms);
 router.use("/machine-review", machineReview);
 router.use("/user/sensitive-matrix", userSensitiveMatrix);
 router.use("/platform/sensitive-matrix", platformSensitiveMatrix);
+router.use("/entitlements", entitlements);
+router.use("/ops", ops);
 
 export default router;

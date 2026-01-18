@@ -1,5 +1,6 @@
 import express from "express";
 import { prisma } from "../../audit-core/apps/server/src/services/prisma.js";
+import { recordUsage } from "../../audit-core/apps/server/src/services/metering.js";
 
 const router = express.Router();
 
@@ -105,7 +106,9 @@ router.get("/", async (req, res) => {
     }),
   ]);
 
+  const usageId = await recordUsage({ req, serviceName: "DASHBOARD", mode: "query" });
   res.json({
+    usageId,
     global: {
       orderPending,
       orderDoneMonth,

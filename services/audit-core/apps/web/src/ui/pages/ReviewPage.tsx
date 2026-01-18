@@ -7,10 +7,16 @@ import { MachineReviewCard } from './review/MachineReviewCard'
 import { PlatformEnhancementCard } from './review/PlatformEnhancementCard'
 import { ReviewHistoryPanel } from './review/ReviewHistoryPanel'
 import { useReviewPage } from './review/useReviewPage'
+import { useEntitlements } from '../../hooks/useEntitlements'
+import { FeatureGate } from '../FeatureGate'
 
 export function ReviewPage() {
   const { taskId } = useParams()
-  const review = useReviewPage(taskId)
+  const entitlements = useEntitlements()
+  const review = useReviewPage(taskId, {
+    entitlements: entitlements.entitlements,
+    reloadEntitlements: entitlements.reload,
+  })
   const [previewImage, setPreviewImage] = useState<{ url: string; title: string } | null>(null)
   const coverUrl = review.task?.book?.coverUrl
   const openPreview = (url: string, title: string) => setPreviewImage({ url, title })
@@ -61,46 +67,59 @@ export function ReviewPage() {
       <div className="reviewGrid">
         <div className="reviewColumn">
           <BookInfoCard task={review.task} coverNode={coverNode} />
-          <PlatformEnhancementCard
-            platformEnabled={review.platformEnabled}
-            platformToggleLabel={review.platformToggleLabel}
-            platformLoading={review.platformLoading}
-            platformErr={review.platformErr}
-            platformInfo={review.platformInfo}
-            platformUpdatedAt={review.platformUpdatedAt}
-            platformCover={review.platformCover}
-            platformFields={review.platformFields}
-            platformImageIndex={review.platformImageIndex}
-            platformImageList={review.platformImageList}
-            onToggle={review.togglePlatformEnhancement}
-            onChangeImageIndex={review.setPlatformImageIndex}
-          />
-          <MachineReviewCard
-            task={review.task}
-            machineRisk={review.machineRisk}
-            machineCategories={review.machineCategories}
-            machineCategoryFilter={review.machineCategoryFilter}
-            onMachineCategoryFilterChange={review.setMachineCategoryFilter}
-            machineFindings={review.machineFindings}
-            machineFindingsErr={review.machineFindingsErr}
-            visibleFindings={review.visibleFindings}
-            hasMachineReview={review.hasMachineReview}
-            machineConfig={review.machineConfig}
-            remainingQuota={review.remainingQuota}
-            machineRunErr={review.machineRunErr}
-            canRunMachineReview={review.canRunMachineReview}
-            machineRunning={review.machineRunning}
-            runMachineReview={review.runMachineReview}
-            signalsErr={review.signalsErr}
-            aiErr={review.aiErr}
-            aiSummary={review.aiSummary}
-            aiSignals={review.aiSignals}
-            sensitiveEntitySignals={review.sensitiveEntitySignals}
-            sensitiveTopicSignals={review.sensitiveTopicSignals}
-            sensitiveImageSignals={review.sensitiveImageSignals}
-            machineReviewAt={review.machineReviewAt}
-            onPreviewImage={(url) => openPreview(url, '敏感图片预览')}
-          />
+          <FeatureGate
+            feature="PLATFORM_MASTER_DATA"
+            entitlements={entitlements.entitlements}
+            loading={entitlements.loading}
+          >
+            <PlatformEnhancementCard
+              platformEnabled={review.platformEnabled}
+              platformToggleLabel={review.platformToggleLabel}
+              platformLoading={review.platformLoading}
+              platformErr={review.platformErr}
+              platformInfo={review.platformInfo}
+              platformUpdatedAt={review.platformUpdatedAt}
+              platformCover={review.platformCover}
+              platformFields={review.platformFields}
+              platformImageIndex={review.platformImageIndex}
+              platformImageList={review.platformImageList}
+              onToggle={review.togglePlatformEnhancement}
+              onChangeImageIndex={review.setPlatformImageIndex}
+            />
+          </FeatureGate>
+          <FeatureGate
+            feature="MACHINE_REVIEW"
+            entitlements={entitlements.entitlements}
+            loading={entitlements.loading}
+          >
+            <MachineReviewCard
+              task={review.task}
+              machineRisk={review.machineRisk}
+              machineCategories={review.machineCategories}
+              machineCategoryFilter={review.machineCategoryFilter}
+              onMachineCategoryFilterChange={review.setMachineCategoryFilter}
+              machineFindings={review.machineFindings}
+              machineFindingsErr={review.machineFindingsErr}
+              visibleFindings={review.visibleFindings}
+              hasMachineReview={review.hasMachineReview}
+              machineConfig={review.machineConfig}
+              remainingQuota={review.remainingQuota}
+              machineRunErr={review.machineRunErr}
+              canRunMachineReview={review.canRunMachineReview}
+              machineRunning={review.machineRunning}
+              runMachineReview={review.runMachineReview}
+              signalsErr={review.signalsErr}
+              aiErr={review.aiErr}
+              aiSummary={review.aiSummary}
+              aiSignals={review.aiSignals}
+              sensitiveEntitySignals={review.sensitiveEntitySignals}
+              sensitiveTopicSignals={review.sensitiveTopicSignals}
+              sensitiveImageSignals={review.sensitiveImageSignals}
+              machineReviewAt={review.machineReviewAt}
+              onPreviewImage={(url) => openPreview(url, '敏感图片预览')}
+              aiEntitlement={review.aiEntitlement}
+            />
+          </FeatureGate>
           <ReviewHistoryPanel history={review.history} historyErr={review.historyErr} />
         </div>
 

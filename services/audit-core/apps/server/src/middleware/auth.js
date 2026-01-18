@@ -16,9 +16,20 @@ export async function authMiddleware(req, res, next) {
 
   try {
     const payload = jwt.verify(m[1], secret);
-    const dbUser = await prisma.user.findUnique({ where: { id: payload.sub } });
+    const dbUser = await prisma.user.findUnique({
+      where: { id: payload.sub },
+      include: { tenant: true },
+    });
     if (!dbUser || dbUser.isActive === false) return res.status(403).json({ message: "User disabled" });
-    req.user = { sub: dbUser.id, username: dbUser.username, role: dbUser.role, isActive: dbUser.isActive };
+    req.user = {
+      id: dbUser.id,
+      sub: dbUser.id,
+      username: dbUser.username,
+      role: dbUser.role,
+      isActive: dbUser.isActive,
+      tenantId: dbUser.tenantId,
+      tenantCode: dbUser.tenant?.code || null,
+    };
     next();
   } catch (_e) {
     return res.status(401).json({ message: "Unauthorized" });
@@ -34,11 +45,26 @@ export function requireRole(role) {
   };
 }
 
+export function requireOpsOrTenantAdmin(req, res, next) {
+  const user = req.user;
+  if (!user) return res.status(401).json({ message: "Unauthorized" });
+  if (["ADMIN", "OPS", "TENANT_ADMIN"].includes(user.role)) {
+    return next();
+  }
+  return res.status(403).json({ message: "Forbidden" });
+}
+
 export function signToken(user) {
   const secret = process.env.JWT_SECRET;
   if (!secret) throw new Error("Missing JWT_SECRET");
   return jwt.sign(
-    { sub: user.id, username: user.username, role: user.role },
+    {
+      sub: user.id,
+      username: user.username,
+      role: user.role,
+      tenantId: user.tenantId,
+      tenantCode: user.tenant?.code || user.tenantCode || null,
+    },
     secret,
     { expiresIn: "7d" }
   );

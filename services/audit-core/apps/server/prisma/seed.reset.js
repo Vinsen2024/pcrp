@@ -5,6 +5,33 @@ import { randomUUID } from "crypto";
 const prisma = new PrismaClient();
 
 async function main() {
+  const tenant = await prisma.tenant.upsert({
+    where: { code: "demo" },
+    update: { name: "演示租户" },
+    create: { code: "demo", name: "演示租户" },
+  });
+
+  const defaultEntitlements = [
+    { feature: "AI", enabled: false, quota: 0, usedCount: 0 },
+    { feature: "VECTOR_FILTER", enabled: false, quota: 0, usedCount: 0 },
+    { feature: "PLATFORM_MASTER_DATA", enabled: false, quota: 0, usedCount: 0 },
+    { feature: "DASHBOARD", enabled: false, quota: 0, usedCount: 0 },
+    { feature: "MACHINE_REVIEW", enabled: true, quota: 20, usedCount: 0 },
+  ];
+
+  await Promise.all(
+    defaultEntitlements.map((item) =>
+      prisma.tenantEntitlement.upsert({
+        where: { tenantId_feature: { tenantId: tenant.id, feature: item.feature } },
+        update: {
+          enabled: item.enabled,
+          quota: item.quota,
+          usedCount: item.usedCount,
+        },
+        create: { tenantId: tenant.id, ...item },
+      })
+    )
+  );
   await prisma.$transaction([
     prisma.reviewAttachment.deleteMany(),
     prisma.uploadSession.deleteMany(),
@@ -380,8 +407,8 @@ async function main() {
   const passwordHash = await bcrypt.hash(adminPassword, 10);
   await prisma.user.upsert({
     where: { username: adminUsername },
-    update: { passwordHash, role: "ADMIN", isActive: true },
-    create: { username: adminUsername, passwordHash, role: "ADMIN" }
+    update: { passwordHash, role: "ADMIN", isActive: true, tenantId: tenant.id },
+    create: { username: adminUsername, passwordHash, role: "ADMIN", tenantId: tenant.id }
   });
 }
 

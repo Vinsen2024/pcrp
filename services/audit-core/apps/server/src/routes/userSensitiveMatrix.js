@@ -4,7 +4,7 @@ import { prisma } from "../services/prisma.js";
 const router = express.Router();
 
 function getTenantId(req) {
-  return String(req.user?.sub || "");
+  return String(req.user?.tenantCode || "");
 }
 
 function normalizeTerms(body) {

@@ -1,6 +1,7 @@
 import express from "express";
 import { vectorFilterClient } from "../../audit-core/apps/server/src/shared/clients/vectorFilterClient.js";
 import { prisma } from "../../audit-core/apps/server/src/services/prisma.js";
+import { recordUsage } from "../../audit-core/apps/server/src/services/metering.js";
 
 const router = express.Router();
 
@@ -11,7 +12,6 @@ router.post("/evaluate", async (req, res) => {
   }
 
   const mode = (process.env.VECTOR_FILTER_MODE || "local").toLowerCase();
-  const userId = Number.isFinite(Number(req.user?.id)) ? Number(req.user.id) : null;
   let result;
   let error;
 
@@ -21,16 +21,6 @@ router.post("/evaluate", async (req, res) => {
     error = err;
   }
 
-  await prisma.usageLog.create({
-    data: {
-      tenantId: null,
-      userId,
-      serviceName: "VECTOR_FILTER",
-      units: 1,
-      mode,
-    },
-  });
-
   if (error) {
     const message = String(error?.message || "vector filter service unavailable");
     return res.status(502).json({
@@ -39,6 +29,8 @@ router.post("/evaluate", async (req, res) => {
       evidence: `Vector filter service unavailable (${message}).`,
     });
   }
+
+  const usageId = await recordUsage({ req, serviceName: "VECTOR_FILTER", mode: "evaluate" });
 
   if (taskId !== undefined && taskId !== null) {
     const task = await prisma.reviewTask.findUnique({ where: { id: Number(taskId) } });
@@ -61,7 +53,7 @@ router.post("/evaluate", async (req, res) => {
     });
   }
 
-  return res.json(result);
+  return res.json({ ...result, usageId });
 });
 
 export default router;

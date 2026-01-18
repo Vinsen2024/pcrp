@@ -1,5 +1,5 @@
 import React from 'react'
-import type { MachineReviewConfig, MachineReviewFinding, RiskSignal, TaskItem } from '../../../types/dto'
+import type { MachineReviewConfig, MachineReviewFinding, RiskSignal, TaskItem, TenantEntitlement } from '../../../types/dto'
 import type { MachineRiskLevel } from './types'
 import { formatSignalText, getSensitiveImages, resolveAssetUrl } from './utils'
 
@@ -28,6 +28,7 @@ type MachineReviewCardProps = {
   sensitiveImageSignals: RiskSignal[]
   machineReviewAt: string
   onPreviewImage: (url: string) => void
+  aiEntitlement?: TenantEntitlement
 }
 
 export function MachineReviewCard({
@@ -55,6 +56,7 @@ export function MachineReviewCard({
   sensitiveImageSignals,
   machineReviewAt,
   onPreviewImage,
+  aiEntitlement,
 }: MachineReviewCardProps) {
   const sensitiveImages = getSensitiveImages(sensitiveImageSignals)
     .map((url) => resolveAssetUrl(url))
@@ -174,16 +176,30 @@ export function MachineReviewCard({
 
           <div style={{ marginTop: 16 }}>
             <div className="subTitle">AI语义分析</div>
-            {signalsErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{signalsErr}</div>}
-            {aiErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{aiErr}</div>}
-            <div className="softPanel" style={{ marginTop: 8 }}>
-              <div className="small" style={{ whiteSpace: 'pre-wrap' }}>
-                {aiSummary || '暂无分析内容'}
+            {aiEntitlement && !aiEntitlement.enabled && (
+              <div className="small" style={{ marginTop: 6 }}>
+                该能力未开通，请联系管理员在“运营管理系统-配置中心”开通
               </div>
-            </div>
-            {aiSignals.length > 0 && (
-              <div className="small" style={{ marginTop: 8 }}>最近生成：{String(aiSignals[0].createdAt).slice(0, 19).replace('T', ' ')}</div>
             )}
+            {aiEntitlement && aiEntitlement.enabled && aiEntitlement.quota > 0 && aiEntitlement.usedCount >= aiEntitlement.quota && (
+              <div className="small" style={{ marginTop: 6 }}>
+                本月额度已用完，请扩容或下月重置
+              </div>
+            )}
+            {!aiEntitlement || (aiEntitlement.enabled && (aiEntitlement.quota === 0 || aiEntitlement.usedCount < aiEntitlement.quota)) ? (
+              <>
+                {signalsErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{signalsErr}</div>}
+                {aiErr && <div className="small" style={{ color: '#c00', marginTop: 6 }}>{aiErr}</div>}
+                <div className="softPanel" style={{ marginTop: 8 }}>
+                  <div className="small" style={{ whiteSpace: 'pre-wrap' }}>
+                    {aiSummary || '暂无分析内容'}
+                  </div>
+                </div>
+                {aiSignals.length > 0 && (
+                  <div className="small" style={{ marginTop: 8 }}>最近生成：{String(aiSignals[0].createdAt).slice(0, 19).replace('T', ' ')}</div>
+                )}
+              </>
+            ) : null}
           </div>
         </>
       )}
