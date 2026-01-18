@@ -31,22 +31,22 @@ export function AppLayout() {
         </div>
 
         <div className="navSection">组织与个人用户</div>
-        <NavLink to="/dashboard" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+        <NavLink to="/app/dashboard" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
           <span className="navTitle">仪表盘</span>
           <span className="navSub">统计数据</span>
         </NavLink>
 
-        <NavLink to="/order" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+        <NavLink to="/app/order" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
           <span className="navTitle">审读任务</span>
           <span className="navSub">待审任务入口</span>
         </NavLink>
 
-        <NavLink to="/sensitive-elements" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+        <NavLink to="/app/sensitive-elements" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
           <span className="navTitle">敏感要素管理</span>
           <span className="navSub">用户自建敏感资产</span>
         </NavLink>
 
-        <NavLink to="/account" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+        <NavLink to="/app/account" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
           <span className="navTitle">账号管理</span>
           <span className="navSub">机构与账号信息</span>
         </NavLink>

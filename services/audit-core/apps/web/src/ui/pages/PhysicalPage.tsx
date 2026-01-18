@@ -85,7 +85,7 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
     setOpsResult(resp)
 
     if (resp?.openTask?.taskId) {
-      nav(`/review/${resp.openTask.taskId}`)
+      nav(`/app/review/${resp.openTask.taskId}`)
     }
   }
 

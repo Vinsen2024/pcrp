@@ -1,6 +1,7 @@
 import React from 'react'
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
-import { AppLayout } from './ui/AppLayout'
+import { Navigate, Route, Routes, useParams } from 'react-router-dom'
+import { TenantLayout } from './ui/layouts/TenantLayout'
+import { OpsLayout } from './ui/layouts/OpsLayout'
 import { OrderPage } from './ui/pages/OrderPage'
 import { DashboardPage } from './ui/pages/DashboardPage'
 import { PhysicalPage } from './ui/pages/PhysicalPage'
@@ -12,11 +13,12 @@ import { PlatformMasterDataPage } from './ui/pages/PlatformMasterDataPage'
 import { ConfigCenterPage } from './ui/pages/ConfigCenterPage'
 import { AccountManagementPage } from './ui/pages/AccountManagementPage'
 import { PlatformRiskFactorsPage, UserSensitiveElementsPage } from './ui/pages/RiskFactorsPage'
-import { isLoggedIn } from './utils/auth'
+import { RequireAuth } from './router/RequireAuth'
+import { RequireOps } from './router/RequireOps'
 
-function RequireAuth() {
-  if (!isLoggedIn()) return <Navigate to="/login" replace />
-  return <Outlet />
+function LegacyReviewRedirect() {
+  const { taskId } = useParams()
+  return <Navigate to={`/app/review/${taskId}`} replace />
 }
 
 export function AppRouter() {
@@ -28,22 +30,36 @@ export function AppRouter() {
 
       {/* protected */}
       <Route element={<RequireAuth />}>
-        <Route element={<AppLayout />}>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/order" element={<OrderPage />} />
-          <Route path="/physical" element={<PhysicalPage />} />
-          <Route path="/review/:taskId" element={<ReviewPage />} />
-          <Route path="/sensitive-elements" element={<UserSensitiveElementsPage />} />
-          <Route path="/account" element={<AccountManagementPage />} />
-          <Route path="/ops/users" element={<AdminUsersPage />} />
-          <Route path="/ops/config-center" element={<ConfigCenterPage />} />
-          <Route path="/ops/risk-factors" element={<PlatformRiskFactorsPage />} />
-          <Route path="/ops/book-metadata" element={<PlatformMasterDataPage />} />
+        <Route path="/app" element={<TenantLayout />}>
+          <Route index element={<Navigate to="order" replace />} />
+          <Route path="dashboard" element={<DashboardPage />} />
+          <Route path="order" element={<OrderPage />} />
+          <Route path="physical" element={<PhysicalPage />} />
+          <Route path="review/:taskId" element={<ReviewPage />} />
+          <Route path="sensitive-elements" element={<UserSensitiveElementsPage />} />
+          <Route path="account" element={<AccountManagementPage />} />
         </Route>
+
+        <Route path="/ops" element={<RequireOps />}>
+          <Route element={<OpsLayout />}>
+            <Route index element={<Navigate to="book-metadata" replace />} />
+            <Route path="users" element={<AdminUsersPage />} />
+            <Route path="config-center" element={<ConfigCenterPage />} />
+            <Route path="risk-factors" element={<PlatformRiskFactorsPage />} />
+            <Route path="book-metadata" element={<PlatformMasterDataPage />} />
+          </Route>
+        </Route>
+
+        <Route path="/" element={<Navigate to="/app/order" replace />} />
+        <Route path="/dashboard" element={<Navigate to="/app/dashboard" replace />} />
+        <Route path="/order" element={<Navigate to="/app/order" replace />} />
+        <Route path="/physical" element={<Navigate to="/app/physical" replace />} />
+        <Route path="/review/:taskId" element={<LegacyReviewRedirect />} />
+        <Route path="/sensitive-elements" element={<Navigate to="/app/sensitive-elements" replace />} />
+        <Route path="/account" element={<Navigate to="/app/account" replace />} />
       </Route>
 
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      <Route path="*" element={<Navigate to="/app/order" replace />} />
     </Routes>
   )
 }

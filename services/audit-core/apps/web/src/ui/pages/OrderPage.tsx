@@ -187,7 +187,7 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
                 <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={onPickFile} />
               </>
             ) : null}
-            <button onClick={() => nav('/physical?tab=OPS')}>实物审读</button>
+            <button onClick={() => nav('/app/physical?tab=OPS')}>实物审读</button>
             {tab === 'DONE' ? (
               <button className="primary" onClick={exportDone}>导出审读结果{selectedCount() ? `（已选 ${selectedCount()} 条）` : ``}</button>
             ) : null}
@@ -286,7 +286,7 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
                     <td>{t.book?.author || '-'}</td>
                     <td>{t.book?.publisher || '-'}</td>
                     <td>
-                      <button className="primary" onClick={() => nav(`/review/${t.id}`)}>去审读</button>
+                      <button className="primary" onClick={() => nav(`/app/review/${t.id}`)}>去审读</button>
                     </td>
                   </tr>
                 ))}
