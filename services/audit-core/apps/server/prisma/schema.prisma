@@ -222,8 +222,6 @@ model PlatformSensitivePublish {
   active     Boolean  @default(false)
   createdAt  DateTime @default(now())
   publishedAt DateTime?
-
-  assignments PlatformSensitiveAssignment[]
 }
 
 model PlatformSensitiveAssignment {
