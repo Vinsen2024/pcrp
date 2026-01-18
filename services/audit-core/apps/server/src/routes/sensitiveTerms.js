@@ -111,7 +111,7 @@ router.post("/import", async (req, res) => {
     enabled: true,
   }));
 
-  await prisma.sensitiveTerm.createMany({ data, skipDuplicates: true });
+  await prisma.sensitiveTerm.createMany({ data });
 
   res.json({ ok: true, count: data.length });
 });
