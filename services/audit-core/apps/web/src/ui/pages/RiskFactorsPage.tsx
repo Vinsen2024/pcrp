@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { getStoredUser } from '../../utils/auth'
+import { apiDelete, apiGet, apiPost, apiPut } from '../../api/client'
 
 const userSubjectFactors = [
   { name: '张某某', subjectType: '作者', role: '作者', riskLevel: '高', reasons: ['涉恐历史背景', '极端言论记录'] },
@@ -175,6 +176,27 @@ const pageSize = 5
 type Scope = 'user' | 'platform'
 type TabKey = 'subject' | 'content' | 'topic' | 'config' | 'list'
 
+type MatrixItem = { id: number; term: string }
+type MatrixRule = { id: number; slop: number; enabled: boolean }
+type MatrixGroup = {
+  id: number
+  name: string
+  description?: string | null
+  enabled: boolean
+  anchors: MatrixItem[]
+  contexts: MatrixItem[]
+  rule?: MatrixRule | null
+}
+
+type PublishItem = {
+  id: number
+  version: string
+  note?: string | null
+  active: boolean
+  createdAt: string
+  publishedAt?: string | null
+}
+
 const tabLabels: Record<TabKey, string> = {
   subject: '主体要素',
   content: '内容要素',
@@ -210,6 +232,381 @@ function BatchActions(props: { label: string; disabled?: boolean; onAction: (act
     <div className="row" style={{ gap: 6 }}>
       <button disabled={props.disabled} onClick={() => props.onAction('导入')}>导入{props.label}</button>
       <button disabled={props.disabled} onClick={() => props.onAction('导出')}>导出{props.label}</button>
+    </div>
+  )
+}
+
+function SensitiveMatrixPanel({ scope, canManage }: { scope: Scope; canManage: boolean }) {
+  const apiBase = scope === 'user' ? '/api/user/sensitive-matrix' : '/api/platform/sensitive-matrix'
+  const [groups, setGroups] = useState<MatrixGroup[]>([])
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
+  const [createName, setCreateName] = useState('')
+  const [createDesc, setCreateDesc] = useState('')
+  const [createEnabled, setCreateEnabled] = useState(true)
+  const [anchorText, setAnchorText] = useState('')
+  const [contextText, setContextText] = useState('')
+  const [slop, setSlop] = useState(0)
+  const [ruleEnabled, setRuleEnabled] = useState(true)
+  const [publishes, setPublishes] = useState<PublishItem[]>([])
+  const [publishVersion, setPublishVersion] = useState('')
+  const [publishNote, setPublishNote] = useState('')
+  const [tenantId, setTenantId] = useState('')
+  const [publishId, setPublishId] = useState<number | ''>('')
+  const [compileMsg, setCompileMsg] = useState('')
+
+  const selected = useMemo(() => groups.find((g) => g.id === selectedId) || null, [groups, selectedId])
+
+  const loadGroups = async () => {
+    setLoading(true)
+    setErr('')
+    try {
+      const resp = await apiGet<{ items: MatrixGroup[] }>(`${apiBase}/groups`)
+      setGroups(resp.items || [])
+      setSelectedId((prev) => {
+        if (resp.items?.some((g) => g.id === prev)) return prev
+        return resp.items?.[0]?.id ?? null
+      })
+    } catch (e) {
+      setErr(String((e as Error).message || e))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const loadPublishes = async () => {
+    if (scope !== 'platform') return
+    try {
+      const resp = await apiGet<{ items: PublishItem[] }>(`${apiBase}/publishes`)
+      setPublishes(resp.items || [])
+      setPublishId((prev) => {
+        if (prev) return prev
+        return resp.items?.[0]?.id ?? ''
+      })
+    } catch {
+      setPublishes([])
+    }
+  }
+
+  useEffect(() => {
+    loadGroups()
+    loadPublishes()
+  }, [apiBase])
+
+  useEffect(() => {
+    if (!selected) return
+    setSlop(selected.rule?.slop ?? 0)
+    setRuleEnabled(selected.rule?.enabled ?? true)
+  }, [selected])
+
+  const handleCreateGroup = async () => {
+    if (!createName.trim()) {
+      setErr('请填写矩阵组名称')
+      return
+    }
+    setErr('')
+    const resp = await apiPost<{ item: MatrixGroup }>(`${apiBase}/groups`, {
+      name: createName.trim(),
+      description: createDesc.trim() || null,
+      enabled: createEnabled,
+    })
+    setCreateName('')
+    setCreateDesc('')
+    setCreateEnabled(true)
+    await loadGroups()
+    if (resp.item?.id) setSelectedId(resp.item.id)
+  }
+
+  const handleUpdateGroup = async () => {
+    if (!selected) return
+    await apiPut(`${apiBase}/groups/${selected.id}`, {
+      name: selected.name,
+      description: selected.description ?? null,
+      enabled: selected.enabled,
+    })
+    await loadGroups()
+  }
+
+  const handleDeleteGroup = async (id: number) => {
+    if (!confirm('确认删除该矩阵组？')) return
+    await apiDelete(`${apiBase}/groups/${id}`)
+    await loadGroups()
+  }
+
+  const handleAddAnchor = async () => {
+    if (!selected || !anchorText.trim()) return
+    await apiPost(`${apiBase}/groups/${selected.id}/anchors`, { term: anchorText.trim() })
+    setAnchorText('')
+    await loadGroups()
+  }
+
+  const handleAddContext = async () => {
+    if (!selected || !contextText.trim()) return
+    await apiPost(`${apiBase}/groups/${selected.id}/contexts`, { term: contextText.trim() })
+    setContextText('')
+    await loadGroups()
+  }
+
+  const handleDeleteAnchor = async (anchorId: number) => {
+    if (!selected) return
+    await apiDelete(`${apiBase}/groups/${selected.id}/anchors/${anchorId}`)
+    await loadGroups()
+  }
+
+  const handleDeleteContext = async (contextId: number) => {
+    if (!selected) return
+    await apiDelete(`${apiBase}/groups/${selected.id}/contexts/${contextId}`)
+    await loadGroups()
+  }
+
+  const handleSaveRule = async () => {
+    if (!selected) return
+    await apiPut(`${apiBase}/groups/${selected.id}/rule`, { slop, enabled: ruleEnabled })
+    await loadGroups()
+  }
+
+  const handleCompile = async () => {
+    setCompileMsg('')
+    const resp = await apiPost<{ compiledAt: string }>(`${apiBase}/compile-or-apply`, {})
+    setCompileMsg(`已编译生效：${resp.compiledAt}`)
+  }
+
+  const handlePublish = async () => {
+    const resp = await apiPost<{ item: PublishItem }>(`${apiBase}/publish`, {
+      version: publishVersion.trim() || undefined,
+      note: publishNote.trim() || undefined,
+    })
+    setPublishVersion('')
+    setPublishNote('')
+    await loadPublishes()
+    setCompileMsg(`已发布版本：${resp.item.version}`)
+  }
+
+  const handleDistribute = async () => {
+    if (!tenantId.trim()) {
+      setErr('请填写租户标识')
+      return
+    }
+    setErr('')
+    await apiPost(`${apiBase}/distribute`, {
+      tenantId: tenantId.trim(),
+      publishId: publishId || undefined,
+    })
+    setTenantId('')
+    setCompileMsg('已分发至租户')
+  }
+
+  const activePublish = publishes.find((p) => p.active)
+
+  return (
+    <div className="card" style={{ marginBottom: 16 }}>
+      <div className="sectionTitle">矩阵规则（V2）</div>
+      <div className="small" style={{ marginBottom: 8 }}>
+        维护 Group/Anchor/Context 组合规则及 Slop 参数，支持机审矩阵化命中。
+      </div>
+      {err && <div className="small" style={{ color: '#BF2600', marginBottom: 8 }}>{err}</div>}
+      <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+        <input
+          placeholder="矩阵组名称"
+          value={createName}
+          onChange={(e) => setCreateName(e.target.value)}
+          disabled={!canManage}
+        />
+        <input
+          placeholder="描述（可选）"
+          value={createDesc}
+          onChange={(e) => setCreateDesc(e.target.value)}
+          disabled={!canManage}
+        />
+        <label className="row" style={{ gap: 6 }}>
+          <input type="checkbox" checked={createEnabled} onChange={(e) => setCreateEnabled(e.target.checked)} disabled={!canManage} />
+          启用
+        </label>
+        <button className="primary" onClick={handleCreateGroup} disabled={!canManage}>
+          新增矩阵组
+        </button>
+        <button onClick={loadGroups} disabled={loading}>刷新</button>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>矩阵组</th>
+            <th>Anchor 数</th>
+            <th>Context 数</th>
+            <th>Slop</th>
+            <th>状态</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.length === 0 ? (
+            <tr>
+              <td colSpan={6} className="small">暂无矩阵组</td>
+            </tr>
+          ) : (
+            groups.map((item) => (
+              <tr key={item.id}>
+                <td>{item.name}</td>
+                <td>{item.anchors.length}</td>
+                <td>{item.contexts.length}</td>
+                <td>{item.rule?.slop ?? 0}</td>
+                <td>{item.enabled ? '启用' : '停用'}</td>
+                <td className="row" style={{ gap: 6 }}>
+                  <button onClick={() => setSelectedId(item.id)}>编辑</button>
+                  <button onClick={() => handleDeleteGroup(item.id)} disabled={!canManage}>删除</button>
+                </td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+
+      {selected && (
+        <div className="card" style={{ marginTop: 12, background: '#F7F8FA' }}>
+          <div className="subTitle">矩阵组详情：{selected.name}</div>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+            <input
+              value={selected.name}
+              onChange={(e) => {
+                setGroups((prev) => prev.map((g) => (g.id === selected.id ? { ...g, name: e.target.value } : g)))
+              }}
+              disabled={!canManage}
+            />
+            <input
+              value={selected.description ?? ''}
+              placeholder="描述"
+              onChange={(e) => {
+                setGroups((prev) => prev.map((g) => (g.id === selected.id ? { ...g, description: e.target.value } : g)))
+              }}
+              disabled={!canManage}
+            />
+            <label className="row" style={{ gap: 6 }}>
+              <input
+                type="checkbox"
+                checked={selected.enabled}
+                onChange={(e) => {
+                  setGroups((prev) => prev.map((g) => (g.id === selected.id ? { ...g, enabled: e.target.checked } : g)))
+                }}
+                disabled={!canManage}
+              />
+              启用
+            </label>
+            <button onClick={handleUpdateGroup} disabled={!canManage}>保存矩阵组</button>
+          </div>
+
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+            <input
+              placeholder="新增 Anchor"
+              value={anchorText}
+              onChange={(e) => setAnchorText(e.target.value)}
+              disabled={!canManage}
+            />
+            <button onClick={handleAddAnchor} disabled={!canManage}>添加 Anchor</button>
+            <input
+              placeholder="新增 Context"
+              value={contextText}
+              onChange={(e) => setContextText(e.target.value)}
+              disabled={!canManage}
+            />
+            <button onClick={handleAddContext} disabled={!canManage}>添加 Context</button>
+          </div>
+
+          <div className="row" style={{ gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <div>
+              <div className="small">Anchors</div>
+              {selected.anchors.length === 0 ? (
+                <div className="small">暂无 Anchor</div>
+              ) : (
+                selected.anchors.map((anchor) => (
+                  <div key={anchor.id} className="row" style={{ gap: 6 }}>
+                    <span>{anchor.term}</span>
+                    <button onClick={() => handleDeleteAnchor(anchor.id)} disabled={!canManage}>移除</button>
+                  </div>
+                ))
+              )}
+            </div>
+            <div>
+              <div className="small">Contexts</div>
+              {selected.contexts.length === 0 ? (
+                <div className="small">暂无 Context</div>
+              ) : (
+                selected.contexts.map((context) => (
+                  <div key={context.id} className="row" style={{ gap: 6 }}>
+                    <span>{context.term}</span>
+                    <button onClick={() => handleDeleteContext(context.id)} disabled={!canManage}>移除</button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+            <input
+              type="number"
+              min={0}
+              value={slop}
+              onChange={(e) => setSlop(Number(e.target.value))}
+              disabled={!canManage}
+              style={{ width: 120 }}
+            />
+            <label className="row" style={{ gap: 6 }}>
+              <input type="checkbox" checked={ruleEnabled} onChange={(e) => setRuleEnabled(e.target.checked)} disabled={!canManage} />
+              规则启用
+            </label>
+            <button onClick={handleSaveRule} disabled={!canManage}>保存规则参数</button>
+          </div>
+        </div>
+      )}
+
+      {scope === 'user' ? (
+        <div className="row" style={{ marginTop: 12, gap: 8 }}>
+          <button onClick={handleCompile} disabled={!canManage}>编译/生效矩阵规则</button>
+          {compileMsg && <div className="small">{compileMsg}</div>}
+        </div>
+      ) : (
+        <div style={{ marginTop: 12 }}>
+          <div className="card" style={{ background: '#F7F8FA', marginBottom: 12 }}>
+            <div className="subTitle">平台基线发布</div>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <input
+                placeholder="版本号（可选）"
+                value={publishVersion}
+                onChange={(e) => setPublishVersion(e.target.value)}
+                disabled={!canManage}
+              />
+              <input
+                placeholder="发布说明"
+                value={publishNote}
+                onChange={(e) => setPublishNote(e.target.value)}
+                disabled={!canManage}
+              />
+              <button onClick={handlePublish} disabled={!canManage}>发布基线</button>
+              {activePublish && <span className="small">当前生效版本：{activePublish.version}</span>}
+            </div>
+          </div>
+          <div className="card" style={{ background: '#F7F8FA' }}>
+            <div className="subTitle">分发到租户</div>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <input
+                placeholder="租户标识"
+                value={tenantId}
+                onChange={(e) => setTenantId(e.target.value)}
+                disabled={!canManage}
+              />
+              <select value={publishId} onChange={(e) => setPublishId(Number(e.target.value))} disabled={!canManage}>
+                <option value="">选择发布版本</option>
+                {publishes.map((item) => (
+                  <option key={item.id} value={item.id}>{item.version}{item.active ? '（当前）' : ''}</option>
+                ))}
+              </select>
+              <button onClick={handleDistribute} disabled={!canManage}>分发</button>
+              {compileMsg && <span className="small">{compileMsg}</span>}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -363,6 +760,9 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
               ? '作者/编者、出版机构的风险画像将随审读任务自动绑定。'
               : '平台高风险人物、组织、事件作为增强识别基线，仅在平台机审启用后参与检测。'}
           </div>
+          <div className="small" style={{ color: '#5E6C84', marginBottom: 8 }}>
+            当前主体要素仍为前端模板展示，后端接口接入中。
+          </div>
           <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap', justifyContent: 'space-between' }}>
             <div className="row" style={{ flexWrap: 'wrap' }}>
               <button className="primary" onClick={() => handleAddFactor(scope === 'user' ? '主体要素' : '平台敏感实体')} disabled={!canManage}>
@@ -467,27 +867,32 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
       )}
 
       {tab === 'content' && (
-        <div className="card">
-          <div className="sectionTitle">{scope === 'user' ? '内容要素（敏感词）' : '平台敏感词/模式'}</div>
-          <div className="small" style={{ marginBottom: 8 }}>
-            {scope === 'user'
-              ? '敏感词命中结果会记录在审读日志，并作为规则触发依据。'
-              : '平台基线规则支持正则、变体与组合模式，命中后会标注来源。'}
-          </div>
-          <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-            <button className="primary" onClick={() => handleAddFactor(scope === 'user' ? '内容要素' : '平台敏感词/模式')} disabled={!canManage}>
-              新增要素
-            </button>
-            <BatchActions label="内容要素" disabled={!canManage} onAction={(action) => handleBatchAction('内容要素', action)} />
-            <input
-              placeholder="搜索敏感词、类别、状态"
-              value={contentQuery}
-              onChange={(e) => {
-                setContentQuery(e.target.value)
-                setContentPage(1)
-              }}
-            />
-          </div>
+        <div>
+          <SensitiveMatrixPanel scope={scope} canManage={canManage} />
+          <div className="card">
+            <div className="sectionTitle">{scope === 'user' ? '内容要素（敏感词）' : '平台敏感词/模式'}</div>
+            <div className="small" style={{ marginBottom: 8 }}>
+              {scope === 'user'
+                ? '敏感词命中结果会记录在审读日志，并作为规则触发依据。'
+                : '平台基线规则支持正则、变体与组合模式，命中后会标注来源。'}
+            </div>
+            <div className="small" style={{ color: '#5E6C84', marginBottom: 8 }}>
+              当前内容要素列表仍为前端模板展示，可通过上方矩阵规则（V2）进行真实维护。
+            </div>
+            <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+              <button className="primary" onClick={() => handleAddFactor(scope === 'user' ? '内容要素' : '平台敏感词/模式')} disabled={!canManage}>
+                新增要素
+              </button>
+              <BatchActions label="内容要素" disabled={!canManage} onAction={(action) => handleBatchAction('内容要素', action)} />
+              <input
+                placeholder="搜索敏感词、类别、状态"
+                value={contentQuery}
+                onChange={(e) => {
+                  setContentQuery(e.target.value)
+                  setContentPage(1)
+                }}
+              />
+            </div>
           {scope === 'user' ? (
             <div className="card" style={{ background: '#F7F8FA', marginBottom: 16 }}>
               <div className="subTitle">新增内容要素</div>
@@ -532,7 +937,7 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
               </div>
             </div>
           )}
-          <table>
+            <table>
             <thead>
               <tr>
                 <th>{scope === 'user' ? '敏感词' : '规则名称/模式'}</th>
@@ -562,7 +967,8 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
               ))}
             </tbody>
           </table>
-          <Pager page={contentPage} pageSize={pageSize} total={filteredContentFactors.length} onPage={setContentPage} />
+            <Pager page={contentPage} pageSize={pageSize} total={filteredContentFactors.length} onPage={setContentPage} />
+          </div>
         </div>
       )}
 
@@ -573,6 +979,9 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
             {scope === 'user'
               ? '主题要素与审读任务绑定，用于快速识别高风险主题内容。'
               : '平台主题规则用于语义分类与阈值判断，仅在平台机审开通后生效。'}
+          </div>
+          <div className="small" style={{ color: '#5E6C84', marginBottom: 8 }}>
+            当前主题要素仍为前端模板展示，后端接口接入中。
           </div>
           <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
             <button className="primary" onClick={() => handleAddFactor(scope === 'user' ? '主题要素' : '平台主题规则')} disabled={!canManage}>
@@ -649,6 +1058,9 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
           <div className="small" style={{ marginBottom: 8 }}>
             创建黑/白/灰名单并绑定审读结果规则，支持按名单命中自动判定。
           </div>
+          <div className="small" style={{ color: '#5E6C84', marginBottom: 8 }}>
+            当前名单管理仍为前端模板展示，后端接口接入中。
+          </div>
           <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
             <button className="primary" onClick={() => handleAddFactor('名单')} disabled={!canManage}>新增名单</button>
             <BatchActions label="名单" disabled={!canManage} onAction={(action) => handleBatchAction('名单', action)} />
@@ -713,11 +1125,21 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
       {tab === 'config' && (
         <div>
           <div className="card" style={{ marginBottom: 16 }}>
+            <div className="sectionTitle">矩阵规则（V2）入口</div>
+            <div className="small" style={{ marginBottom: 8 }}>
+              矩阵规则维护与 Slop 参数已在「{scope === 'user' ? '内容要素' : '平台敏感词/模式'}」内提供，点击进入进行维护。
+            </div>
+            <button className="primary" onClick={() => setTab('content')}>进入矩阵规则（V2）</button>
+          </div>
+          <div className="card" style={{ marginBottom: 16 }}>
             <div className="sectionTitle">{scope === 'user' ? '要素配置' : '平台策略配置'}</div>
             <div className="small" style={{ marginBottom: 8 }}>
               {scope === 'user'
                 ? '配置字段变化触发机制与风险规则，保证审读策略一致性。'
                 : '配置平台增强机审策略与服务接入项，确保叠加能力透明可控。'}
+            </div>
+            <div className="small" style={{ color: '#5E6C84', marginBottom: 8 }}>
+              当前要素配置仍为前端模板展示，后端接口接入中。
             </div>
             <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
               <button className="primary" onClick={() => handleAddFactor(scope === 'user' ? '要素配置' : '平台策略')} disabled={!canManage}>

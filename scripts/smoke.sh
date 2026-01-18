@@ -4,6 +4,7 @@ set -uo pipefail
 API_BASE=${API_BASE:-http://localhost:3000}
 ADMIN_USER=${ADMIN_USER:-admin}
 ADMIN_PASS=${ADMIN_PASS:-admin123}
+RUN_V2=${RUN_V2:-0}
 
 fail_count=0
 
@@ -148,6 +149,99 @@ test_keywords_rule() {
   export SMOKE_TERM="$term"
 }
 
+test_sensitive_terms_crud() {
+  log "testing sensitive-terms CRUD"
+  local token
+  token=$(require_token) || return 1
+
+  local term
+  term="smoke-crud-term-$(date +%s)"
+  local create_json
+  create_json=$(curl -sS -H "Content-Type: application/json" \
+    -H "Authorization: Bearer ${token}" \
+    -d "{\"term\":\"${term}\",\"category\":\"SMOKE\"}" \
+    "${API_BASE}/api/sensitive-terms") || true
+  local create_ok
+  create_ok=$(printf '%s' "$create_json" | json_get "ok")
+  if [[ "$create_ok" != "True" && "$create_ok" != "true" ]]; then
+    fail "sensitive-terms create failed"
+    return 1
+  fi
+
+  local list_json
+  list_json=$(curl -sS -H "Authorization: Bearer ${token}" \
+    "${API_BASE}/api/sensitive-terms?query=${term}&pageSize=1") || true
+  local item_id
+  item_id=$(printf '%s' "$list_json" | json_get "items.0.id")
+  if [[ -z "$item_id" ]]; then
+    fail "sensitive-terms list did not include created term"
+    return 1
+  fi
+
+  local delete_json
+  delete_json=$(curl -sS -X DELETE -H "Authorization: Bearer ${token}" \
+    "${API_BASE}/api/sensitive-terms/${item_id}") || true
+  local delete_ok
+  delete_ok=$(printf '%s' "$delete_json" | json_get "ok")
+  if [[ "$delete_ok" != "True" && "$delete_ok" != "true" ]]; then
+    fail "sensitive-terms delete failed"
+    return 1
+  fi
+
+  pass "sensitive-terms CRUD ok"
+}
+
+test_matrix_v2_api() {
+  if [[ "$RUN_V2" != "1" ]]; then
+    log "skipping v2 matrix API checks (set RUN_V2=1)"
+    return 0
+  fi
+  log "testing v2 sensitive-matrix API"
+  local token
+  token=$(require_token) || return 1
+
+  local create_json
+  create_json=$(curl -sS -H "Content-Type: application/json" \
+    -H "Authorization: Bearer ${token}" \
+    -d "{\"name\":\"smoke-matrix-$(date +%s)\",\"description\":\"smoke\"}" \
+    "${API_BASE}/api/user/sensitive-matrix/groups") || true
+  local group_id
+  group_id=$(printf '%s' "$create_json" | json_get "item.id")
+  if [[ -z "$group_id" ]]; then
+    fail "matrix group create failed"
+    return 1
+  fi
+
+  curl -sS -H "Content-Type: application/json" \
+    -H "Authorization: Bearer ${token}" \
+    -d "{\"term\":\"AnchorA\"}" \
+    "${API_BASE}/api/user/sensitive-matrix/groups/${group_id}/anchors" >/dev/null || true
+
+  curl -sS -H "Content-Type: application/json" \
+    -H "Authorization: Bearer ${token}" \
+    -d "{\"term\":\"ContextB\"}" \
+    "${API_BASE}/api/user/sensitive-matrix/groups/${group_id}/contexts" >/dev/null || true
+
+  curl -sS -H "Content-Type: application/json" \
+    -H "Authorization: Bearer ${token}" \
+    -d "{\"slop\":5,\"enabled\":true}" \
+    "${API_BASE}/api/user/sensitive-matrix/groups/${group_id}/rule" >/dev/null || true
+
+  local list_json
+  list_json=$(curl -sS -H "Authorization: Bearer ${token}" \
+    "${API_BASE}/api/user/sensitive-matrix/groups") || true
+  local listed
+  listed=$(printf '%s' "$list_json" | json_get "items.0.id")
+  if [[ -z "$listed" ]]; then
+    fail "matrix group list failed"
+    return 1
+  fi
+
+  curl -sS -X DELETE -H "Authorization: Bearer ${token}" \
+    "${API_BASE}/api/user/sensitive-matrix/groups/${group_id}" >/dev/null || true
+
+  pass "v2 matrix API ok"
+}
 test_import_or_scan_text() {
   log "testing import task -> machine review"
   local token
@@ -227,9 +321,13 @@ require_node_module xlsx || exit 1
 
 check_health
 
+test_sensitive_terms_crud || true
+
 test_keywords_rule || true
 
 test_import_or_scan_text || true
+
+test_matrix_v2_api || true
 
 if [[ "$fail_count" -gt 0 ]]; then
   log "smoke checks failed: ${fail_count}"
