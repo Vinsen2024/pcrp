@@ -3,6 +3,8 @@ export type AuthUser = {
   username: string
   role: string
   isActive?: boolean
+  tenantId?: number
+  tenantCode?: string | null
   orgName?: string
   displayName?: string
 }

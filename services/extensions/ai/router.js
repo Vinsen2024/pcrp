@@ -1,6 +1,7 @@
 import express from "express";
 import { prisma } from "../../audit-core/apps/server/src/services/prisma.js";
 import { requireRole } from "../../audit-core/apps/server/src/middleware/auth.js";
+import { recordUsage } from "../../audit-core/apps/server/src/services/metering.js";
 
 const router = express.Router();
 
@@ -84,7 +85,8 @@ router.post("/config", requireRole("ADMIN"), async (req, res) => {
       }
     });
   }
-  res.json({ ok: true });
+  const usageId = await recordUsage({ req, serviceName: "AI", mode: "config", units: 0 });
+  res.json({ ok: true, usageId });
 });
 
 router.post("/semantic", async (req, res) => {
@@ -137,7 +139,8 @@ router.post("/semantic", async (req, res) => {
       }
     });
 
-    res.json({ text });
+    const usageId = await recordUsage({ req, serviceName: "AI", mode: "semantic" });
+    res.json({ text, usageId });
   } catch (e) {
     res.status(500).json({ error: String(e?.message || e) });
   }

@@ -1,5 +1,6 @@
 import express from "express";
 import { prisma } from "../services/prisma.js";
+import { recordUsage } from "../services/metering.js";
 
 const router = express.Router();
 
@@ -244,20 +245,32 @@ router.post("/run", async (req, res) => {
   const task = await prisma.reviewTask.findUnique({ where: { id: Number(taskId) } });
   if (!task) return res.status(404).json({ error: "task not found" });
 
-  const config = await ensureConfig();
-  if (!config.enabled) {
-    return res.status(403).json({ error: "machine review disabled" });
-  }
-  if (config.quota > 0 && config.usedCount >= config.quota) {
-    return res.status(403).json({ error: "machine review quota exceeded" });
+  const entitlement = req.user?.tenantId
+    ? await prisma.tenantEntitlement.findUnique({
+        where: {
+          tenantId_feature: { tenantId: req.user.tenantId, feature: "MACHINE_REVIEW" },
+        },
+      })
+    : null;
+
+  if (entitlement) {
+    if (!entitlement.enabled) {
+      return res.status(403).json({ error: "machine review disabled" });
+    }
+    if (entitlement.quota > 0 && entitlement.usedCount >= entitlement.quota) {
+      return res.status(403).json({ error: "machine review quota exceeded" });
+    }
+  } else {
+    const config = await ensureConfig();
+    if (!config.enabled) {
+      return res.status(403).json({ error: "machine review disabled" });
+    }
+    if (config.quota > 0 && config.usedCount >= config.quota) {
+      return res.status(403).json({ error: "machine review quota exceeded" });
+    }
   }
 
-  await prisma.machineReviewConfig.update({
-    where: { id: config.id },
-    data: { usedCount: config.usedCount + 1 }
-  });
-
-  const tenantId = String(req.user?.sub || "");
+  const tenantId = String(req.user?.tenantCode || "");
   const matrixEnabled = String(process.env.FEATURE_SENSITIVE_MATRIX || "").toLowerCase() === "true";
   const requestedRuleVersion = ruleVersion ? String(ruleVersion) : null;
   let effectiveRuleVersion = requestedRuleVersion;
@@ -392,7 +405,19 @@ router.post("/run", async (req, res) => {
       data: { machineResult },
     });
 
-    res.json({ ok: true, jobId: job.id, summary, machineResult });
+    let usageId = null;
+    if (entitlement) {
+      usageId = await recordUsage({ req, serviceName: "MACHINE_REVIEW", mode: "run" });
+    } else {
+      const config = await ensureConfig();
+      await prisma.machineReviewConfig.update({
+        where: { id: config.id },
+        data: { usedCount: config.usedCount + 1 },
+      });
+      usageId = await recordUsage({ req, serviceName: "MACHINE_REVIEW", mode: "run" });
+    }
+
+    res.json({ ok: true, jobId: job.id, summary, machineResult, usageId });
   } catch (error) {
     await prisma.machineReviewJob.update({
       where: { id: job.id },

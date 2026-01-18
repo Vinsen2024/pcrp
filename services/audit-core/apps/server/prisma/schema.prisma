@@ -361,14 +361,42 @@ model AuditLog {
   createdAt  DateTime @default(now())
 }
 
+model Tenant {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique
+  name      String
+  createdAt DateTime @default(now())
+
+  users        User[]
+  entitlements TenantEntitlement[]
+}
+
+model TenantEntitlement {
+  id        Int      @id @default(autoincrement())
+  tenantId  Int
+  feature   String
+  enabled   Boolean  @default(false)
+  quota     Int      @default(0)
+  usedCount Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, feature])
+  @@index([tenantId, feature])
+}
+
 model User {
   id           Int      @id @default(autoincrement())
   username     String   @unique
   passwordHash String
   role         String   @default("REVIEWER")
   isActive     Boolean  @default(true)
+  tenantId     Int
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
 }
 
 model PlatformBookField {

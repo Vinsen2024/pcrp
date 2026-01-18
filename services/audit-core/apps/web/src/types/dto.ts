@@ -122,3 +122,21 @@ export type PlatformBookResponse = {
   data?: Record<string, string | null>
   usageId?: number | null
 }
+
+export type TenantInfo = {
+  id: number
+  code: string
+  name: string
+}
+
+export type TenantEntitlement = {
+  feature: string
+  enabled: boolean
+  quota: number
+  usedCount: number
+}
+
+export type EntitlementsResponse = {
+  tenant: TenantInfo
+  entitlements: TenantEntitlement[]
+}

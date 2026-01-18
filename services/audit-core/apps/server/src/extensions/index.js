@@ -1,6 +1,6 @@
 import express from "express";
 import { authMiddleware } from "../middleware/auth.js";
-import { requireFeature } from "../middleware/feature.js";
+import { requireEntitlement } from "../middleware/feature.js";
 
 import ai from "../../../../../extensions/ai/router.js";
 import platformBooks from "../../../../../extensions/platform-master-data/router.js";
@@ -12,10 +12,10 @@ export const mountExtensions = () => {
 
   router.use(authMiddleware);
 
-  router.use("/ai", requireFeature("AI"), ai);
-  router.use("/platform-books", requireFeature("PLATFORM_MASTER_DATA"), platformBooks);
-  router.use("/dashboard", requireFeature("DASHBOARD"), dashboard);
-  router.use("/vector-filter", requireFeature("VECTOR_FILTER"), vectorFilter);
+  router.use("/ai", requireEntitlement("AI"), ai);
+  router.use("/platform-books", requireEntitlement("PLATFORM_MASTER_DATA"), platformBooks);
+  router.use("/dashboard", requireEntitlement("DASHBOARD"), dashboard);
+  router.use("/vector-filter", requireEntitlement("VECTOR_FILTER"), vectorFilter);
 
   return router;
 };

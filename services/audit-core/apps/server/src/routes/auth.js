@@ -16,7 +16,10 @@ router.post("/login", async (req, res) => {
     return res.status(400).json({ message: "username/password required" });
   }
 
-  const user = await prisma.user.findUnique({ where: { username } });
+  const user = await prisma.user.findUnique({
+    where: { username },
+    include: { tenant: true },
+  });
   if (!user) return res.status(401).json({ message: "Invalid credentials" });
   if (user.isActive === false) return res.status(403).json({ message: "User disabled" });
 
@@ -26,7 +29,14 @@ router.post("/login", async (req, res) => {
   const token = signToken(user);
   return res.json({
     token,
-    user: { id: user.id, username: user.username, role: user.role, isActive: user.isActive },
+    user: {
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      isActive: user.isActive,
+      tenantId: user.tenantId,
+      tenantCode: user.tenant?.code || null,
+    },
   });
 });
 

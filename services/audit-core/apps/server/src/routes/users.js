@@ -30,7 +30,7 @@ router.post("/", requireRole("ADMIN"), async (req, res) => {
 
   const passwordHash = await bcrypt.hash(password, 10);
   const newUser = await prisma.user.create({
-    data: { username, passwordHash, role: role || "REVIEWER" },
+    data: { username, passwordHash, role: role || "REVIEWER", tenantId: req.user.tenantId },
     select: { id: true, username: true, role: true, isActive: true, createdAt: true, updatedAt: true },
   });
   return res.status(201).json({ user: newUser });
