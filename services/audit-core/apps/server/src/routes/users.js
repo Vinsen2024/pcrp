@@ -1,32 +1,63 @@
 import express from "express";
 import bcrypt from "bcryptjs";
 import { prisma } from "../services/prisma.js";
-import { requireRole } from "../middleware/auth.js";
+import { requireOpsOrTenantAdmin } from "../middleware/auth.js";
 
 const router = express.Router();
 
+const TENANT_ALLOWED_ROLES = new Set(["TENANT_ADMIN", "TENANT_USER", "REVIEWER"]);
+const PLATFORM_ROLES = new Set(["ADMIN", "OPS"]);
+
+function resolveTenantId(req, bodyTenantId) {
+  if (req.user.role === "TENANT_ADMIN") return req.user.tenantId;
+  if (Number.isFinite(Number(bodyTenantId))) return Number(bodyTenantId);
+  return req.user.tenantId;
+}
+
+function isTenantRole(role) {
+  return TENANT_ALLOWED_ROLES.has(role);
+}
+
+router.use(requireOpsOrTenantAdmin);
+
 /**
- * Admin-only: list users (no passwordHash)
+ * List users (no passwordHash)
  */
-router.get("/", requireRole("ADMIN"), async (_req, res) => {
+router.get("/", async (req, res) => {
+  const tenantIdQuery = Number(req.query.tenantId);
+  const isOps = req.user.role === "ADMIN" || req.user.role === "OPS";
+  const tenantId = isOps ? (Number.isFinite(tenantIdQuery) ? tenantIdQuery : null) : req.user.tenantId;
+  const where = tenantId ? { tenantId } : {};
+
   const users = await prisma.user.findMany({
+    where,
     orderBy: { id: "asc" },
-    select: { id: true, username: true, role: true, isActive: true, createdAt: true, updatedAt: true },
+    select: { id: true, username: true, role: true, isActive: true, createdAt: true, updatedAt: true, tenantId: true },
   });
   res.json({ users });
 });
 
 /**
- * Admin-only: create user
- * body: { username, password, role? }
+ * Create user
+ * body: { username, password, role?, tenantId? }
  */
-router.post("/", requireRole("ADMIN"), async (req, res) => {
-  const { username, password, role } = req.body || {};
+router.post("/", async (req, res) => {
+  const { username, password, role, tenantId: bodyTenantId } = req.body || {};
   if (!username || !password) {
     return res.status(400).json({ message: "username/password required" });
   }
   const exists = await prisma.user.findUnique({ where: { username } });
   if (exists) return res.status(409).json({ message: "username already exists" });
+
+  const targetTenantId = resolveTenantId(req, bodyTenantId);
+  const isTenantAdmin = req.user.role === "TENANT_ADMIN";
+  const nextRole = role ? String(role) : "TENANT_USER";
+
+  if (isTenantAdmin) {
+    if (!isTenantRole(nextRole)) {
+      return res.status(400).json({ message: "role not allowed" });
+    }
+  }
 
   const passwordHash = await bcrypt.hash(password, 10);
   const newUser = await prisma.user.create({
@@ -37,16 +68,41 @@ router.post("/", requireRole("ADMIN"), async (req, res) => {
 });
 
 /**
- * Admin-only: update user
+ * Update user
  * PATCH /api/users/:id
  * body: { username?, password?, role?, isActive? }
  */
-router.patch("/:id", requireRole("ADMIN"), async (req, res) => {
+router.patch("/:id", async (req, res) => {
   const id = Number(req.params.id);
   const { username, password, role, isActive } = req.body || {};
 
   const before = await prisma.user.findUnique({ where: { id } });
   if (!before) return res.status(404).json({ message: "user not found" });
+
+  if (req.user.role === "TENANT_ADMIN" && before.tenantId !== req.user.tenantId) {
+    return res.status(403).json({ message: "Forbidden" });
+  }
+
+  const nextRole = role ? String(role) : before.role;
+  if (req.user.role === "TENANT_ADMIN") {
+    if (PLATFORM_ROLES.has(nextRole)) {
+      return res.status(400).json({ message: "role not allowed" });
+    }
+    if (!isTenantRole(nextRole)) {
+      return res.status(400).json({ message: "role not allowed" });
+    }
+  }
+
+  const willDisable = typeof isActive === "boolean" && isActive === false;
+  const willDemoteAdmin = before.role === "TENANT_ADMIN" && nextRole !== "TENANT_ADMIN";
+  if (before.role === "TENANT_ADMIN" && (willDisable || willDemoteAdmin)) {
+    const adminCount = await prisma.user.count({
+      where: { tenantId: before.tenantId, role: "TENANT_ADMIN", isActive: true },
+    });
+    if (adminCount <= 1) {
+      return res.status(400).json({ message: "at least one TENANT_ADMIN is required" });
+    }
+  }
 
   // if rename, check unique
   if (username && username !== before.username) {
@@ -56,7 +112,7 @@ router.patch("/:id", requireRole("ADMIN"), async (req, res) => {
 
   const data = {};
   if (typeof username === "string" && username.trim()) data.username = username.trim();
-  if (typeof role === "string" && role) data.role = role;
+  if (typeof role === "string" && role) data.role = nextRole;
   if (typeof isActive === "boolean") data.isActive = isActive;
   if (typeof password === "string" && password.trim()) {
     data.passwordHash = await bcrypt.hash(password.trim(), 10);
@@ -65,7 +121,7 @@ router.patch("/:id", requireRole("ADMIN"), async (req, res) => {
   const user = await prisma.user.update({
     where: { id },
     data,
-    select: { id: true, username: true, role: true, isActive: true, createdAt: true, updatedAt: true },
+    select: { id: true, username: true, role: true, isActive: true, createdAt: true, updatedAt: true, tenantId: true },
   });
 
   return res.json({ user });

@@ -12,9 +12,11 @@ import { ReviewPage } from './ui/pages/ReviewPage'
 import { PlatformMasterDataPage } from './ui/pages/PlatformMasterDataPage'
 import { ConfigCenterPage } from './ui/pages/ConfigCenterPage'
 import { AccountManagementPage } from './ui/pages/AccountManagementPage'
+import { MembersPage } from './ui/pages/MembersPage'
 import { PlatformRiskFactorsPage, UserSensitiveElementsPage } from './ui/pages/RiskFactorsPage'
 import { RequireAuth } from './router/RequireAuth'
 import { RequireOps } from './router/RequireOps'
+import { RequireTenantAdmin } from './router/RequireTenantAdmin'
 
 function LegacyReviewRedirect() {
   const { taskId } = useParams()
@@ -37,6 +39,9 @@ export function AppRouter() {
           <Route path="physical" element={<PhysicalPage />} />
           <Route path="review/:taskId" element={<ReviewPage />} />
           <Route path="sensitive-elements" element={<UserSensitiveElementsPage />} />
+          <Route element={<RequireTenantAdmin />}>
+            <Route path="members" element={<MembersPage />} />
+          </Route>
           <Route path="account" element={<AccountManagementPage />} />
         </Route>
 
