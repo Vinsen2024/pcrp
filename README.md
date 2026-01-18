@@ -39,17 +39,6 @@ docker compose -f docker-compose.local.yml logs -f app
 
 > 若看到 `Found orphan containers` 的提示，说明本机曾经运行过已移除的服务（如旧的 `mysql`），可以在启动时加上 `--remove-orphans` 清理残留容器。
 
-### 2) Prisma seed 报错 `Unknown argument skipDuplicates`
-SQLite 不支持 `createMany({ skipDuplicates: true })`，会在 seed 阶段直接报错导致容器重启。解决方式：
-
-- **幂等初始化（默认）**：直接使用 `node prisma/seed.js`（已改为 `upsert`）。
-- **本地重置数据**：使用 `node prisma/seed.reset.js`（先 `deleteMany` 再 `createMany`）。
-
-如需手动更新结构：
-- Docker 本地部署：`npx prisma db push`
-- 本地开发：`npx prisma migrate dev`
-更多说明见 `docs/prisma-sqlite.md`。
-
 ## 本地开发（前后端分开）
 ### 1) 启动 MySQL（本地或 Docker）
 例如用 Docker：

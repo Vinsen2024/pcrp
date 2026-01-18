@@ -15,7 +15,7 @@ async function main() {
     { dictType: "sensitive_reason", code: "RELIGION", name: "宗教敏感", sort: 2 },
     { dictType: "sensitive_reason", code: "OTHER", name: "其他", sort: 99 }
   ];
-  await prisma.$transaction(
+  await Promise.all(
     dictItems.map((item) =>
       prisma.dictItem.upsert({
         where: { dictType_code: { dictType: item.dictType, code: item.code } },
