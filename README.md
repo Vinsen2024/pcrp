@@ -16,7 +16,7 @@
 ## 一键启动（推荐：Docker Compose）
 ```bash
 cd deploy
-docker compose -f docker-compose.local.yml up --build
+docker compose -f docker-compose.local.yml up --build --remove-orphans
 ```
 
 启动后访问：
@@ -36,6 +36,8 @@ docker compose -f docker-compose.local.yml logs -f app
 正常情况下，`app` 服务日志会包含 `listening on 3000`，且 `Health` 可访问：`http://localhost:3000/healthz`。
 
 如果 `app` 容器退出或反复重启，请检查是否有数据库连接失败或 Prisma 初始化报错。
+
+> 若看到 `Found orphan containers` 的提示，说明本机曾经运行过已移除的服务（如旧的 `mysql`），可以在启动时加上 `--remove-orphans` 清理残留容器。
 
 ## 本地开发（前后端分开）
 ### 1) 启动 MySQL（本地或 Docker）
