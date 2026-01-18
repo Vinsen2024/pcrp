@@ -162,6 +162,9 @@ export function AdminSensitiveTermsPage() {
         <div>
           <div className="title">平台敏感词/模式库管理</div>
           <div className="small">维护平台基线规则资产，仅在开通平台增强机审后参与检测并标注来源。</div>
+          <div className="small" style={{ marginTop: 6 }}>
+            矩阵化敏感要素请前往「风险要素中心」或「敏感要素管理」中的矩阵规则（V2）入口。
+          </div>
         </div>
         <div className="row">
           <button onClick={() => load()}>刷新</button>
