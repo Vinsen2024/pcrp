@@ -10,6 +10,7 @@ import type {
   RiskSignal,
   TaskItem,
   UploadSessionResp,
+  TenantEntitlement,
 } from '../../../types/dto'
 import { parsePages } from '../../../utils/parsePages'
 import type {
@@ -40,8 +41,15 @@ type HandleActions = {
   stamp?: boolean
 }
 
-export function useReviewPage(taskId?: string) {
+type ReviewEntitlementOptions = {
+  entitlements?: TenantEntitlement[]
+  reloadEntitlements?: () => void
+}
+
+export function useReviewPage(taskId?: string, options?: ReviewEntitlementOptions) {
   const nav = useNavigate()
+  const entitlements = options?.entitlements || []
+  const reloadEntitlements = options?.reloadEntitlements
 
   const [task, setTask] = useState<TaskItem | null>(null)
   const [dicts, setDicts] = useState<DictsResp>({})
@@ -126,6 +134,25 @@ export function useReviewPage(taskId?: string) {
   const platformImageList = useMemo(() => getPlatformImages(platformInfo), [platformInfo])
   const platformCover = useMemo(() => getPlatformCover(platformInfo), [platformInfo])
   const platformFields = useMemo(() => getPlatformFields(platformInfo), [platformInfo])
+  const machineEntitlement = useMemo(
+    () => entitlements.find((item) => item.feature === 'MACHINE_REVIEW'),
+    [entitlements]
+  )
+  const aiEntitlement = useMemo(
+    () => entitlements.find((item) => item.feature === 'AI'),
+    [entitlements]
+  )
+  const effectiveMachineConfig = useMemo(() => {
+    if (!machineEntitlement) return machineConfig
+    return {
+      id: machineConfig?.id ?? 0,
+      enabled: machineEntitlement.enabled,
+      autoRun: machineConfig?.autoRun ?? true,
+      quota: machineEntitlement.quota,
+      usedCount: machineEntitlement.usedCount,
+      updatedAt: machineConfig?.updatedAt ?? '',
+    }
+  }, [machineConfig, machineEntitlement])
 
   function getPlatformStorageKey(isbn: string) {
     return `platform-data:${isbn}`
@@ -344,6 +371,7 @@ export function useReviewPage(taskId?: string) {
         setPlatformUpdatedAt('')
       }
       setTask((prev) => (prev ? { ...prev, usePlatformData: resp.enabled } : prev))
+      if (reloadEntitlements) reloadEntitlements()
     } catch (platformError) {
       setPlatformErr(getErrorMessage(platformError, '平台数据切换失败'))
     } finally {
@@ -460,13 +488,18 @@ export function useReviewPage(taskId?: string) {
         segments: [{ source: 'TEXT', text }],
         triggeredBy: 'manual',
       })
-      try {
-        const aiResp = await apiPost<{ text: string }>(`/api/ai/semantic`, { taskId: task.id })
-        setAiSummary(aiResp.text)
-      } catch (error) {
-        setAiErr(getErrorMessage(error))
+      const aiAvailable = !aiEntitlement
+        || (aiEntitlement.enabled && (aiEntitlement.quota === 0 || aiEntitlement.usedCount < aiEntitlement.quota))
+      if (aiAvailable) {
+        try {
+          const aiResp = await apiPost<{ text: string }>(`/api/ai/semantic`, { taskId: task.id })
+          setAiSummary(aiResp.text)
+        } catch (error) {
+          setAiErr(getErrorMessage(error))
+        }
       }
       await refreshMachineData(task.id, task.isbn)
+      if (reloadEntitlements) reloadEntitlements()
     } catch (error) {
       setMachineRunErr(getErrorMessage(error))
     } finally {
@@ -475,8 +508,11 @@ export function useReviewPage(taskId?: string) {
   }
 
   const hasMachineReview = machineFindings.length > 0 || Boolean(task?.machineResult) || Boolean(aiSummary)
-  const remainingQuota = machineConfig ? Math.max(0, machineConfig.quota - machineConfig.usedCount) : 0
-  const canRunMachineReview = Boolean(machineConfig?.enabled) && remainingQuota > 0
+  const effectiveQuota = machineEntitlement?.quota ?? machineConfig?.quota ?? 0
+  const effectiveUsed = machineEntitlement?.usedCount ?? machineConfig?.usedCount ?? 0
+  const effectiveEnabled = machineEntitlement?.enabled ?? machineConfig?.enabled ?? false
+  const remainingQuota = Math.max(0, effectiveQuota - effectiveUsed)
+  const canRunMachineReview = Boolean(effectiveEnabled) && remainingQuota > 0
   const platformToggleLabel = '获取平台数据'
   const machineReviewAt = machineJobs[0]?.finishedAt || machineJobs[0]?.startedAt || machineJobs[0]?.createdAt || ''
 
@@ -518,11 +554,12 @@ export function useReviewPage(taskId?: string) {
     machineFindings,
     machineFindingsErr,
     machineCategoryFilter,
-    machineConfig,
+    machineConfig: effectiveMachineConfig,
     machineRunErr,
     machineRunning,
     aiErr,
     aiSummary,
+    aiEntitlement,
     machineReviewAt,
     handleEnabled,
     machineRisk,

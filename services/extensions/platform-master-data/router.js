@@ -1,5 +1,6 @@
 import express from "express";
 import { prisma } from "../../audit-core/apps/server/src/services/prisma.js";
+import { recordUsage } from "../../audit-core/apps/server/src/services/metering.js";
 
 const router = express.Router();
 
@@ -33,7 +34,8 @@ async function getUserBookSnapshot(isbn, fields) {
 // GET /api/platform-books/fields
 router.get("/fields", async (req, res) => {
   const fields = await getEnabledFields();
-  res.json({ items: fields });
+  const usageId = await recordUsage({ req, serviceName: "PLATFORM_MASTER_DATA", mode: "fields" });
+  res.json({ items: fields, usageId });
 });
 
 // GET /api/platform-books/:isbn?taskId=1
@@ -50,8 +52,10 @@ router.get("/:isbn", async (req, res) => {
   const fields = await getEnabledFields();
   const platformBook = await prisma.platformBook.findUnique({ where: { isbn } });
   if (platformBook) {
+    const usageId = await recordUsage({ req, serviceName: "PLATFORM_MASTER_DATA", mode: "enhance" });
     return res.json({
       enabled: true,
+      usageId,
       source: "MASTER",
       fields,
       data: normalizeData(fields, platformBook.data)
@@ -64,15 +68,18 @@ router.get("/:isbn", async (req, res) => {
   });
 
   if (pending) {
+    const usageId = await recordUsage({ req, serviceName: "PLATFORM_MASTER_DATA", mode: "enhance" });
     return res.json({
       enabled: true,
+      usageId,
       source: "PENDING",
       fields,
       data: normalizeData(fields, pending.data)
     });
   }
 
-  return res.json({ enabled: true, source: "NONE", fields, data: normalizeData(fields, {}) });
+  const usageId = await recordUsage({ req, serviceName: "PLATFORM_MASTER_DATA", mode: "enhance" });
+  return res.json({ enabled: true, usageId, source: "NONE", fields, data: normalizeData(fields, {}) });
 });
 
 // POST /api/platform-books/enhance
@@ -114,9 +121,10 @@ router.post("/enhance", async (req, res) => {
       }
     });
 
+    const usageId = await recordUsage({ req, serviceName: "PLATFORM_MASTER_DATA", mode: "enhance" });
     return res.json({
       enabled: true,
-      usageId: usage.id,
+      usageId,
       source: "MASTER",
       fields,
       data: normalizeData(fields, platformBook.data)
@@ -152,9 +160,10 @@ router.post("/enhance", async (req, res) => {
     }
   });
 
+  const usageId = await recordUsage({ req, serviceName: "PLATFORM_MASTER_DATA", mode: "enhance" });
   return res.json({
     enabled: true,
-    usageId: usage.id,
+    usageId,
     source: "PENDING",
     fields,
     data: normalizeData(fields, pending.data)

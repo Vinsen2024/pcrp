@@ -3,7 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import { apiPost } from '../../api/client'
 import { setAuth } from '../../utils/auth'
 
-type LoginResp = { token: string; user: { id: number; username: string; role: string; isActive?: boolean } }
+type LoginResp = {
+  token: string
+  user: { id: number; username: string; role: string; isActive?: boolean; tenantId?: number; tenantCode?: string | null }
+}
 
 export function LoginPage() {
   const nav = useNavigate()
