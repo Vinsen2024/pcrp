@@ -4,7 +4,7 @@
 
 | 位置 | 启动方式/命令 | 端口/路径 | 备注 |
 | --- | --- | --- | --- |
-| README 一键启动 | `cd deploy && docker compose -f docker-compose.local.yml up --build` | Web: `http://localhost:3000`；Health: `http://localhost:3000/healthz` | Docker Compose 统一启动。 |
+| README 一键启动 | `cd deploy && docker compose -f docker-compose.local.yml up --build --remove-orphans` | Web: `http://localhost:3000`；Health: `http://localhost:3000/healthz` | Docker Compose 统一启动（含清理孤儿容器）。 |
 | README 本地开发（后端） | `npm run dev -w services/audit-core/apps/server` | 默认 `PORT=3000`（`.env` 示例） | Express + WebSocket + Prisma（根目录 `apps/server` 软链接可用）。 |
 | README 本地开发（前端） | `npm run dev -w services/audit-core/apps/web` | Vite dev（代理 `/api` `/ws`） | 前后端分离开发（根目录 `apps/web` 软链接可用）。 |
 | deploy/docker-compose.local.yml | `app` 服务 `command` | `PORT=3000` | 启动时执行 Prisma generate/db push/seed。 |
