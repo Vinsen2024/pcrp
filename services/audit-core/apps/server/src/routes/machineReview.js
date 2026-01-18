@@ -43,6 +43,79 @@ function buildContext(text, index, length, radius = 15) {
   return text.slice(start, end);
 }
 
+function buildMatrixRegex(anchor, context, slop) {
+  const safeAnchor = escapeRegex(anchor);
+  const safeContext = escapeRegex(context);
+  const maxGap = Math.max(0, Number(slop) || 0);
+  const gap = `[\\s\\S]{0,${maxGap}}`;
+  return [
+    new RegExp(`${safeAnchor}${gap}${safeContext}`, "gi"),
+    new RegExp(`${safeContext}${gap}${safeAnchor}`, "gi"),
+  ];
+}
+
+function buildMatrixPatterns(groups) {
+  const patterns = [];
+  for (const group of groups) {
+    if (!group.enabled) continue;
+    const ruleEnabled = group.rule ? group.rule.enabled !== false : true;
+    if (!ruleEnabled) continue;
+    if (!group.anchors?.length || !group.contexts?.length) continue;
+    const slop = Number.isFinite(Number(group.rule?.slop)) ? Number(group.rule.slop) : 0;
+    for (const anchor of group.anchors) {
+      for (const context of group.contexts) {
+        patterns.push({
+          groupId: group.id,
+          groupName: group.name,
+          anchor: anchor.term,
+          context: context.term,
+          slop,
+          regexes: buildMatrixRegex(anchor.term, context.term, slop),
+        });
+      }
+    }
+  }
+  return patterns;
+}
+
+async function loadUserMatrixGroups(tenantId) {
+  if (!tenantId) return [];
+  return prisma.userSensitiveGroup.findMany({
+    where: { tenantId, enabled: true },
+    include: { anchors: true, contexts: true, rule: true },
+  });
+}
+
+async function loadPlatformMatrixGroups(tenantId) {
+  const assignment = tenantId
+    ? await prisma.platformSensitiveAssignment.findFirst({
+        where: { tenantId },
+        include: { publish: true },
+      })
+    : null;
+  const publish = assignment?.publish
+    || await prisma.platformSensitivePublish.findFirst({ where: { active: true } });
+  if (!publish) return { groups: [], version: null };
+
+  const groups = await prisma.platformSensitiveGroup.findMany({
+    where: { enabled: true },
+    include: { anchors: true, contexts: true, rule: true },
+  });
+  return { groups, version: publish.version };
+}
+
+async function resolveMatrixRules(tenantId) {
+  const userGroups = await loadUserMatrixGroups(tenantId);
+  if (userGroups.length > 0) {
+    return { scope: "user", version: `user-${tenantId}`, groups: userGroups };
+  }
+  const platform = await loadPlatformMatrixGroups(tenantId);
+  if (platform.groups.length > 0) {
+    return { scope: "platform", version: platform.version, groups: platform.groups };
+  }
+  return null;
+}
+
 function normalizeMachineResult(hitCount) {
   if (hitCount === 0) return "WHITE_0";
   return "YELLOW_1";
@@ -184,24 +257,38 @@ router.post("/run", async (req, res) => {
     data: { usedCount: config.usedCount + 1 }
   });
 
+  const tenantId = String(req.user?.sub || "");
+  const matrixEnabled = String(process.env.FEATURE_SENSITIVE_MATRIX || "").toLowerCase() === "true";
+  const requestedRuleVersion = ruleVersion ? String(ruleVersion) : null;
+  let effectiveRuleVersion = requestedRuleVersion;
+
+  const matrixRules = matrixEnabled ? await resolveMatrixRules(tenantId) : null;
+  const matrixPatterns = matrixRules ? buildMatrixPatterns(matrixRules.groups) : [];
+  if (matrixRules && !effectiveRuleVersion) {
+    effectiveRuleVersion = matrixRules.version;
+  }
+
   const job = await prisma.machineReviewJob.create({
     data: {
       taskId: task.id,
       status: "RUNNING",
       triggeredBy: triggeredBy ? String(triggeredBy) : req.user.id,
-      ruleVersion: ruleVersion ? String(ruleVersion) : null,
+      ruleVersion: effectiveRuleVersion,
       model: model ? String(model) : null,
       startedAt: new Date(),
     },
   });
 
   try {
-    const terms = await prisma.sensitiveTerm.findMany({ where: { enabled: true } });
-    const compiled = terms.map((t) => ({
-      term: t.term,
-      category: t.category,
-      regex: buildVariantRegex(t.term),
-    }));
+    const useMatrix = matrixEnabled && matrixPatterns.length > 0;
+    const terms = useMatrix ? [] : await prisma.sensitiveTerm.findMany({ where: { enabled: true } });
+    const compiled = useMatrix
+      ? []
+      : terms.map((t) => ({
+          term: t.term,
+          category: t.category,
+          regex: buildVariantRegex(t.term),
+        }));
 
     const findings = [];
     const summary = { totalHits: 0, categories: {} };
@@ -210,29 +297,59 @@ router.post("/run", async (req, res) => {
       const text = String(segment?.text || "");
       if (!text) continue;
       const source = String(segment?.source || "TEXT").toUpperCase();
-      for (const item of compiled) {
-        item.regex.lastIndex = 0;
-        let match = item.regex.exec(text);
-        while (match) {
-          const matchText = match[0];
-          const context = buildContext(text, match.index, matchText.length);
-          findings.push({
-            jobId: job.id,
-            taskId: task.id,
-            source,
-            category: item.category,
-            term: item.term,
-            variant: matchText.toLowerCase() === item.term.toLowerCase() ? null : matchText,
-            context,
-            chapter: segment?.chapter ? String(segment.chapter) : null,
-            page: segment?.page ? String(segment.page) : null,
-            paragraph: segment?.paragraph ? String(segment.paragraph) : null,
-            offsetStart: match.index,
-            offsetEnd: match.index + matchText.length,
-          });
-          summary.totalHits += 1;
-          summary.categories[item.category] = (summary.categories[item.category] || 0) + 1;
-          match = item.regex.exec(text);
+      if (useMatrix) {
+        for (const item of matrixPatterns) {
+          for (const regex of item.regexes) {
+            regex.lastIndex = 0;
+            let match = regex.exec(text);
+            while (match) {
+              const matchText = match[0];
+              const context = buildContext(text, match.index, matchText.length);
+              findings.push({
+                jobId: job.id,
+                taskId: task.id,
+                source,
+                category: item.groupName,
+                term: item.anchor,
+                variant: item.context,
+                context,
+                chapter: segment?.chapter ? String(segment.chapter) : null,
+                page: segment?.page ? String(segment.page) : null,
+                paragraph: segment?.paragraph ? String(segment.paragraph) : null,
+                offsetStart: match.index,
+                offsetEnd: match.index + matchText.length,
+              });
+              summary.totalHits += 1;
+              summary.categories[item.groupName] = (summary.categories[item.groupName] || 0) + 1;
+              match = regex.exec(text);
+            }
+          }
+        }
+      } else {
+        for (const item of compiled) {
+          item.regex.lastIndex = 0;
+          let match = item.regex.exec(text);
+          while (match) {
+            const matchText = match[0];
+            const context = buildContext(text, match.index, matchText.length);
+            findings.push({
+              jobId: job.id,
+              taskId: task.id,
+              source,
+              category: item.category,
+              term: item.term,
+              variant: matchText.toLowerCase() === item.term.toLowerCase() ? null : matchText,
+              context,
+              chapter: segment?.chapter ? String(segment.chapter) : null,
+              page: segment?.page ? String(segment.page) : null,
+              paragraph: segment?.paragraph ? String(segment.paragraph) : null,
+              offsetStart: match.index,
+              offsetEnd: match.index + matchText.length,
+            });
+            summary.totalHits += 1;
+            summary.categories[item.category] = (summary.categories[item.category] || 0) + 1;
+            match = item.regex.exec(text);
+          }
         }
       }
     }
@@ -243,10 +360,11 @@ router.post("/run", async (req, res) => {
       const signals = findings.map((f) => ({
         isbn: task.isbn,
         recordId: null,
-        dimension: "SENSITIVE_TERM",
+        dimension: useMatrix ? "SENSITIVE_MATRIX" : "SENSITIVE_TERM",
         evidence: {
           term: f.term,
           category: f.category,
+          contextTerm: f.variant,
           context: f.context,
           chapter: f.chapter,
           page: f.page,
