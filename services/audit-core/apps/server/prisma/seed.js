@@ -115,13 +115,14 @@ async function main() {
     }
   ];
   await Promise.all(
-    platformBooks.map((book) =>
-      prisma.platformBook.upsert({
+    platformBooks.map((book) => {
+      const payload = { ...book, data: JSON.stringify(book.data) };
+      return prisma.platformBook.upsert({
         where: { isbn: book.isbn },
-        update: { data: book.data },
-        create: book
-      })
-    )
+        update: { data: payload.data },
+        create: payload
+      });
+    })
   );
 
   const existingOrder = await prisma.order.findFirst({ where: { orderNo: "RBS-2026-0001" } });
@@ -193,9 +194,9 @@ async function main() {
         machineResult: "YELLOW_1",
         humanResult: "BLACK_4",
         sensitiveReason: "POLITICS",
-        sensitiveTerms: [{ term: "敏感词1", context: "上下文示例A" }, { term: "敏感词2", context: "上下文示例B" }],
-        sensitiveEntities: [{ type: "作者", value: "作者A" }, { type: "出版社", value: "出版社A" }],
-        handleActions: { redact: [{ page: 13, text: "xxx", note: "" }], tear: [14, 15], stamp: true, other: { text: "" } },
+        sensitiveTerms: JSON.stringify([{ term: "敏感词1", context: "上下文示例A" }, { term: "敏感词2", context: "上下文示例B" }]),
+        sensitiveEntities: JSON.stringify([{ type: "作者", value: "作者A" }, { type: "出版社", value: "出版社A" }]),
+        handleActions: JSON.stringify({ redact: [{ page: 13, text: "xxx", note: "" }], tear: [14, 15], stamp: true, other: { text: "" } }),
         passType: "ONCE",
         remark: "测试数据：发现问题页需处理",
         reviewer: "审读员A"
@@ -207,7 +208,7 @@ async function main() {
         isbn: doneTask.isbn,
         decision: "PASS_AFTER_HANDLE",
         passType: "ONCE",
-        actions: { redact: [{ page: 13, text: "xxx" }], tear: [14, 15], stamp: true },
+        actions: JSON.stringify({ redact: [{ page: 13, text: "xxx" }], tear: [14, 15], stamp: true }),
         remark: "测试数据：处置后通过",
         reviewer: "审读员A"
       }
@@ -218,27 +219,27 @@ async function main() {
         {
           isbn: doneTask.isbn,
           dimension: "SENSITIVE_TERM",
-          evidence: { term: "敏感词1", context: "上下文示例A" },
+          evidence: JSON.stringify({ term: "敏感词1", context: "上下文示例A" }),
           source: "human",
           severity: "high"
         },
         {
           isbn: doneTask.isbn,
           dimension: "SENSITIVE_TERM",
-          evidence: { term: "敏感词2", context: "上下文示例B" },
+          evidence: JSON.stringify({ term: "敏感词2", context: "上下文示例B" }),
           source: "human",
           severity: "medium"
         },
         {
           isbn: doneTask.isbn,
           dimension: "SENSITIVE_ENTITY",
-          evidence: { type: "作者", value: "作者A" },
+          evidence: JSON.stringify({ type: "作者", value: "作者A" }),
           source: "human"
         },
         {
           isbn: doneTask.isbn,
           dimension: "AI_SEMANTIC",
-          evidence: { text: "AI提示：该书涉及政治敏感话题，建议进行删改与加盖审核章后放行。", model: "gpt-4o-mini" },
+          evidence: JSON.stringify({ text: "AI提示：该书涉及政治敏感话题，建议进行删改与加盖审核章后放行。", model: "gpt-4o-mini" }),
           source: "ai"
         }
       ]
@@ -255,17 +256,17 @@ async function main() {
         machineResult: null,
         humanResult: "YELLOW_1",
         sensitiveReason: null,
-        sensitiveTerms: [],
-        sensitiveEntities: [],
-        sensitiveTopics: [],
-        handleActions: {},
+        sensitiveTerms: JSON.stringify([]),
+        sensitiveEntities: JSON.stringify([]),
+        sensitiveTopics: JSON.stringify([]),
+        handleActions: JSON.stringify({}),
         passType: "ONCE",
         remark: "实物抽检记录",
         reviewer: "审读员B"
       }
     });
 
-    // Review page sample tasks
+   // Review page sample tasks
     const sampleTaskWithMachine = await prisma.reviewTask.create({
       data: {
         taskType: "ORDER",
@@ -295,7 +296,7 @@ async function main() {
         triggeredBy: "seed",
         ruleVersion: "v1",
         model: "rule-based",
-        summary: { totalHits: 2, categories: { 政治: 1, 宗教: 1 } },
+        summary: JSON.stringify({ totalHits: 2, categories: { 政治: 1, 宗教: 1 } }),
         startedAt: new Date(),
         finishedAt: new Date()
       }
@@ -338,7 +339,7 @@ async function main() {
       data: {
         isbn: sampleTaskWithMachine.isbn,
         dimension: "AI_SEMANTIC",
-        evidence: { text: "AI提示：该书在政治与宗教类敏感项上有命中，建议关注对应章节。" },
+        evidence: JSON.stringify({ text: "AI提示：该书在政治与宗教类敏感项上有命中，建议关注对应章节。" }),
         source: "ai",
         severity: "medium"
       }

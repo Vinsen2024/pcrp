@@ -43,7 +43,8 @@ WORKDIR /app/services/audit-core/apps/server
 COPY --from=builder /app/services/audit-core/apps/server/package*.json ./
 COPY --from=builder /app/services/audit-core/apps/server/prisma ./prisma
 RUN npm config set registry https://registry.npmmirror.com \
- && npm install --omit=dev --legacy-peer-deps
+ && npm install --omit=dev --legacy-peer-deps --no-audit --no-fund \
+ && npm install express --omit=dev --legacy-peer-deps --no-audit --no-fund
 
 COPY --from=builder /app/services/audit-core/apps/server/src ./src
 COPY --from=builder /app/services/audit-core/apps/web/dist /app/services/audit-core/apps/web/dist

@@ -7,8 +7,9 @@ services:
     environment:
       PORT: 3000
       PUBLIC_BASE_URL: "http://localhost:3000"
-      DATABASE_URL: "file:./prisma/dev.db"
+      DATABASE_URL: "file:./prisma/data/dev.db"
       JWT_SECRET: "change-me-to-a-long-random-string"
+      NODE_PATH: "/app/services/audit-core/apps/server/node_modules"
       # COS_* 不填时默认使用本地文件存储(/tmp)
     ports:
       - "3000:3000"
@@ -19,13 +20,16 @@ services:
       retries: 10
     command: >
       sh -c "
+      mkdir -p /app/services/extensions &&
+      ln -sfn /app/services/audit-core/apps/server/node_modules /app/services/extensions/node_modules &&
       npx prisma generate &&
       npx prisma db push &&
       node prisma/seed.js &&
       node src/index.js
       "
+
     volumes:
-      - sqlite_data:/app/services/audit-core/apps/server/prisma
+      - sqlite_data:/app/services/audit-core/apps/server/prisma/data
 
 volumes:
   sqlite_data:
