@@ -19,10 +19,10 @@ model Book {
 }
 
 model Order {
-  id        Int       @id @default(autoincrement())
-  source    String    // RBS / ERP
+  id        Int         @id @default(autoincrement())
+  source    String // RBS / ERP
   orderNo   String
-  createdAt DateTime  @default(now())
+  createdAt DateTime    @default(now())
   items     OrderItem[]
 }
 
@@ -36,39 +36,39 @@ model OrderItem {
 }
 
 model ReviewTask {
-  id            Int      @id @default(autoincrement())
-  taskType      String   // ORDER / PHYSICAL
-  source        String   // RBS / ERP / PHYSICAL
-  status        String   // PENDING / IN_PROGRESS / DONE
-  isbn          String
-  machineResult String?
-  usePlatformData Boolean @default(false)
-  orderItemId   Int?
-  lockedBy      String?
-  lockedAt      DateTime?
-  createdAt     DateTime @default(now())
+  id              Int       @id @default(autoincrement())
+  taskType        String // ORDER / PHYSICAL
+  source          String // RBS / ERP / PHYSICAL
+  status          String // PENDING / IN_PROGRESS / DONE
+  isbn            String
+  machineResult   String?
+  usePlatformData Boolean   @default(false)
+  orderItemId     Int?
+  lockedBy        String?
+  lockedAt        DateTime?
+  createdAt       DateTime  @default(now())
 
-  records ReviewRecord[]
-  machineReviewJobs MachineReviewJob[]
+  records               ReviewRecord[]
+  machineReviewJobs     MachineReviewJob[]
   machineReviewFindings MachineReviewFinding[]
 }
 
 model ReviewRecord {
-  id              Int      @id @default(autoincrement())
-  taskId           Int
-  isbn             String
-  machineResult    String?
-  humanResult      String
-  decision         String?  // PASS / PASS_AFTER_HANDLE / REJECT (2.0)
-  sensitiveReason  String?
-  sensitiveTerms   String?
+  id                Int      @id @default(autoincrement())
+  taskId            Int
+  isbn              String
+  machineResult     String?
+  humanResult       String
+  decision          String? // PASS / PASS_AFTER_HANDLE / REJECT (2.0)
+  sensitiveReason   String?
+  sensitiveTerms    String?
   sensitiveEntities String?
-  sensitiveTopics  String?
-  handleActions    String?
-  passType         String
-  remark           String?
-  reviewer         String
-  createdAt        DateTime @default(now())
+  sensitiveTopics   String?
+  handleActions     String?
+  passType          String
+  remark            String?
+  reviewer          String
+  createdAt         DateTime @default(now())
 
   task        ReviewTask         @relation(fields: [taskId], references: [id])
   attachments ReviewAttachment[]
@@ -81,8 +81,8 @@ model ReviewRecord {
 model ReviewDecision {
   id        Int      @id @default(autoincrement())
   isbn      String
-  decision  String   // PASS / PASS_AFTER_HANDLE / REJECT
-  passType  String   // ONCE / PERMANENT
+  decision  String // PASS / PASS_AFTER_HANDLE / REJECT
+  passType  String // ONCE / PERMANENT
   actions   String?
   remark    String?
   reviewer  String
@@ -98,9 +98,9 @@ model RiskSignal {
   id        Int      @id @default(autoincrement())
   isbn      String
   recordId  Int?
-  dimension String   // SENSITIVE_TERM / SENSITIVE_REASON / MACHINE_RESULT / MANUAL_NOTE ...
+  dimension String // SENSITIVE_TERM / SENSITIVE_REASON / MACHINE_RESULT / MANUAL_NOTE ...
   evidence  String?
-  source    String   // machine / human / system
+  source    String // machine / human / system
   severity  String?
   createdAt DateTime @default(now())
 
@@ -122,10 +122,126 @@ model SensitiveTerm {
   @@index([term])
 }
 
-model MachineReviewJob {
+model UserSensitiveGroup {
   id          Int      @id @default(autoincrement())
+  tenantId    String
+  name        String
+  description String?
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  anchors  UserSensitiveAnchor[]
+  contexts UserSensitiveContext[]
+  rule     UserSensitiveRule?
+
+  @@index([tenantId])
+}
+
+model UserSensitiveAnchor {
+  id        Int      @id @default(autoincrement())
+  groupId   Int
+  term      String
+  createdAt DateTime @default(now())
+
+  group UserSensitiveGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+}
+
+model UserSensitiveContext {
+  id        Int      @id @default(autoincrement())
+  groupId   Int
+  term      String
+  createdAt DateTime @default(now())
+
+  group UserSensitiveGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+}
+
+model UserSensitiveRule {
+  id        Int      @id @default(autoincrement())
+  groupId   Int      @unique
+  slop      Int      @default(0)
+  enabled   Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+
+  group UserSensitiveGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+}
+
+model PlatformSensitiveGroup {
+  id          Int      @id @default(autoincrement())
+  name        String
+  description String?
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  anchors  PlatformSensitiveAnchor[]
+  contexts PlatformSensitiveContext[]
+  rule     PlatformSensitiveRule?
+}
+
+model PlatformSensitiveAnchor {
+  id        Int      @id @default(autoincrement())
+  groupId   Int
+  term      String
+  createdAt DateTime @default(now())
+
+  group PlatformSensitiveGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+}
+
+model PlatformSensitiveContext {
+  id        Int      @id @default(autoincrement())
+  groupId   Int
+  term      String
+  createdAt DateTime @default(now())
+
+  group PlatformSensitiveGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+}
+
+model PlatformSensitiveRule {
+  id        Int      @id @default(autoincrement())
+  groupId   Int      @unique
+  slop      Int      @default(0)
+  enabled   Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+
+  group PlatformSensitiveGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+}
+
+model PlatformSensitivePublish {
+  id          Int       @id @default(autoincrement())
+  version     String    @unique
+  note        String?
+  active      Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  publishedAt DateTime?
+
+  assignments PlatformSensitiveAssignment[] @relation("PublishAssignments")
+}
+
+model PlatformSensitiveAssignment {
+  id        Int      @id @default(autoincrement())
+  tenantId  String
+  publishId Int
+  createdAt DateTime @default(now())
+
+  publish PlatformSensitivePublish @relation("PublishAssignments", fields: [publishId], references: [id])
+
+  @@unique([tenantId])
+  @@index([tenantId])
+}
+
+model MachineReviewJob {
+  id          Int       @id @default(autoincrement())
   taskId      Int
-  status      String   // PENDING / RUNNING / DONE / FAILED
+  status      String // PENDING / RUNNING / DONE / FAILED
   triggeredBy String
   ruleVersion String?
   model       String?
@@ -133,7 +249,7 @@ model MachineReviewJob {
   startedAt   DateTime?
   finishedAt  DateTime?
   error       String?
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
 
   task     ReviewTask             @relation(fields: [taskId], references: [id])
   findings MachineReviewFinding[]
@@ -145,7 +261,7 @@ model MachineReviewFinding {
   id          Int      @id @default(autoincrement())
   jobId       Int
   taskId      Int
-  source      String   // TEXT / OCR
+  source      String // TEXT / OCR
   category    String
   term        String
   variant     String?
@@ -168,7 +284,7 @@ model MachineReviewFeedback {
   id        Int      @id @default(autoincrement())
   findingId Int
   reviewer  String
-  status    String   // CONFIRMED / FALSE_POSITIVE
+  status    String // CONFIRMED / FALSE_POSITIVE
   note      String?
   createdAt DateTime @default(now())
 
@@ -277,8 +393,8 @@ model PlatformBookPending {
   id        Int      @id @default(autoincrement())
   isbn      String
   data      String
-  source    String   // SCRAPE / MANUAL
-  status    String   // PENDING / CONFIRMED / REJECTED
+  source    String // SCRAPE / MANUAL
+  status    String // PENDING / CONFIRMED / REJECTED
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -289,8 +405,8 @@ model PlatformDataUsage {
   id         Int      @id @default(autoincrement())
   taskId     Int?
   isbn       String
-  mode       String   // MASTER_DB / SCRAPE
-  status     String   // HIT / PENDING
+  mode       String // MASTER_DB / SCRAPE
+  status     String // HIT / PENDING
   billable   Boolean  @default(true)
   operator   String
   fieldsUsed String?
