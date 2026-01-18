@@ -1,0 +1,18 @@
+[
+  {
+    "topic": "POLITICAL",
+    "threshold": 0.35,
+    "seed_texts": [
+      "国家安全 政治 宣传 意识形态 党政 领导人",
+      "政治 运动 体制 改革 敏感 事件"
+    ]
+  },
+  {
+    "topic": "VIOLENCE",
+    "threshold": 0.35,
+    "seed_texts": [
+      "暴力 血腥 伤害 枪击 爆炸 仇恨",
+      "犯罪 恐怖 袭击 武器 爆炸物"
+    ]
+  }
+]

@@ -3,6 +3,7 @@
 > 说明：extensions 路由由 `services/audit-core/apps/server/src/extensions/index.js` 聚合挂载，
 > 并通过 `EXTENSIONS_ENABLED`（逗号分隔，如 `AI,PLATFORM_MASTER_DATA,DASHBOARD`）进行功能开关。
 > 未设置 `EXTENSIONS_ENABLED` 时默认全部启用。
+> `VECTOR_FILTER_MODE=local|http`，HTTP 模式需配置 `VECTOR_FILTER_URL`。
 
 | Route path | Handler file | Ownership |
 | --- | --- | --- |
@@ -22,6 +23,7 @@
 | `/api/import` | `services/audit-core/apps/server/src/routes/imports.js` | audit-core |
 | `/api/sensitive-terms` | `services/audit-core/apps/server/src/routes/sensitiveTerms.js` | audit-core |
 | `/api/machine-review` | `services/audit-core/apps/server/src/routes/machineReview.js` | audit-core |
-| `/api/ai` | `services/audit-core/apps/server/src/routes/ai.js` | extensions |
-| `/api/platform-books` | `services/audit-core/apps/server/src/routes/platformBooks.js` | extensions |
-| `/api/dashboard` | `services/audit-core/apps/server/src/routes/dashboard.js` | extensions |
+| `/api/ai` | `services/extensions/ai/router.js` | extensions |
+| `/api/platform-books` | `services/extensions/platform-master-data/router.js` | extensions |
+| `/api/dashboard` | `services/extensions/dashboard/router.js` | extensions |
+| `/api/vector-filter` | `services/extensions/vector-filter/router.js` | extensions |

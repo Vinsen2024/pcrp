@@ -1,6 +1,6 @@
 import express from "express";
-import { prisma } from "../services/prisma.js";
-import { requireRole } from "../middleware/auth.js";
+import { prisma } from "../../audit-core/apps/server/src/services/prisma.js";
+import { requireRole } from "../../audit-core/apps/server/src/middleware/auth.js";
 
 const router = express.Router();
 
