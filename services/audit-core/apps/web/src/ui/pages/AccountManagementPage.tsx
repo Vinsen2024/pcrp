@@ -192,8 +192,6 @@ export function AccountManagementPage() {
       if (resp.user) {
         updateMember(resp.user)
         setSelectedMember(resp.user)
-      } else {
-        await refreshMembers()
       }
       setMsg('成员信息已更新')
       setEditPassword('')
@@ -213,8 +211,6 @@ export function AccountManagementPage() {
       const resp = await apiPatch<{ user: MemberUser }>(`/api/users/${member.id}`, { isActive: !member.isActive })
       if (resp.user) {
         updateMember(resp.user)
-      } else {
-        await refreshMembers()
       }
       setMsg(member.isActive ? '成员已停用' : '成员已启用')
     } catch (e: any) {
