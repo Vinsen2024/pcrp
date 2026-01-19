@@ -52,6 +52,10 @@ export function OpsLayout() {
           <span className="navTitle">配置中心</span>
           <span className="navSub">AI/机审/抓取配置</span>
         </NavLink>
+        <NavLink to="/ops/extensions" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+          <span className="navTitle">扩展服务面板</span>
+          <span className="navSub">扩展接口与授权状态</span>
+        </NavLink>
       </aside>
 
       <main className="main">
