@@ -362,10 +362,15 @@ model AuditLog {
 }
 
 model Tenant {
-  id        Int      @id @default(autoincrement())
-  code      String   @unique
-  name      String
-  createdAt DateTime @default(now())
+  id           Int      @id @default(autoincrement())
+  code         String   @unique
+  name         String
+  shortName    String?
+  address      String?
+  phone        String?
+  contactName  String?
+  contactEmail String?
+  createdAt    DateTime @default(now())
 
   users        User[]
   entitlements TenantEntitlement[]
@@ -389,6 +394,7 @@ model TenantEntitlement {
 model User {
   id           Int      @id @default(autoincrement())
   username     String   @unique
+  displayName  String?
   passwordHash String
   role         String   @default("REVIEWER")
   isActive     Boolean  @default(true)

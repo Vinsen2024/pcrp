@@ -1,39 +1,57 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BASE="${BASE_URL:-http://localhost:3000}"
-ADMIN_TOKEN="${ADMIN_TOKEN:?set ADMIN_TOKEN}"
-TENANT_TOKEN="${TENANT_TOKEN:?set TENANT_TOKEN}"
-AI_CHECK_PATH="${AI_CHECK_PATH:-/api/ai/config}"
-FEATURE="${FEATURE:-AI}"
+BASE_URL=${BASE_URL:-http://localhost:3000}
+AI_CHECK_PATH=${AI_CHECK_PATH:-/api/ai/config}
+ADMIN_TOKEN=${ADMIN_TOKEN:?ADMIN_TOKEN is required}
+TENANT_TOKEN=${TENANT_TOKEN:?TENANT_TOKEN is required}
 
-echo "[1] auth/me check..."
-curl -sf -H "Authorization: Bearer $TENANT_TOKEN" "$BASE/api/auth/me" | grep -E '"tenantId"|tenantId' >/dev/null
-echo "PASS auth/me has tenantId"
+function get_tenant_id() {
+  curl -s "${BASE_URL}/api/auth/me" \
+    -H "Authorization: Bearer ${TENANT_TOKEN}" \
+    -H "Content-Type: application/json" \
+    | python - <<'PY'
+import json
+import sys
 
-echo "[2] get tenantId from ops..."
-TENANT_ID="$(curl -sf -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/api/ops/tenants" | sed -n 's/.*\"id\":\([0-9]\+\).*/\1/p' | head -n 1)"
-if [ -z "$TENANT_ID" ]; then echo "FAIL: cannot parse tenantId"; exit 1; fi
-echo "Using tenantId=$TENANT_ID"
+payload = json.load(sys.stdin)
+user = payload.get("user") or {}
+tenant_id = user.get("tenantId")
+if not tenant_id:
+    print("missing tenantId", file=sys.stderr)
+    sys.exit(1)
+print(tenant_id)
+PY
+}
 
-echo "[3] disable feature $FEATURE..."
-curl -sf -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
-  -X PUT -d '{"enabled":false,"quota":0}' \
-  "$BASE/api/ops/tenants/$TENANT_ID/entitlements/$FEATURE" >/dev/null
+TENANT_ID=$(get_tenant_id)
 
-echo "[4] tenant call should be 403..."
-code="$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TENANT_TOKEN" "$BASE$AI_CHECK_PATH")"
-if [ "$code" != "403" ]; then echo "FAIL expected 403 got $code"; exit 1; fi
-echo "PASS disabled => 403"
+echo "Tenant ID: ${TENANT_ID}"
 
-echo "[5] enable feature $FEATURE quota=1..."
-curl -sf -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
-  -X PUT -d '{"enabled":true,"quota":1}' \
-  "$BASE/api/ops/tenants/$TENANT_ID/entitlements/$FEATURE" >/dev/null
+echo "Disable AI entitlement"
+curl -s -X PUT "${BASE_URL}/api/ops/tenants/${TENANT_ID}/entitlements/AI" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"enabled":false,"quota":0}' > /dev/null
 
-echo "[6] tenant call should be 200..."
-code="$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TENANT_TOKEN" "$BASE$AI_CHECK_PATH")"
-if [ "$code" != "200" ]; then echo "FAIL expected 200 got $code"; exit 1; fi
-echo "PASS enabled => 200"
+status=$(curl -s -o /dev/null -w "%{http_code}" "${BASE_URL}${AI_CHECK_PATH}" \
+  -H "Authorization: Bearer ${TENANT_TOKEN}")
+if [ "$status" != "403" ]; then
+  echo "Expected 403 when AI entitlement disabled, got ${status}" >&2
+  exit 1
+fi
 
-echo "ALL PASS"
+echo "Enable AI entitlement quota=1"
+curl -s -X PUT "${BASE_URL}/api/ops/tenants/${TENANT_ID}/entitlements/AI" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"enabled":true,"quota":1}' > /dev/null
+
+status=$(curl -s -o /dev/null -w "%{http_code}" "${BASE_URL}${AI_CHECK_PATH}" \
+  -H "Authorization: Bearer ${TENANT_TOKEN}")
+if [ "$status" != "200" ]; then
+  echo "Expected 200 when AI entitlement enabled, got ${status}" >&2
+  exit 1
+fi
+
+echo "Regression checks passed."

@@ -50,12 +50,6 @@ export function TenantLayout() {
           <span className="navTitle">账号管理</span>
           <span className="navSub">机构与账号信息</span>
         </NavLink>
-        {me?.role === 'TENANT_ADMIN' && (
-          <NavLink to="/app/members" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-            <span className="navTitle">成员管理</span>
-            <span className="navSub">租户成员与权限</span>
-          </NavLink>
-        )}
       </aside>
 
       <main className="main">

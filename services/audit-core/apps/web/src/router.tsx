@@ -12,11 +12,10 @@ import { ReviewPage } from './ui/pages/ReviewPage'
 import { PlatformMasterDataPage } from './ui/pages/PlatformMasterDataPage'
 import { ConfigCenterPage } from './ui/pages/ConfigCenterPage'
 import { AccountManagementPage } from './ui/pages/AccountManagementPage'
-import { MembersPage } from './ui/pages/MembersPage'
 import { PlatformRiskFactorsPage, UserSensitiveElementsPage } from './ui/pages/RiskFactorsPage'
 import { RequireAuth } from './router/RequireAuth'
 import { RequireOps } from './router/RequireOps'
-import { RequireTenantAdmin } from './router/RequireTenantAdmin'
+import { RequireTenantUser } from './router/RequireTenantUser'
 
 function LegacyReviewRedirect() {
   const { taskId } = useParams()
@@ -32,17 +31,16 @@ export function AppRouter() {
 
       {/* protected */}
       <Route element={<RequireAuth />}>
-        <Route path="/app" element={<TenantLayout />}>
-          <Route index element={<Navigate to="order" replace />} />
-          <Route path="dashboard" element={<DashboardPage />} />
-          <Route path="order" element={<OrderPage />} />
-          <Route path="physical" element={<PhysicalPage />} />
-          <Route path="review/:taskId" element={<ReviewPage />} />
-          <Route path="sensitive-elements" element={<UserSensitiveElementsPage />} />
-          <Route element={<RequireTenantAdmin />}>
-            <Route path="members" element={<MembersPage />} />
+        <Route element={<RequireTenantUser />}>
+          <Route path="/app" element={<TenantLayout />}>
+            <Route index element={<Navigate to="dashboard" replace />} />
+            <Route path="dashboard" element={<DashboardPage />} />
+            <Route path="order" element={<OrderPage />} />
+            <Route path="physical" element={<PhysicalPage />} />
+            <Route path="review/:taskId" element={<ReviewPage />} />
+            <Route path="sensitive-elements" element={<UserSensitiveElementsPage />} />
+            <Route path="account" element={<AccountManagementPage />} />
           </Route>
-          <Route path="account" element={<AccountManagementPage />} />
         </Route>
 
         <Route path="/ops" element={<RequireOps />}>
@@ -55,7 +53,7 @@ export function AppRouter() {
           </Route>
         </Route>
 
-        <Route path="/" element={<Navigate to="/app/order" replace />} />
+        <Route path="/" element={<Navigate to="/app/dashboard" replace />} />
         <Route path="/dashboard" element={<Navigate to="/app/dashboard" replace />} />
         <Route path="/order" element={<Navigate to="/app/order" replace />} />
         <Route path="/physical" element={<Navigate to="/app/physical" replace />} />

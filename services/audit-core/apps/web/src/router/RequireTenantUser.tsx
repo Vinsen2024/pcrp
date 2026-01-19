@@ -2,10 +2,10 @@ import React from 'react'
 import { Navigate, Outlet } from 'react-router-dom'
 import { getStoredUser } from '../utils/auth'
 
-export function RequireTenantAdmin() {
+export function RequireTenantUser() {
   const me = getStoredUser()
-  const isTenantAdmin = me?.role === 'TENANT_ADMIN'
+  const isOps = me?.role === 'ADMIN' || me?.role === 'OPS'
 
-  if (!isTenantAdmin) return <Navigate to="/app/account" replace />
+  if (isOps) return <Navigate to="/ops/users" replace />
   return <Outlet />
 }

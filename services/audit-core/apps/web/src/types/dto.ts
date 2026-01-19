@@ -127,6 +127,11 @@ export type TenantInfo = {
   id: number
   code: string
   name: string
+  shortName?: string | null
+  address?: string | null
+  phone?: string | null
+  contactName?: string | null
+  contactEmail?: string | null
 }
 
 export type TenantEntitlement = {

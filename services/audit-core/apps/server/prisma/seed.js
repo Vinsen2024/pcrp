@@ -4,19 +4,69 @@ import { randomUUID } from "crypto";
 const prisma = new PrismaClient();
 
 async function main() {
-  const tenant = await prisma.tenant.upsert({
+  const demoTenant = await prisma.tenant.upsert({
     where: { code: "demo" },
-    update: { name: "演示租户" },
-    create: { code: "demo", name: "演示租户" },
+    update: {
+      name: "演示租户",
+      shortName: "演示租户",
+      address: "示例地址",
+      phone: "010-00000000",
+      contactName: "演示联系人",
+      contactEmail: "demo@example.com",
+    },
+    create: {
+      code: "demo",
+      name: "演示租户",
+      shortName: "演示租户",
+      address: "示例地址",
+      phone: "010-00000000",
+      contactName: "演示联系人",
+      contactEmail: "demo@example.com",
+    },
   });
 
   const defaultEntitlements = [
     { feature: "AI", enabled: false, quota: 0, usedCount: 0 },
     { feature: "VECTOR_FILTER", enabled: false, quota: 0, usedCount: 0 },
     { feature: "PLATFORM_MASTER_DATA", enabled: false, quota: 0, usedCount: 0 },
-    { feature: "DASHBOARD", enabled: false, quota: 0, usedCount: 0 },
+    { feature: "DASHBOARD", enabled: true, quota: 0, usedCount: 0 },
     { feature: "MACHINE_REVIEW", enabled: true, quota: 20, usedCount: 0 },
   ];
+
+  await Promise.all(
+    defaultEntitlements.map((item) =>
+      prisma.tenantEntitlement.upsert({
+        where: { tenantId_feature: { tenantId: demoTenant.id, feature: item.feature } },
+        update: {
+          enabled: item.enabled,
+          quota: item.quota,
+          usedCount: item.usedCount,
+        },
+        create: { tenantId: demoTenant.id, ...item },
+      })
+    )
+  );
+
+  const tenant = await prisma.tenant.upsert({
+    where: { code: "tenant" },
+    update: {
+      name: "Tenant",
+      shortName: "Tenant",
+      address: "测试地址",
+      phone: "021-12345678",
+      contactName: "租户联系人",
+      contactEmail: "tenant@example.com",
+    },
+    create: {
+      code: "tenant",
+      name: "Tenant",
+      shortName: "Tenant",
+      address: "测试地址",
+      phone: "021-12345678",
+      contactName: "租户联系人",
+      contactEmail: "tenant@example.com",
+    },
+  });
 
   await Promise.all(
     defaultEntitlements.map((item) =>
@@ -425,17 +475,62 @@ async function main() {
   if (!existingAdmin) {
     const passwordHash = await bcrypt.hash(adminPassword, 10);
     await prisma.user.create({
-      data: { username: adminUsername, passwordHash, role: "ADMIN", tenantId: tenant.id },
+      data: { username: adminUsername, passwordHash, role: "ADMIN", tenantId: demoTenant.id },
     });
     console.log(`✅ Seed admin created: ${adminUsername} / ${adminPassword}`);
   } else {
     if (!existingAdmin.tenantId) {
       await prisma.user.update({
         where: { id: existingAdmin.id },
-        data: { tenantId: tenant.id },
+        data: { tenantId: demoTenant.id },
       });
     }
     console.log("ℹ️ Admin already exists, skip");
+  }
+
+  const platformAdmin = await prisma.user.findUnique({ where: { username: "platadmin" } });
+  if (!platformAdmin) {
+    const passwordHash = await bcrypt.hash("platadmin123", 10);
+    await prisma.user.create({
+      data: {
+        username: "platadmin",
+        displayName: "平台管理员",
+        passwordHash,
+        role: "ADMIN",
+        tenantId: tenant.id,
+      },
+    });
+    console.log("✅ Seed platform admin created: platadmin / platadmin123");
+  }
+
+  const tenantAdmin = await prisma.user.findUnique({ where: { username: "useradmin" } });
+  if (!tenantAdmin) {
+    const passwordHash = await bcrypt.hash("useradmin123", 10);
+    await prisma.user.create({
+      data: {
+        username: "useradmin",
+        displayName: "租户管理员",
+        passwordHash,
+        role: "TENANT_ADMIN",
+        tenantId: tenant.id,
+      },
+    });
+    console.log("✅ Seed tenant admin created: useradmin / useradmin123");
+  }
+
+  const tenantMember = await prisma.user.findUnique({ where: { username: "member" } });
+  if (!tenantMember) {
+    const passwordHash = await bcrypt.hash("member123", 10);
+    await prisma.user.create({
+      data: {
+        username: "member",
+        displayName: "租户成员",
+        passwordHash,
+        role: "REVIEWER",
+        tenantId: tenant.id,
+      },
+    });
+    console.log("✅ Seed tenant member created: member / member123");
   }
 }
 

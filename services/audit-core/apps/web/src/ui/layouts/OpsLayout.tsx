@@ -36,6 +36,10 @@ export function OpsLayout() {
         </div>
 
         <div className="navSection">运营管理用户</div>
+        <NavLink to="/ops/users" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+          <span className="navTitle">租户中心</span>
+          <span className="navSub">租户初始化与救援</span>
+        </NavLink>
         <NavLink to="/ops/book-metadata" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
           <span className="navTitle">图书元数据中心</span>
           <span className="navSub">平台主数据</span>
@@ -43,10 +47,6 @@ export function OpsLayout() {
         <NavLink to="/ops/risk-factors" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
           <span className="navTitle">风险要素中心</span>
           <span className="navSub">平台风险要素库</span>
-        </NavLink>
-        <NavLink to="/ops/users" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-          <span className="navTitle">用户中心</span>
-          <span className="navSub">机构与子账号</span>
         </NavLink>
         <NavLink to="/ops/config-center" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
           <span className="navTitle">配置中心</span>

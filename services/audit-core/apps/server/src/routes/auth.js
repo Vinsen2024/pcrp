@@ -32,6 +32,7 @@ router.post("/login", async (req, res) => {
     user: {
       id: user.id,
       username: user.username,
+      displayName: user.displayName || null,
       role: user.role,
       isActive: user.isActive,
       tenantId: user.tenantId,
@@ -43,6 +44,26 @@ router.post("/login", async (req, res) => {
 // GET /api/auth/me
 router.get("/me", authMiddleware, async (req, res) => {
   return res.json({ user: req.user });
+});
+
+// PATCH /api/auth/password
+router.patch("/password", authMiddleware, async (req, res) => {
+  const { oldPassword, newPassword } = req.body || {};
+  if (!oldPassword || !newPassword) {
+    return res.status(400).json({ message: "oldPassword/newPassword required" });
+  }
+
+  const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+  if (!user) return res.status(404).json({ message: "user not found" });
+  const ok = await bcrypt.compare(oldPassword, user.passwordHash);
+  if (!ok) return res.status(400).json({ message: "invalid password" });
+
+  const passwordHash = await bcrypt.hash(newPassword, 10);
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { passwordHash },
+  });
+  return res.json({ ok: true });
 });
 
 export default router;

@@ -39,6 +39,18 @@ docker compose -f docker-compose.local.yml logs -f app
 
 > 若看到 `Found orphan containers` 的提示，说明本机曾经运行过已移除的服务（如旧的 `mysql`），可以在启动时加上 `--remove-orphans` 清理残留容器。
 
+## 回归验证脚本（Entitlements/FeatureGate/计量）
+执行以下脚本可验证 tenantId 返回与 AI entitlement 开关逻辑未被破坏：
+```bash
+ADMIN_TOKEN=... TENANT_TOKEN=... BASE_URL=http://localhost:3000 \\
+AI_CHECK_PATH=/api/ai/config ./scripts/verify_regression.sh
+```
+参数说明：
+- `ADMIN_TOKEN`：平台管理员（ADMIN）token
+- `TENANT_TOKEN`：租户管理员/成员 token
+- `BASE_URL`：默认 `http://localhost:3000`
+- `AI_CHECK_PATH`：默认 `/api/ai/config`，可按实际 AI 接口替换
+
 ## 本地开发（前后端分开）
 ### 1) 启动 MySQL（本地或 Docker）
 例如用 Docker：
@@ -78,6 +90,12 @@ npm run dev -w apps/web
 后端使用请求头 `X-User` 识别操作人；不填默认为 `demo_user`。
 - 你可以在浏览器 DevTools 里用插件/代理添加 header
 - 或者后续接入真实登录/SSO
+
+### 测试账号（seed）
+- 平台管理员：platadmin / platadmin123
+- 测试租户：Tenant
+- 租户管理员：useradmin / useradmin123
+- 租户成员：member / member123
 
 ---
 

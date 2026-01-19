@@ -25,6 +25,7 @@ export async function authMiddleware(req, res, next) {
       id: dbUser.id,
       sub: dbUser.id,
       username: dbUser.username,
+      displayName: dbUser.displayName || null,
       role: dbUser.role,
       isActive: dbUser.isActive,
       tenantId: dbUser.tenantId,
@@ -42,6 +43,18 @@ export function requireRole(role) {
     if (!user) return res.status(401).json({ message: "Unauthorized" });
     if (user.role !== role) return res.status(403).json({ message: "Forbidden" });
     next();
+  };
+}
+
+export function requireRoleAny(roles) {
+  return (req, res, next) => {
+    const user = req.user;
+    if (!user) return res.status(401).json({ message: "Unauthorized" });
+    if (!Array.isArray(roles) || roles.length === 0) {
+      return res.status(500).json({ message: "Server misconfigured roles" });
+    }
+    if (!roles.includes(user.role)) return res.status(403).json({ message: "Forbidden" });
+    return next();
   };
 }
 

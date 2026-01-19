@@ -1,44 +1,51 @@
-import React, { useEffect, useMemo, useState } from 'react'
-import { apiGet, apiPut } from '../../api/client'
-import type { TenantEntitlement, TenantInfo } from '../../types/dto'
+import React, { useEffect, useState } from 'react'
+import { apiGet, apiPost, apiPut } from '../../api/client'
+import type { AiConfig, MachineReviewConfig } from '../../types/dto'
 
-type TenantResp = { items: TenantInfo[] }
-type EntitlementResp = { tenant: TenantInfo; entitlements: TenantEntitlement[] }
+const emptyAiConfig: AiConfig = {
+  apiUrl: '',
+  apiKey: '',
+  model: '',
+  prompt: '',
+  temperature: 0.2,
+  maxTokens: 512,
+}
 
-const FEATURE_LABELS: Record<string, string> = {
-  AI: 'AI',
-  VECTOR_FILTER: '向量过滤',
-  PLATFORM_MASTER_DATA: '平台主数据',
-  DASHBOARD: '仪表盘',
-  MACHINE_REVIEW: '机审',
+const defaultMachineConfig: MachineReviewConfig = {
+  id: 0,
+  enabled: true,
+  autoRun: true,
+  quota: 9999,
+  usedCount: 0,
+  updatedAt: '',
 }
 
 export function ConfigCenterPage() {
-  const [tenants, setTenants] = useState<TenantInfo[]>([])
-  const [tenantId, setTenantId] = useState<number | null>(null)
-  const [entitlements, setEntitlements] = useState<TenantEntitlement[]>([])
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
+  const [tab, setTab] = useState<'ai' | 'machine'>('ai')
+  const [aiConfig, setAiConfig] = useState<AiConfig>(emptyAiConfig)
+  const [machineConfig, setMachineConfig] = useState<MachineReviewConfig>(defaultMachineConfig)
+  const [loadingAi, setLoadingAi] = useState(true)
+  const [loadingMachine, setLoadingMachine] = useState(true)
+  const [savingAi, setSavingAi] = useState(false)
+  const [savingMachine, setSavingMachine] = useState(false)
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
 
   useEffect(() => {
     let cancelled = false
-    async function loadTenants() {
-      setLoading(true)
+    async function loadAi() {
+      setLoadingAi(true)
       setErr('')
       try {
-        const resp = await apiGet<TenantResp>('/api/ops/tenants')
-        if (cancelled) return
-        setTenants(resp.items || [])
-        setTenantId(resp.items?.[0]?.id ?? null)
+        const resp = await apiGet<AiConfig>('/api/ai/config')
+        if (!cancelled) setAiConfig({ ...emptyAiConfig, ...resp })
       } catch (e: any) {
-        if (!cancelled) setErr(e?.message || '加载租户失败')
+        if (!cancelled) setErr(e?.message || '加载AI配置失败')
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!cancelled) setLoadingAi(false)
       }
     }
-    loadTenants()
+    loadAi()
     return () => {
       cancelled = true
     }
@@ -46,56 +53,54 @@ export function ConfigCenterPage() {
 
   useEffect(() => {
     let cancelled = false
-    async function loadEntitlements() {
-      if (!tenantId) return
-      setLoading(true)
+    async function loadMachine() {
+      setLoadingMachine(true)
       setErr('')
       try {
-        const resp = await apiGet<EntitlementResp>(`/api/ops/tenants/${tenantId}/entitlements`)
-        if (!cancelled) {
-          setEntitlements(resp.entitlements || [])
-        }
+        const resp = await apiGet<MachineReviewConfig>('/api/machine-review/config')
+        if (!cancelled) setMachineConfig({ ...defaultMachineConfig, ...resp })
       } catch (e: any) {
-        if (!cancelled) setErr(e?.message || '加载权限失败')
+        if (!cancelled) setErr(e?.message || '加载机审配置失败')
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!cancelled) setLoadingMachine(false)
       }
     }
-    loadEntitlements()
+    loadMachine()
     return () => {
       cancelled = true
     }
-  }, [tenantId])
+  }, [])
 
-  const rows = useMemo(() => entitlements, [entitlements])
-
-  function updateEntitlement(feature: string, next: Partial<TenantEntitlement>) {
-    setEntitlements((prev) =>
-      prev.map((item) => (item.feature === feature ? { ...item, ...next } : item))
-    )
-  }
-
-  async function saveAll() {
-    if (!tenantId) return
-    setSaving(true)
+  async function saveAi() {
+    setSavingAi(true)
     setErr('')
     setOk('')
     try {
-      await Promise.all(
-        rows.map((row) =>
-          apiPut(`/api/ops/tenants/${tenantId}/entitlements/${row.feature}`, {
-            enabled: row.enabled,
-            quota: row.quota,
-          })
-        )
-      )
-      const refreshed = await apiGet<EntitlementResp>(`/api/ops/tenants/${tenantId}/entitlements`)
-      setEntitlements(refreshed.entitlements || [])
-      setOk('租户配置已保存')
+      await apiPost('/api/ai/config', aiConfig)
+      setOk('AI配置已保存')
     } catch (e: any) {
       setErr(e?.message || '保存失败')
     } finally {
-      setSaving(false)
+      setSavingAi(false)
+    }
+  }
+
+  async function saveMachine() {
+    setSavingMachine(true)
+    setErr('')
+    setOk('')
+    try {
+      const resp = await apiPut<MachineReviewConfig>('/api/machine-review/config', {
+        enabled: machineConfig.enabled,
+        autoRun: machineConfig.autoRun,
+        quota: machineConfig.quota,
+      })
+      setMachineConfig({ ...defaultMachineConfig, ...resp })
+      setOk('机审配置已保存')
+    } catch (e: any) {
+      setErr(e?.message || '保存失败')
+    } finally {
+      setSavingMachine(false)
     }
   }
 
@@ -104,80 +109,153 @@ export function ConfigCenterPage() {
       <div className="pageHeader">
         <div>
           <div className="title">配置中心</div>
-          <div className="small">按租户管理扩展能力的开通状态与配额。</div>
-        </div>
-        <div className="row">
-          <button className="primary" disabled={saving || loading || !tenantId} onClick={saveAll}>
-            {saving ? '保存中…' : '保存配置'}
-          </button>
+          <div className="small">管理大模型、机审等微服务参数配置。</div>
         </div>
       </div>
 
       {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
       {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
 
-      <div className="card">
-        <div className="sectionTitle">租户选择</div>
-        {loading ? (
-          <div className="small" style={{ marginTop: 8 }}>加载中…</div>
-        ) : (
-          <div className="row" style={{ marginTop: 10 }}>
-            <select
-              value={tenantId ?? ''}
-              onChange={(e) => setTenantId(Number(e.target.value))}
-              style={{ minWidth: 220 }}
-            >
-              {tenants.map((tenant) => (
-                <option key={tenant.id} value={tenant.id}>{tenant.name}（{tenant.code}）</option>
-              ))}
-            </select>
-          </div>
-        )}
+      <div className="row" style={{ gap: 8 }}>
+        <button className={tab === 'ai' ? 'primary' : ''} onClick={() => setTab('ai')}>
+          大模型配置
+        </button>
+        <button className={tab === 'machine' ? 'primary' : ''} onClick={() => setTab('machine')}>
+          机审配置
+        </button>
       </div>
 
-      <div className="card">
-        <div className="sectionTitle">租户能力配额</div>
-        {loading ? (
-          <div className="small" style={{ marginTop: 8 }}>加载中…</div>
-        ) : (
-          <div style={{ marginTop: 10, overflowX: 'auto' }}>
-            <table className="table" style={{ minWidth: 640 }}>
-              <thead>
-                <tr>
-                  <th style={{ textAlign: 'left' }}>能力</th>
-                  <th>开通</th>
-                  <th>配额</th>
-                  <th>已用</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.feature}>
-                    <td>{FEATURE_LABELS[row.feature] || row.feature}</td>
-                    <td>
-                      <input
-                        type="checkbox"
-                        checked={row.enabled}
-                        onChange={(e) => updateEntitlement(row.feature, { enabled: e.target.checked })}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        min={0}
-                        value={row.quota}
-                        onChange={(e) => updateEntitlement(row.feature, { quota: Number(e.target.value) })}
-                        style={{ width: 120 }}
-                      />
-                    </td>
-                    <td>{row.usedCount}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {tab === 'ai' && (
+        <div className="card">
+          <div className="sectionTitle">AI配置</div>
+          <div className="small" style={{ marginTop: 6 }}>配置大模型接口参数，用于生成审读语义分析。</div>
+          <div style={{ marginTop: 12 }}>
+            {loadingAi ? (
+              <div className="small">加载中…</div>
+            ) : (
+              <div className="configGrid">
+                <div>
+                  <div className="small">API地址</div>
+                  <input
+                    value={aiConfig.apiUrl}
+                    onChange={(e) => setAiConfig((prev) => ({ ...prev, apiUrl: e.target.value }))}
+                    placeholder="https://api.example.com/v1/chat/completions"
+                  />
+                </div>
+                <div>
+                  <div className="small">模型</div>
+                  <input
+                    value={aiConfig.model}
+                    onChange={(e) => setAiConfig((prev) => ({ ...prev, model: e.target.value }))}
+                    placeholder="gpt-4o-mini"
+                  />
+                </div>
+                <div>
+                  <div className="small">API Key</div>
+                  <input
+                    value={aiConfig.apiKey}
+                    onChange={(e) => setAiConfig((prev) => ({ ...prev, apiKey: e.target.value }))}
+                    placeholder="sk-xxxxxxxx"
+                  />
+                </div>
+                <div>
+                  <div className="small">temperature</div>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={aiConfig.temperature}
+                    onChange={(e) => setAiConfig((prev) => ({ ...prev, temperature: Number(e.target.value) }))}
+                  />
+                </div>
+                <div>
+                  <div className="small">maxTokens</div>
+                  <input
+                    type="number"
+                    value={aiConfig.maxTokens}
+                    onChange={(e) => setAiConfig((prev) => ({ ...prev, maxTokens: Number(e.target.value) }))}
+                  />
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <div className="small">提示词</div>
+                  <textarea
+                    rows={4}
+                    value={aiConfig.prompt}
+                    onChange={(e) => setAiConfig((prev) => ({ ...prev, prompt: e.target.value }))}
+                    placeholder="输入提示词"
+                    style={{ width: '100%' }}
+                  />
+                </div>
+                <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>
+                  <button className="primary" disabled={savingAi || loadingAi} onClick={saveAi}>
+                    {savingAi ? '保存中…' : '保存配置'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {tab === 'machine' && (
+        <div className="card">
+          <div className="sectionTitle">机审策略配置</div>
+          <div className="small" style={{ marginTop: 6 }}>控制基础规则机审是否启用、自动触发与使用额度。</div>
+          <div style={{ marginTop: 12 }}>
+            {loadingMachine ? (
+              <div className="small">加载中…</div>
+            ) : (
+              <div className="configGrid">
+                <div>
+                  <div className="small">机审启用</div>
+                  <label className="row" style={{ marginTop: 6 }}>
+                    <input
+                      type="checkbox"
+                      checked={machineConfig.enabled}
+                      onChange={(e) => setMachineConfig((prev) => ({ ...prev, enabled: e.target.checked }))}
+                    />
+                    <span>启用机审能力</span>
+                  </label>
+                </div>
+                <div>
+                  <div className="small">自动触发</div>
+                  <label className="row" style={{ marginTop: 6 }}>
+                    <input
+                      type="checkbox"
+                      checked={machineConfig.autoRun}
+                      onChange={(e) => setMachineConfig((prev) => ({ ...prev, autoRun: e.target.checked }))}
+                    />
+                    <span>任务创建后自动机审</span>
+                  </label>
+                </div>
+                <div>
+                  <div className="small">使用额度</div>
+                  <input
+                    type="number"
+                    min={0}
+                    value={machineConfig.quota}
+                    onChange={(e) => setMachineConfig((prev) => ({ ...prev, quota: Number(e.target.value) }))}
+                  />
+                </div>
+                <div>
+                  <div className="small">已使用</div>
+                  <div style={{ marginTop: 8, fontWeight: 700 }}>{machineConfig.usedCount}</div>
+                </div>
+                <div>
+                  <div className="small">最近更新</div>
+                  <div style={{ marginTop: 8 }}>
+                    {machineConfig.updatedAt ? String(machineConfig.updatedAt).slice(0, 19).replace('T', ' ') : '-'}
+                  </div>
+                </div>
+                <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>
+                  <button className="primary" disabled={savingMachine || loadingMachine} onClick={saveMachine}>
+                    {savingMachine ? '保存中…' : '保存配置'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
