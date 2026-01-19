@@ -4,11 +4,12 @@ import { v4 as uuidv4 } from "uuid";
 import { prisma } from "../services/prisma.js";
 import { broadcastToSession } from "../ws.js";
 import { storeBuffer } from "../services/storage.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
 
 const router = express.Router();
 const upload = multer({ limits: { fileSize: 10 * 1024 * 1024 } }); // 10MB
 
-router.post("/", async (req, res) => {
+router.post("/", asyncHandler(async (req, res) => {
   const { taskId } = req.body;
   const boundTaskId = Number(taskId);
   if (!Number.isFinite(boundTaskId)) return res.status(400).json({ error: "taskId required" });
@@ -38,19 +39,19 @@ router.post("/", async (req, res) => {
   const mobileUrl = `${baseUrl}/m/upload?sessionId=${sessionId}`;
 
   res.json({ sessionId, mobileUrl, expireAt });
-});
+}));
 
-router.get("/:sessionId/files", async (req, res) => {
+router.get("/:sessionId/files", asyncHandler(async (req, res) => {
   const { sessionId } = req.params;
   const files = await prisma.reviewAttachment.findMany({
     where: { uploadSessionId: sessionId },
     orderBy: { createdAt: "asc" }
   });
   res.json(files);
-});
+}));
 
 // base64 upload
-router.post("/:sessionId/files", async (req, res) => {
+router.post("/:sessionId/files", asyncHandler(async (req, res) => {
   const { sessionId } = req.params;
   const session = await prisma.uploadSession.findUnique({ where: { id: sessionId } });
   if (!session || session.expireAt < new Date()) return res.status(400).json({ error: "session expired" });
@@ -75,10 +76,10 @@ router.post("/:sessionId/files", async (req, res) => {
 
   broadcastToSession(sessionId, { type: "fileUploaded", data: att });
   res.json(att);
-});
+}));
 
 // multipart upload
-router.post("/:sessionId/files-multipart", upload.single("file"), async (req, res) => {
+router.post("/:sessionId/files-multipart", upload.single("file"), asyncHandler(async (req, res) => {
   const { sessionId } = req.params;
   const session = await prisma.uploadSession.findUnique({ where: { id: sessionId } });
   if (!session || session.expireAt < new Date()) return res.status(400).json({ error: "session expired" });
@@ -100,6 +101,6 @@ router.post("/:sessionId/files-multipart", upload.single("file"), async (req, re
 
   broadcastToSession(sessionId, { type: "fileUploaded", data: att });
   res.json(att);
-});
+}));
 
 export default router;
