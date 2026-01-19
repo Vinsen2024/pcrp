@@ -9,10 +9,10 @@ import { prisma } from "../services/prisma.js";
 export async function authMiddleware(req, res, next) {
   const auth = req.header("authorization") || "";
   const m = auth.match(/^Bearer\s+(.+)$/i);
-  if (!m) return res.status(401).json({ message: "Unauthorized" });
+  if (!m) return res.status(401).json({ code: 401, message: "Unauthorized" });
 
   const secret = process.env.JWT_SECRET;
-  if (!secret) return res.status(500).json({ message: "Server missing JWT_SECRET" });
+  if (!secret) return res.status(500).json({ code: 500, message: "Server missing JWT_SECRET" });
 
   try {
     const payload = jwt.verify(m[1], secret);
@@ -20,7 +20,7 @@ export async function authMiddleware(req, res, next) {
       where: { id: payload.sub },
       include: { tenant: true },
     });
-    if (!dbUser || dbUser.isActive === false) return res.status(403).json({ message: "User disabled" });
+    if (!dbUser || dbUser.isActive === false) return res.status(403).json({ code: 403, message: "User disabled" });
     req.user = {
       id: dbUser.id,
       sub: dbUser.id,
@@ -33,15 +33,15 @@ export async function authMiddleware(req, res, next) {
     };
     next();
   } catch (_e) {
-    return res.status(401).json({ message: "Unauthorized" });
+    return res.status(401).json({ code: 401, message: "Unauthorized" });
   }
 }
 
 export function requireRole(role) {
   return (req, res, next) => {
     const user = req.user;
-    if (!user) return res.status(401).json({ message: "Unauthorized" });
-    if (user.role !== role) return res.status(403).json({ message: "Forbidden" });
+    if (!user) return res.status(401).json({ code: 401, message: "Unauthorized" });
+    if (user.role !== role) return res.status(403).json({ code: 403, message: "Forbidden" });
     next();
   };
 }
@@ -49,22 +49,22 @@ export function requireRole(role) {
 export function requireRoleAny(roles) {
   return (req, res, next) => {
     const user = req.user;
-    if (!user) return res.status(401).json({ message: "Unauthorized" });
+    if (!user) return res.status(401).json({ code: 401, message: "Unauthorized" });
     if (!Array.isArray(roles) || roles.length === 0) {
-      return res.status(500).json({ message: "Server misconfigured roles" });
+      return res.status(500).json({ code: 500, message: "Server misconfigured roles" });
     }
-    if (!roles.includes(user.role)) return res.status(403).json({ message: "Forbidden" });
+    if (!roles.includes(user.role)) return res.status(403).json({ code: 403, message: "Forbidden" });
     return next();
   };
 }
 
 export function requireOpsOrTenantAdmin(req, res, next) {
   const user = req.user;
-  if (!user) return res.status(401).json({ message: "Unauthorized" });
+  if (!user) return res.status(401).json({ code: 401, message: "Unauthorized" });
   if (["ADMIN", "OPS", "TENANT_ADMIN"].includes(user.role)) {
     return next();
   }
-  return res.status(403).json({ message: "Forbidden" });
+  return res.status(403).json({ code: 403, message: "Forbidden" });
 }
 
 export function signToken(user) {

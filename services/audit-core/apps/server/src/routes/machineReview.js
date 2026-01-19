@@ -1,6 +1,7 @@
 import express from "express";
 import { prisma } from "../services/prisma.js";
 import { recordUsage } from "../services/metering.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
 
 const router = express.Router();
 
@@ -130,12 +131,12 @@ async function ensureConfig() {
   });
 }
 
-router.get("/config", async (req, res) => {
+router.get("/config", asyncHandler(async (req, res) => {
   const config = await ensureConfig();
   res.json(config);
-});
+}));
 
-router.put("/config", async (req, res) => {
+router.put("/config", asyncHandler(async (req, res) => {
   const config = await ensureConfig();
   const { enabled, autoRun, quota } = req.body || {};
   const updated = await prisma.machineReviewConfig.update({
@@ -147,9 +148,9 @@ router.put("/config", async (req, res) => {
     },
   });
   res.json(updated);
-});
+}));
 
-router.get("/jobs", async (req, res) => {
+router.get("/jobs", asyncHandler(async (req, res) => {
   const taskId = toInt(req.query.taskId, null);
   const page = Math.max(1, toInt(req.query.page, 1));
   const pageSize = Math.min(100, Math.max(1, toInt(req.query.pageSize, 20)));
@@ -164,9 +165,9 @@ router.get("/jobs", async (req, res) => {
   });
 
   res.json({ page, pageSize, total, items: jobs });
-});
+}));
 
-router.get("/findings", async (req, res) => {
+router.get("/findings", asyncHandler(async (req, res) => {
   const taskId = toInt(req.query.taskId, null);
   const jobId = toInt(req.query.jobId, null);
   if (!taskId && !jobId) {
@@ -210,9 +211,9 @@ router.get("/findings", async (req, res) => {
   });
 
   res.json({ items });
-});
+}));
 
-router.post("/findings/:id/feedback", async (req, res) => {
+router.post("/findings/:id/feedback", asyncHandler(async (req, res) => {
   const findingId = Number(req.params.id);
   const userId = req.user.id;
   const { status, note } = req.body || {};
@@ -234,9 +235,9 @@ router.post("/findings/:id/feedback", async (req, res) => {
   });
 
   res.json({ ok: true, feedback });
-});
+}));
 
-router.post("/run", async (req, res) => {
+router.post("/run", asyncHandler(async (req, res) => {
   const { taskId, segments, ruleVersion, model, triggeredBy } = req.body || {};
   if (!taskId || !Array.isArray(segments)) {
     return res.status(400).json({ error: "taskId and segments are required" });
@@ -435,6 +436,6 @@ router.post("/run", async (req, res) => {
 
     res.status(500).json({ error: String(error?.message || error) });
   }
-});
+}));
 
 export default router;

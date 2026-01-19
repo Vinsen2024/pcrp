@@ -158,6 +158,8 @@ export function ReviewPage() {
               onUploadLocal={review.uploadLocal}
               onDeleteAttachment={review.deleteAttachment}
               uploading={review.uploading}
+              uploadErr={review.uploadErr}
+              onCreateUploadSession={review.reloadUploadSession}
               saving={review.saving}
               onSubmit={review.submit}
               hasMachineReview={review.hasMachineReview}
