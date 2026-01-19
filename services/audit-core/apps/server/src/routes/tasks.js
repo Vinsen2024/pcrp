@@ -41,11 +41,18 @@ router.get("/", async (req, res) => {
     }
   }
 
+  const statusFilter =
+    status === "PENDING"
+      ? { in: ["PENDING", "IN_PROGRESS"] }
+      : status
+      ? status
+      : undefined;
+
   const where = {
     AND: [
       taskType ? { taskType } : {},
       source ? { source } : {},
-      status ? { status } : {},
+      statusFilter ? { status: statusFilter } : {},
       isbn ? { isbn: { contains: isbn } } : {},
       isbnFilterList ? { isbn: { in: isbnFilterList } } : {}
     ]

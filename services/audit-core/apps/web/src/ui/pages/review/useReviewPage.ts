@@ -201,33 +201,60 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
 
   useEffect(() => {
     let cancelled = false
+    const reportError = (message: string) => {
+      if (cancelled) return
+      setErr((prev) => prev || message)
+    }
     async function init() {
       if (!taskId) return
-      try {
-        setErr('')
-        setSignalsErr('')
-        setPlatformErr('')
-        setHistoryErr('')
-        const t = await apiGet<TaskItem>(`/api/tasks/${taskId}`)
-        if (cancelled) return
-        setTask(t)
-        setPlatformEnabled(Boolean(t.usePlatformData))
-        if (t.usePlatformData) {
-          const stored = readPlatformMeta(t.isbn)
-          if (stored?.updatedAt) setPlatformUpdatedAt(stored.updatedAt)
-        }
+      setErr('')
+      setSignalsErr('')
+      setPlatformErr('')
+      setHistoryErr('')
 
+      let t: TaskItem
+      try {
+        t = await apiGet<TaskItem>(`/api/tasks/${taskId}`)
+      } catch (error) {
+        reportError(getErrorMessage(error))
+        return
+      }
+      if (cancelled) return
+      setTask(t)
+      setPlatformEnabled(Boolean(t.usePlatformData))
+      if (t.usePlatformData) {
+        const stored = readPlatformMeta(t.isbn)
+        if (stored?.updatedAt) setPlatformUpdatedAt(stored.updatedAt)
+      }
+
+      try {
         const d = await apiGet<DictsResp>('/api/dicts?types=human_result,pass_type,sensitive_reason')
         if (!cancelled) setDicts(d)
+      } catch (error) {
+        reportError(getErrorMessage(error, '加载字典失败'))
+      }
 
+      try {
         await apiPost(`/api/tasks/${taskId}/lock`, {})
+      } catch (error) {
+        reportError(getErrorMessage(error, '锁定审读任务失败'))
+      }
 
+      try {
         const us = await apiPost<UploadSessionResp>('/api/upload-sessions', { taskId: Number(taskId) })
-        if (cancelled) return
-        setUploadSession(us)
+        if (!cancelled) setUploadSession(us)
+      } catch (error) {
+        reportError(getErrorMessage(error, '创建上传会话失败'))
+      }
+
+      try {
         const attachmentsResp = await apiGet<Attachment[]>(`/api/tasks/${taskId}/attachments`)
         if (!cancelled) setAttachments(attachmentsResp)
+      } catch (error) {
+        reportError(getErrorMessage(error, '加载图片失败'))
+      }
 
+      try {
         const resp = await apiGet<{ items: DecisionRecord[] }>(
           `/api/decisions?isbn=${encodeURIComponent(t.isbn)}&page=1&pageSize=10`
         )
@@ -245,56 +272,56 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
             }))
           )
         }
-
-        try {
-          const signalResp = await apiGet<{ items: RiskSignal[] }>(
-            `/api/signals?isbn=${encodeURIComponent(t.isbn)}&page=1&pageSize=200`
-          )
-          if (!cancelled) setSignals(signalResp.items || [])
-        } catch (signalError) {
-          if (!cancelled) setSignalsErr(getErrorMessage(signalError, '加载风险信号失败'))
-        }
-
-        try {
-          const findingsResp = await apiGet<{ items: MachineReviewFinding[] }>(
-            `/api/machine-review/findings?taskId=${t.id}`
-          )
-          if (!cancelled) setMachineFindings(findingsResp.items || [])
-        } catch (findingError) {
-          if (!cancelled) setMachineFindingsErr(getErrorMessage(findingError, '加载机审命中失败'))
-        }
-
-        try {
-          const jobsResp = await apiGet<{ items: MachineReviewJob[] }>(
-            `/api/machine-review/jobs?taskId=${t.id}&page=1&pageSize=1`
-          )
-          if (!cancelled) setMachineJobs(jobsResp.items || [])
-        } catch {
-          if (!cancelled) setMachineJobs([])
-        }
-
-        apiGet<MachineReviewConfig>('/api/machine-review/config')
-          .then((cfg) => {
-            if (!cancelled) setMachineConfig(cfg)
-          })
-          .catch(() => {})
-
-        if (t.usePlatformData) {
-          setPlatformLoading(true)
-          try {
-            const platform = await apiGet<PlatformBookResponse>(`/api/platform-books/${encodeURIComponent(t.isbn)}?taskId=${t.id}`)
-            if (!cancelled) {
-              setPlatformInfo(platform)
-              syncPlatformUpdatedAt(t.isbn, platform)
-            }
-          } catch (platformError) {
-            if (!cancelled) setPlatformErr(getErrorMessage(platformError, '加载平台数据失败'))
-          } finally {
-            if (!cancelled) setPlatformLoading(false)
-          }
-        }
       } catch (error) {
-        if (!cancelled) setErr(getErrorMessage(error))
+        reportError(getErrorMessage(error, '加载历史审读记录失败'))
+      }
+
+      try {
+        const signalResp = await apiGet<{ items: RiskSignal[] }>(
+          `/api/signals?isbn=${encodeURIComponent(t.isbn)}&page=1&pageSize=200`
+        )
+        if (!cancelled) setSignals(signalResp.items || [])
+      } catch (signalError) {
+        if (!cancelled) setSignalsErr(getErrorMessage(signalError, '加载风险信号失败'))
+      }
+
+      try {
+        const findingsResp = await apiGet<{ items: MachineReviewFinding[] }>(
+          `/api/machine-review/findings?taskId=${t.id}`
+        )
+        if (!cancelled) setMachineFindings(findingsResp.items || [])
+      } catch (findingError) {
+        if (!cancelled) setMachineFindingsErr(getErrorMessage(findingError, '加载机审命中失败'))
+      }
+
+      try {
+        const jobsResp = await apiGet<{ items: MachineReviewJob[] }>(
+          `/api/machine-review/jobs?taskId=${t.id}&page=1&pageSize=1`
+        )
+        if (!cancelled) setMachineJobs(jobsResp.items || [])
+      } catch {
+        if (!cancelled) setMachineJobs([])
+      }
+
+      apiGet<MachineReviewConfig>('/api/machine-review/config')
+        .then((cfg) => {
+          if (!cancelled) setMachineConfig(cfg)
+        })
+        .catch(() => {})
+
+      if (t.usePlatformData) {
+        setPlatformLoading(true)
+        try {
+          const platform = await apiGet<PlatformBookResponse>(`/api/platform-books/${encodeURIComponent(t.isbn)}?taskId=${t.id}`)
+          if (!cancelled) {
+            setPlatformInfo(platform)
+            syncPlatformUpdatedAt(t.isbn, platform)
+          }
+        } catch (platformError) {
+          if (!cancelled) setPlatformErr(getErrorMessage(platformError, '加载平台数据失败'))
+        } finally {
+          if (!cancelled) setPlatformLoading(false)
+        }
       }
     }
 

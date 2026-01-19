@@ -144,6 +144,10 @@ export function AccountManagementPage() {
     setMembers(resp.users || [])
   }
 
+  function updateMember(next: MemberUser) {
+    setMembers((prev) => prev.map((item) => (item.id === next.id ? next : item)))
+  }
+
   async function createMember(e: React.FormEvent) {
     e.preventDefault()
     setErr('')
@@ -178,15 +182,18 @@ export function AccountManagementPage() {
     setMsg('')
     setMemberActionId(selectedMember.id)
     try {
-      await apiPatch(`/api/users/${selectedMember.id}`, {
+      const resp = await apiPatch<{ user: MemberUser }>(`/api/users/${selectedMember.id}`, {
         username: editEmail,
         displayName: editName,
         role: editRole,
         isActive: editActive,
         password: editPassword || undefined,
       })
+      if (resp.user) {
+        updateMember(resp.user)
+        setSelectedMember(resp.user)
+      }
       setMsg('成员信息已更新')
-      await refreshMembers()
       setEditPassword('')
       setShowEditModal(false)
     } catch (e: any) {
@@ -201,9 +208,11 @@ export function AccountManagementPage() {
     setMsg('')
     setMemberActionId(member.id)
     try {
-      await apiPatch(`/api/users/${member.id}`, { isActive: !member.isActive })
+      const resp = await apiPatch<{ user: MemberUser }>(`/api/users/${member.id}`, { isActive: !member.isActive })
+      if (resp.user) {
+        updateMember(resp.user)
+      }
       setMsg(member.isActive ? '成员已停用' : '成员已启用')
-      await refreshMembers()
     } catch (e: any) {
       setErr(e?.message || '更新成员状态失败')
     } finally {
