@@ -613,7 +613,7 @@ function SensitiveMatrixPanel({ scope, canManage }: { scope: Scope; canManage: b
 
 function RiskFactorsBase({ scope }: { scope: Scope }) {
   const me = getStoredUser()
-  const canManage = scope === 'platform' || me?.role === 'ADMIN'
+  const canManage = scope === 'platform' ? me?.role === 'ADMIN' : me?.role === 'TENANT_ADMIN'
   const [tab, setTab] = useState<TabKey>(scope === 'user' ? 'subject' : 'subject')
   const [subjectTypeFilter, setSubjectTypeFilter] = useState('全部')
   const [subjectQuery, setSubjectQuery] = useState('')

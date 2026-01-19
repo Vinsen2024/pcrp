@@ -2,7 +2,7 @@ import express from "express";
 import multer from "multer";
 import * as XLSX from "xlsx";
 import { prisma } from "../services/prisma.js";
-import { requireRole } from "../middleware/auth.js";
+import { requireRoleAny } from "../middleware/auth.js";
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -23,7 +23,7 @@ function readRows(buffer) {
 }
 
 // GET /api/import/template?taskType=ORDER&source=RBS
-router.get("/template", requireRole("ADMIN"), async (req, res) => {
+router.get("/template", requireRoleAny(["ADMIN", "TENANT_ADMIN"]), async (req, res) => {
   const taskType = String(req.query.taskType || "").toUpperCase();
   const source = String(req.query.source || "").toUpperCase();
 
@@ -41,7 +41,7 @@ router.get("/template", requireRole("ADMIN"), async (req, res) => {
 });
 
 // POST /api/import/tasks?taskType=ORDER&source=RBS (multipart: file)
-router.post("/tasks", requireRole("ADMIN"), upload.single("file"), async (req, res) => {
+router.post("/tasks", requireRoleAny(["ADMIN", "TENANT_ADMIN"]), upload.single("file"), async (req, res) => {
   const taskType = String(req.query.taskType || "").toUpperCase();
   const source = String(req.query.source || "").toUpperCase();
 

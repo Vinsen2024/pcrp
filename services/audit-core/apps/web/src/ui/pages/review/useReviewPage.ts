@@ -135,6 +135,10 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   const platformImageList = useMemo(() => getPlatformImages(platformInfo), [platformInfo])
   const platformCover = useMemo(() => getPlatformCover(platformInfo), [platformInfo])
   const platformFields = useMemo(() => getPlatformFields(platformInfo), [platformInfo])
+  const platformEntitlement = useMemo(
+    () => entitlements.find((item) => item.feature === 'PLATFORM_MASTER_DATA'),
+    [entitlements]
+  )
   const machineEntitlement = useMemo(
     () => entitlements.find((item) => item.feature === 'MACHINE_REVIEW'),
     [entitlements]
@@ -334,7 +338,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
         apiPost(`/api/tasks/${taskId}/unlock`, {}).catch(() => {})
       }
     }
-  }, [taskId])
+  }, [taskId, platformEntitlement])
 
   useEffect(() => {
     if (!handleEnabled) {

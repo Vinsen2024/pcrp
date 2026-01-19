@@ -10,6 +10,7 @@ type Tab = 'PENDING' | 'DONE'
 export function OrderPage() {
   const me = getStoredUser()
   const nav = useNavigate()
+  const canImport = me?.role === 'ADMIN' || me?.role === 'TENANT_ADMIN'
 
   const [sp, setSp] = useSearchParams()
   const tab = (sp.get('tab') as Tab) || 'PENDING'
@@ -180,10 +181,10 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
             <div className="small">待审读 / 已审读</div>
           </div>
           <div className="row">
-            {me?.role === 'ADMIN' && tab !== 'DONE' ? (
+            {canImport && tab !== 'DONE' ? (
               <>
                 <button onClick={downloadTemplate}>下载导入模板</button>
-                <button className="primary" onClick={() => fileRef.current?.click()}>导入待审任务</button>
+                <button className="primary" onClick={() => fileRef.current?.click()}>导入审读任务（支持csv/excel格式）</button>
                 <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={onPickFile} />
               </>
             ) : null}
