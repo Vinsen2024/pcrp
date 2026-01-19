@@ -40,6 +40,9 @@ export function AccountManagementPage() {
 
   const [members, setMembers] = useState<MemberUser[]>([])
   const [memberSearch, setMemberSearch] = useState('')
+  const [memberPage, setMemberPage] = useState(1)
+  const [memberPageSize, setMemberPageSize] = useState(10)
+  const [memberActionId, setMemberActionId] = useState<number | null>(null)
   const [selectedMember, setSelectedMember] = useState<MemberUser | null>(null)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
@@ -123,6 +126,19 @@ export function AccountManagementPage() {
     )
   }, [memberRows, memberSearch])
 
+  const totalPages = Math.max(1, Math.ceil(filteredMembers.length / memberPageSize))
+  const currentPage = Math.min(memberPage, totalPages)
+  const pagedMembers = useMemo(() => {
+    const start = (currentPage - 1) * memberPageSize
+    return filteredMembers.slice(start, start + memberPageSize)
+  }, [filteredMembers, currentPage, memberPageSize])
+
+  useEffect(() => {
+    if (memberPage > totalPages) {
+      setMemberPage(totalPages)
+    }
+  }, [memberPage, totalPages])
+
   async function refreshMembers() {
     const resp = await apiGet<{ users: MemberUser[] }>('/api/users')
     setMembers(resp.users || [])
@@ -160,6 +176,7 @@ export function AccountManagementPage() {
     if (!selectedMember) return
     setErr('')
     setMsg('')
+    setMemberActionId(selectedMember.id)
     try {
       await apiPatch(`/api/users/${selectedMember.id}`, {
         username: editEmail,
@@ -174,18 +191,23 @@ export function AccountManagementPage() {
       setShowEditModal(false)
     } catch (e: any) {
       setErr(e?.message || '更新失败')
+    } finally {
+      setMemberActionId(null)
     }
   }
 
   async function toggleMemberActive(member: MemberUser) {
     setErr('')
     setMsg('')
+    setMemberActionId(member.id)
     try {
       await apiPatch(`/api/users/${member.id}`, { isActive: !member.isActive })
       setMsg(member.isActive ? '成员已停用' : '成员已启用')
       await refreshMembers()
     } catch (e: any) {
       setErr(e?.message || '更新成员状态失败')
+    } finally {
+      setMemberActionId(null)
     }
   }
 
@@ -285,7 +307,10 @@ export function AccountManagementPage() {
             <input
               placeholder="搜索成员姓名/账号"
               value={memberSearch}
-              onChange={(e) => setMemberSearch(e.target.value)}
+              onChange={(e) => {
+                setMemberSearch(e.target.value)
+                setMemberPage(1)
+              }}
             />
             <button className="primary" onClick={() => setShowCreateModal(true)}>新增成员</button>
           </div>
@@ -305,7 +330,7 @@ export function AccountManagementPage() {
               </tr>
             </thead>
             <tbody>
-              {filteredMembers.map((member) => (
+              {pagedMembers.map((member) => (
                 <tr key={member.id}>
                   <td>{member.id}</td>
                   <td style={{ fontWeight: 700 }}>{member.displayName || '-'}</td>
@@ -315,11 +340,17 @@ export function AccountManagementPage() {
                   <td><span className="badge">{member.isActive ? '启用' : '停用'}</span></td>
                   <td>
                     <div className="row" style={{ gap: 8 }}>
-                      <button onClick={() => toggleMemberActive(member)}>
+                      <button
+                        type="button"
+                        disabled={memberActionId === member.id}
+                        onClick={() => toggleMemberActive(member)}
+                      >
                         {member.isActive ? '停用' : '启用'}
                       </button>
                       <button
                         className="primary"
+                        type="button"
+                        disabled={memberActionId === member.id}
                         onClick={() => {
                           setSelectedMember(member)
                           setShowEditModal(true)
@@ -341,10 +372,39 @@ export function AccountManagementPage() {
             </tbody>
             </table>
           )}
+          {!loadingMembers && filteredMembers.length > 0 && (
+            <div className="row" style={{ marginTop: 12, justifyContent: 'space-between' }}>
+              <div className="small">共 {filteredMembers.length} 条</div>
+              <div className="row" style={{ gap: 8 }}>
+                <button type="button" disabled={currentPage <= 1} onClick={() => setMemberPage((p) => Math.max(1, p - 1))}>
+                  上一页
+                </button>
+                <span className="small">第 {currentPage} / {totalPages} 页</span>
+                <button
+                  type="button"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setMemberPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  下一页
+                </button>
+                <select
+                  value={memberPageSize}
+                  onChange={(e) => {
+                    setMemberPageSize(Number(e.target.value))
+                    setMemberPage(1)
+                  }}
+                >
+                  {[5, 10, 20].map((size) => (
+                    <option key={size} value={size}>{size}/页</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      {tab === 'account' && (
+      {isTenantAdmin && tab === 'account' && (
         <>
           <div className="card">
             <div className="sectionTitle">账号信息</div>
@@ -432,7 +492,14 @@ export function AccountManagementPage() {
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 20 }}>
           <div className="card" style={{ maxWidth: 640, margin: '80px auto', padding: 16 }}>
             <div className="sectionTitle">成员详情</div>
-            <div className="configGrid" style={{ marginTop: 12 }}>
+            <form
+              className="configGrid"
+              style={{ marginTop: 12 }}
+              onSubmit={(e) => {
+                e.preventDefault()
+                saveMemberDetail()
+              }}
+            >
               <div>
                 <div className="small">姓名</div>
                 <input value={editName} onChange={(e) => setEditName(e.target.value)} />
@@ -467,9 +534,11 @@ export function AccountManagementPage() {
               </div>
               <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 <button type="button" onClick={() => setShowEditModal(false)}>取消</button>
-                <button className="primary" onClick={saveMemberDetail}>保存修改</button>
+                <button className="primary" type="submit" disabled={memberActionId === selectedMember.id}>
+                  保存修改
+                </button>
               </div>
-            </div>
+            </form>
           </div>
         </div>
       )}

@@ -1,7 +1,9 @@
 import React from 'react'
+import { useLocation } from 'react-router-dom'
 
 type Props = {
   children: React.ReactNode
+  resetKey?: string
 }
 
 type State = {
@@ -13,6 +15,12 @@ export class AppErrorBoundary extends React.Component<Props, State> {
 
   static getDerivedStateFromError(error: Error) {
     return { error }
+  }
+
+  componentDidUpdate(prevProps: Props) {
+    if (this.state.error && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ error: null })
+    }
   }
 
   componentDidCatch(error: Error) {
@@ -34,4 +42,9 @@ export class AppErrorBoundary extends React.Component<Props, State> {
     }
     return this.props.children
   }
+}
+
+export function AppErrorBoundaryWithLocation({ children }: { children: React.ReactNode }) {
+  const location = useLocation()
+  return <AppErrorBoundary resetKey={location.pathname}>{children}</AppErrorBoundary>
 }

@@ -22,7 +22,7 @@ export function LoginPage() {
     try {
       const resp = await apiPost<LoginResp>('/api/auth/login', { username, password })
       setAuth(resp.token, resp.user)
-      nav('/app/order', { replace: true })
+      nav('/app/dashboard', { replace: true })
     } catch (e: any) {
       const msg = String(e?.message || '')
       if (msg.includes('User disabled') || msg.includes('403')) setErr('该账号已被禁用，请联系管理员')

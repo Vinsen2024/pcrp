@@ -65,9 +65,9 @@ tr:hover td{background:#F7F8FA}
 .muted{color:#6B778C}
 .pageHeader{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:12px}
 .pageHeader .title{font-size:20px;font-weight:700}
-.reviewGrid{display:grid;grid-template-columns:2fr 1fr;gap:16px}
-.reviewColumn{display:flex;flex-direction:column;gap:12px}
-.reviewSticky{position:sticky;top:20px;align-self:flex-start;max-height:calc(100vh - 40px);overflow:auto}
+.reviewGrid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px;align-items:start}
+.reviewColumn{display:flex;flex-direction:column;gap:12px;min-width:0}
+.reviewSticky{position:sticky;top:20px;align-self:flex-start}
 .sectionTitle{font-weight:700;font-size:16px}
 .subTitle{font-weight:600;margin-bottom:4px}
 .softPanel{border:1px solid #DFE1E6;background:#FAFBFC;border-radius:10px;padding:10px}
