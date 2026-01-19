@@ -27,7 +27,10 @@ router.get("/", async (req, res) => {
   const tenantIdQuery = Number(req.query.tenantId);
   const isOps = req.user.role === "ADMIN" || req.user.role === "OPS";
   const tenantId = isOps ? (Number.isFinite(tenantIdQuery) ? tenantIdQuery : null) : req.user.tenantId;
-  const where = tenantId ? { tenantId } : {};
+  const where = {
+    ...(tenantId ? { tenantId } : {}),
+    ...(req.user.role === "TENANT_ADMIN" ? { role: { in: Array.from(TENANT_ALLOWED_ROLES) } } : {})
+  };
 
   const users = await prisma.user.findMany({
     where,
@@ -55,13 +58,40 @@ router.post("/", async (req, res) => {
   if (!username || !password) {
     return res.status(400).json({ message: "username/password required" });
   }
-  const exists = await prisma.user.findUnique({ where: { username } });
-  if (exists) return res.status(409).json({ message: "username already exists" });
-
   const isTenantAdmin = req.user.role === "TENANT_ADMIN";
   const targetTenantId =
     isTenantAdmin ? req.user.tenantId : Number.isFinite(Number(bodyTenantId)) ? Number(bodyTenantId) : req.user.tenantId;
   const nextRole = role ? String(role) : "REVIEWER";
+
+  const exists = await prisma.user.findUnique({ where: { username } });
+  if (exists) {
+    if (isTenantAdmin && exists.tenantId === targetTenantId && isTenantRole(nextRole) && !PLATFORM_ROLES.has(nextRole)) {
+      if (exists.isActive === false) {
+        const passwordHash = await bcrypt.hash(password, 10);
+        const updated = await prisma.user.update({
+          where: { id: exists.id },
+          data: {
+            displayName: displayName || null,
+            passwordHash,
+            role: nextRole,
+            isActive: true,
+          },
+          select: {
+            id: true,
+            username: true,
+            displayName: true,
+            role: true,
+            isActive: true,
+            createdAt: true,
+            updatedAt: true,
+            tenantId: true,
+          },
+        });
+        return res.status(200).json({ user: updated, message: "user reactivated" });
+      }
+    }
+    return res.status(409).json({ message: "username already exists" });
+  }
 
   if (isTenantAdmin) {
     if (!isTenantRole(nextRole)) {

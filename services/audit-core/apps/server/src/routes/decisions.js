@@ -1,5 +1,6 @@
 import express from "express";
 import { prisma } from "../services/prisma.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
 
 const router = express.Router();
 
@@ -10,7 +11,7 @@ function toInt(v, def) {
 
 // GET /api/decisions
 // Query canonical review decisions by ISBN.
-router.get("/", async (req, res) => {
+router.get("/", asyncHandler(async (req, res) => {
   const isbn = (req.query.isbn || "").toString();
   const page = Math.max(1, toInt(req.query.page, 1));
   const pageSize = Math.min(100, Math.max(1, toInt(req.query.pageSize, 20)));
@@ -39,6 +40,6 @@ router.get("/", async (req, res) => {
   });
 
   res.json({ page, pageSize, total, items });
-});
+}));
 
 export default router;
