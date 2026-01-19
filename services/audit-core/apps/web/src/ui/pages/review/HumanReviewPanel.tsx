@@ -38,6 +38,8 @@ type HumanReviewPanelProps = {
   onUploadLocal: (file: File | null) => Promise<void>
   onDeleteAttachment: (attachmentId: number) => Promise<void>
   uploading: boolean
+  uploadErr: string
+  onCreateUploadSession: () => void
   saving: boolean
   onSubmit: () => void
   hasMachineReview: boolean
@@ -78,6 +80,8 @@ export function HumanReviewPanel({
   onUploadLocal,
   onDeleteAttachment,
   uploading,
+  uploadErr,
+  onCreateUploadSession,
   saving,
   onSubmit,
   hasMachineReview,
@@ -86,6 +90,7 @@ export function HumanReviewPanel({
 }: HumanReviewPanelProps) {
   const fileRef = useRef<HTMLInputElement | null>(null)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
+  const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null)
   const [termQuery, setTermQuery] = useState('')
   const [termSuggestions, setTermSuggestions] = useState<string[]>([])
   const [entityQuery, setEntityQuery] = useState('')
@@ -105,8 +110,13 @@ export function HumanReviewPanel({
   }
 
   async function handleDeleteAttachment(attachmentId: number) {
-    if (!confirm('确认删除该图片？')) return
-    await onDeleteAttachment(attachmentId)
+    setPendingDeleteId(attachmentId)
+  }
+
+  async function confirmDeleteAttachment() {
+    if (pendingDeleteId === null) return
+    await onDeleteAttachment(pendingDeleteId)
+    setPendingDeleteId(null)
   }
 
   useEffect(() => {
@@ -189,6 +199,20 @@ export function HumanReviewPanel({
 
   return (
     <div className="card">
+      {pendingDeleteId !== null && (
+        <div className="modalMask">
+          <div className="card" style={{ maxWidth: 420, padding: 16 }}>
+            <div className="sectionTitle">确认删除图片</div>
+            <div className="small" style={{ marginTop: 8 }}>
+              删除后将无法恢复，确定继续吗？
+            </div>
+            <div className="row" style={{ justifyContent: 'flex-end', marginTop: 16, gap: 8 }}>
+              <button type="button" onClick={() => setPendingDeleteId(null)}>取消</button>
+              <button className="primary" type="button" onClick={confirmDeleteAttachment}>确认删除</button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
         <div className="sectionTitle">人工审读</div>
         {hasMachineReview && <button className="primary" onClick={onReuseMachineReview}>一键复用机审结果</button>}
@@ -352,12 +376,18 @@ export function HumanReviewPanel({
             <button className="primary" disabled={!pendingFile || uploading || !uploadSession} onClick={handleUpload}>
               {uploading ? '上传中…' : '上传'}
             </button>
+            {!uploadSession && (
+              <button type="button" onClick={onCreateUploadSession}>
+                生成二维码
+              </button>
+            )}
             {uploadSession && (
               <div style={{ marginLeft: 'auto' }} className="small">
                 会话有效期至：{new Date(uploadSession.expireAt).toLocaleTimeString()}
               </div>
             )}
           </div>
+          {uploadErr && <div className="small" style={{ marginTop: 6, color: '#b42318' }}>{uploadErr}</div>}
           {pendingFile && <div className="small" style={{ marginTop: 6 }}>待上传：{pendingFile.name}</div>}
 
           {uploadSession && (

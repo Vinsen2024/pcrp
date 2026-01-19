@@ -3,22 +3,23 @@ import multer from "multer";
 import { prisma } from "../services/prisma.js";
 import { broadcastToSession } from "../ws.js";
 import { storeBuffer } from "../services/storage.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
 
 const router = express.Router();
 const upload = multer({ limits: { fileSize: 10 * 1024 * 1024 } }); // 10MB
 
 // List files in a session (public for mobile upload)
-router.get("/:sessionId/files", async (req, res) => {
+router.get("/:sessionId/files", asyncHandler(async (req, res) => {
   const { sessionId } = req.params;
   const files = await prisma.reviewAttachment.findMany({
     where: { uploadSessionId: sessionId },
     orderBy: { createdAt: "asc" },
   });
   res.json(files);
-});
+}));
 
 // base64 upload (public for mobile upload)
-router.post("/:sessionId/files", async (req, res) => {
+router.post("/:sessionId/files", asyncHandler(async (req, res) => {
   const { sessionId } = req.params;
   const session = await prisma.uploadSession.findUnique({ where: { id: sessionId } });
   if (!session || session.expireAt < new Date()) return res.status(400).json({ error: "session expired" });
@@ -43,10 +44,10 @@ router.post("/:sessionId/files", async (req, res) => {
 
   broadcastToSession(sessionId, { type: "fileUploaded", data: att });
   res.json(att);
-});
+}));
 
 // multipart upload (public for mobile upload)
-router.post("/:sessionId/files-multipart", upload.single("file"), async (req, res) => {
+router.post("/:sessionId/files-multipart", upload.single("file"), asyncHandler(async (req, res) => {
   const { sessionId } = req.params;
   const session = await prisma.uploadSession.findUnique({ where: { id: sessionId } });
   if (!session || session.expireAt < new Date()) return res.status(400).json({ error: "session expired" });
@@ -71,6 +72,6 @@ router.post("/:sessionId/files-multipart", upload.single("file"), async (req, re
 
   broadcastToSession(sessionId, { type: "fileUploaded", data: att });
   res.json(att);
-});
+}));
 
 export default router;

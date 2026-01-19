@@ -1,5 +1,53 @@
 import { getToken, clearAuth } from '../utils/auth'
 
+type ApiErrorPayload = {
+  code?: number
+  message?: string
+  error?: string
+}
+
+function normalizeErrorMessage(error: unknown, fallback = '请求失败') {
+  if (error instanceof Error && error.message) return error.message
+  if (typeof error === 'string') return error
+  return fallback
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function getPayloadMessage(payload: unknown, fallback: string) {
+  if (isRecord(payload)) {
+    const message = payload.message || payload.error
+    if (typeof message === 'string' && message.trim()) return message
+  }
+  if (typeof payload === 'string' && payload.trim()) return payload
+  return fallback
+}
+
+function notifyError(message: string) {
+  if (typeof window === 'undefined') {
+    console.error(message)
+    return
+  }
+  window.alert(message)
+}
+
+function ensureUnhandledRejectionHandler() {
+  if (typeof window === 'undefined') return
+  const key = '__apiUnhandledRejectionHandler__'
+  const win = window as typeof window & { [key: string]: boolean }
+  if (win[key]) return
+  win[key] = true
+  window.addEventListener('unhandledrejection', (event) => {
+    const message = normalizeErrorMessage(event.reason, '请求失败')
+    notifyError(message)
+    event.preventDefault()
+  })
+}
+
+ensureUnhandledRejectionHandler()
+
 async function rawRequest(url: string, init?: RequestInit): Promise<Response> {
   const token = getToken()
   const headers: Record<string, string> = {
@@ -8,19 +56,56 @@ async function rawRequest(url: string, init?: RequestInit): Promise<Response> {
 
   if (token) headers['Authorization'] = `Bearer ${token}`
 
-  const res = await fetch(url, { ...init, headers })
-  if (res.status === 401) {
+  try {
+    return await fetch(url, { ...init, headers })
+  } catch (error) {
+    const message = normalizeErrorMessage(error, '网络异常，请检查后端服务是否可用')
+    notifyError(message)
+    throw new Error(message)
+  }
+}
+
+async function parseResponseBody(res: Response): Promise<unknown> {
+  const text = await res.text()
+  if (!text) return null
+  try {
+    return JSON.parse(text)
+  } catch {
+    return text
+  }
+}
+
+function handleAuthStatus(status: number, payload: unknown) {
+  const message = getPayloadMessage(payload, status === 401 ? '未登录或登录已过期' : '无权限访问')
+  notifyError(message)
+  if (status === 401 && typeof window !== 'undefined') {
     clearAuth()
     window.location.href = '/login'
-    throw new Error('UNAUTHORIZED')
   }
-  return res
 }
 
 async function jsonRequest<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await rawRequest(url, init)
-  if (!res.ok) throw new Error(await res.text())
-  return res.json()
+  const payload = await parseResponseBody(res)
+  const bodyCode = isRecord(payload) ? Number(payload.code) : NaN
+
+  if (res.status === 401 || res.status === 403) {
+    handleAuthStatus(res.status, payload)
+    throw new Error(getPayloadMessage(payload, `HTTP ${res.status}`))
+  }
+
+  if (bodyCode === 401 || bodyCode === 403) {
+    handleAuthStatus(bodyCode, payload)
+    throw new Error(getPayloadMessage(payload, `HTTP ${bodyCode}`))
+  }
+
+  if (!res.ok) {
+    const message = getPayloadMessage(payload, `HTTP ${res.status}`)
+    notifyError(message)
+    throw new Error(message)
+  }
+
+  return payload as T
 }
 
 export async function apiGet<T>(url: string): Promise<T> {

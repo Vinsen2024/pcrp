@@ -1,5 +1,6 @@
 import express from "express";
 import { prisma } from "../services/prisma.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
 
 const router = express.Router();
 
@@ -9,7 +10,7 @@ function toInt(v, def) {
 }
 
 // GET /api/tasks
-router.get("/", async (req, res) => {
+router.get("/", asyncHandler(async (req, res) => {
   const taskType = (req.query.taskType || "").toString();
   const source = (req.query.source || "").toString();
   const status = (req.query.status || "").toString();
@@ -41,11 +42,18 @@ router.get("/", async (req, res) => {
     }
   }
 
+  const statusFilter =
+    status === "PENDING"
+      ? { in: ["PENDING", "IN_PROGRESS"] }
+      : status
+      ? status
+      : undefined;
+
   const where = {
     AND: [
       taskType ? { taskType } : {},
       source ? { source } : {},
-      status ? { status } : {},
+      statusFilter ? { status: statusFilter } : {},
       isbn ? { isbn: { contains: isbn } } : {},
       isbnFilterList ? { isbn: { in: isbnFilterList } } : {}
     ]
@@ -103,10 +111,10 @@ router.get("/", async (req, res) => {
   }));
 
   res.json({ page, pageSize, total, items });
-});
+}));
 
 // GET /api/tasks/:taskId
-router.get("/:taskId", async (req, res) => {
+router.get("/:taskId", asyncHandler(async (req, res) => {
   const taskId = Number(req.params.taskId);
   const task = await prisma.reviewTask.findUnique({ where: { id: taskId } });
   if (!task) return res.status(404).json({ error: "task not found" });
@@ -133,10 +141,10 @@ router.get("/:taskId", async (req, res) => {
     createdAt: task.createdAt,
     latestRecord: null,
   });
-});
+}));
 
 // GET /api/tasks/:taskId/attachments
-router.get("/:taskId/attachments", async (req, res) => {
+router.get("/:taskId/attachments", asyncHandler(async (req, res) => {
   const taskId = Number(req.params.taskId);
   const task = await prisma.reviewTask.findUnique({ where: { id: taskId } });
   if (!task) return res.status(404).json({ error: "task not found" });
@@ -167,10 +175,10 @@ router.get("/:taskId/attachments", async (req, res) => {
   });
 
   res.json(attachments);
-});
+}));
 
 // DELETE /api/tasks/:taskId/attachments/:attachmentId
-router.delete("/:taskId/attachments/:attachmentId", async (req, res) => {
+router.delete("/:taskId/attachments/:attachmentId", asyncHandler(async (req, res) => {
   const taskId = Number(req.params.taskId);
   const attachmentId = Number(req.params.attachmentId);
   const task = await prisma.reviewTask.findUnique({ where: { id: taskId } });
@@ -199,12 +207,12 @@ router.delete("/:taskId/attachments/:attachmentId", async (req, res) => {
 
   await prisma.reviewAttachment.delete({ where: { id: attachmentId } });
   res.json({ ok: true });
-});
+}));
 
 // POST /api/tasks/:taskId/lock
-router.post("/:taskId/lock", async (req, res) => {
+router.post("/:taskId/lock", asyncHandler(async (req, res) => {
   const taskId = Number(req.params.taskId);
-  const userId = req.user.id;
+  const userId = String(req.user.id);
 
   const task = await prisma.reviewTask.findUnique({ where: { id: taskId } });
   if (!task) return res.status(404).json({ error: "task not found" });
@@ -219,12 +227,12 @@ router.post("/:taskId/lock", async (req, res) => {
   });
 
   res.json({ ok: true, lockedBy: updated.lockedBy, lockedAt: updated.lockedAt });
-});
+}));
 
 // POST /api/tasks/:taskId/unlock
-router.post("/:taskId/unlock", async (req, res) => {
+router.post("/:taskId/unlock", asyncHandler(async (req, res) => {
   const taskId = Number(req.params.taskId);
-  const userId = req.user.id;
+  const userId = String(req.user.id);
 
   const task = await prisma.reviewTask.findUnique({ where: { id: taskId } });
   if (!task) return res.status(404).json({ error: "task not found" });
@@ -239,12 +247,12 @@ router.post("/:taskId/unlock", async (req, res) => {
   });
 
   res.json({ ok: true });
-});
+}));
 
 // POST /api/tasks/:taskId/submit
-router.post("/:taskId/submit", async (req, res) => {
+router.post("/:taskId/submit", asyncHandler(async (req, res) => {
   const taskId = Number(req.params.taskId);
-  const userId = req.user.id;
+  const userId = String(req.user.id);
 
   const task = await prisma.reviewTask.findUnique({ where: { id: taskId } });
   if (!task) return res.status(404).json({ error: "task not found" });
@@ -401,6 +409,6 @@ router.post("/:taskId/submit", async (req, res) => {
   });
 
   res.json({ ok: true, record: { id: record.id, taskId, isbn: task.isbn, decision: record.decision, humanResult: record.humanResult, reviewer: record.reviewer, createdAt: record.createdAt } });
-});
+}));
 
 export default router;
