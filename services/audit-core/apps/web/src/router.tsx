@@ -13,6 +13,7 @@ import { PlatformMasterDataPage } from './ui/pages/PlatformMasterDataPage'
 import { ConfigCenterPage } from './ui/pages/ConfigCenterPage'
 import { AccountManagementPage } from './ui/pages/AccountManagementPage'
 import { PlatformRiskFactorsPage, UserSensitiveElementsPage } from './ui/pages/RiskFactorsPage'
+import { ExtensionsPanelPage } from './ui/pages/ExtensionsPanelPage'
 import { RequireAuth } from './router/RequireAuth'
 import { RequireOps } from './router/RequireOps'
 import { RequireTenantUser } from './router/RequireTenantUser'
@@ -50,6 +51,7 @@ export function AppRouter() {
             <Route path="config-center" element={<ConfigCenterPage />} />
             <Route path="risk-factors" element={<PlatformRiskFactorsPage />} />
             <Route path="book-metadata" element={<PlatformMasterDataPage />} />
+            <Route path="extensions" element={<ExtensionsPanelPage />} />
           </Route>
         </Route>
 

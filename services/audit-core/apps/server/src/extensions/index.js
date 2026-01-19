@@ -7,15 +7,30 @@ import platformBooks from "../../../../../extensions/platform-master-data/router
 import dashboard from "../../../../../extensions/dashboard/router.js";
 import vectorFilter from "../../../../../extensions/vector-filter/router.js";
 
+export const EXTENSIONS_REGISTRY = [
+  { serviceName: "ai", path: "/ai", entitlement: "AI" },
+  { serviceName: "platform-books", path: "/platform-books", entitlement: "PLATFORM_MASTER_DATA" },
+  { serviceName: "dashboard", path: "/dashboard", entitlement: "DASHBOARD" },
+  { serviceName: "vector-filter", path: "/vector-filter", entitlement: "VECTOR_FILTER" },
+];
+
+const EXTENSION_ROUTERS = {
+  ai,
+  "platform-books": platformBooks,
+  dashboard,
+  "vector-filter": vectorFilter,
+};
+
 export const mountExtensions = () => {
   const router = express.Router();
 
   router.use(authMiddleware);
 
-  router.use("/ai", requireEntitlement("AI"), ai);
-  router.use("/platform-books", requireEntitlement("PLATFORM_MASTER_DATA"), platformBooks);
-  router.use("/dashboard", requireEntitlement("DASHBOARD"), dashboard);
-  router.use("/vector-filter", requireEntitlement("VECTOR_FILTER"), vectorFilter);
+  EXTENSIONS_REGISTRY.forEach(({ serviceName, path, entitlement }) => {
+    const handler = EXTENSION_ROUTERS[serviceName];
+    if (!handler) return;
+    router.use(path, requireEntitlement(entitlement), handler);
+  });
 
   return router;
 };
