@@ -27,7 +27,10 @@ router.get("/", async (req, res) => {
   const tenantIdQuery = Number(req.query.tenantId);
   const isOps = req.user.role === "ADMIN" || req.user.role === "OPS";
   const tenantId = isOps ? (Number.isFinite(tenantIdQuery) ? tenantIdQuery : null) : req.user.tenantId;
-  const where = tenantId ? { tenantId } : {};
+  const where = {
+    ...(tenantId ? { tenantId } : {}),
+    ...(req.user.role === "TENANT_ADMIN" ? { role: { in: Array.from(TENANT_ALLOWED_ROLES) } } : {})
+  };
 
   const users = await prisma.user.findMany({
     where,
