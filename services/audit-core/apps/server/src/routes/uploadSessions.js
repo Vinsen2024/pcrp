@@ -13,6 +13,20 @@ router.post("/", async (req, res) => {
   const boundTaskId = Number(taskId);
   if (!Number.isFinite(boundTaskId)) return res.status(400).json({ error: "taskId required" });
 
+  const now = new Date();
+  const existing = await prisma.uploadSession.findFirst({
+    where: {
+      boundTaskId,
+      expireAt: { gt: now }
+    },
+    orderBy: { createdAt: "desc" }
+  });
+  if (existing) {
+    const baseUrl = process.env.PUBLIC_BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
+    const mobileUrl = `${baseUrl}/m/upload?sessionId=${existing.id}`;
+    return res.json({ sessionId: existing.id, mobileUrl, expireAt: existing.expireAt });
+  }
+
   const sessionId = uuidv4();
   const expireAt = new Date(Date.now() + 10 * 60 * 1000);
 

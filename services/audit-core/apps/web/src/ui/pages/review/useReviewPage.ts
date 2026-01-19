@@ -56,6 +56,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   const [uploadSession, setUploadSession] = useState<UploadSessionResp | null>(null)
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [uploading, setUploading] = useState(false)
+  const [uploadErr, setUploadErr] = useState('')
   const [platformEnabled, setPlatformEnabled] = useState(false)
   const [platformInfo, setPlatformInfo] = useState<PlatformBookResponse | null>(null)
   const [platformLoading, setPlatformLoading] = useState(false)
@@ -407,7 +408,11 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   }
 
   async function uploadLocal(file: File | null) {
-    if (!file || !uploadSession || !task) return
+    if (!file || !task) return
+    if (!uploadSession) {
+      setErr('缺少上传会话，请重新生成二维码后再上传。')
+      return
+    }
     setUploading(true)
     try {
       const base64 = await fileToDataUrl(file)
@@ -423,6 +428,17 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
       setErr(getErrorMessage(error, '上传失败'))
     } finally {
       setUploading(false)
+    }
+  }
+
+  async function reloadUploadSession() {
+    if (!taskId) return
+    try {
+      const us = await apiPost<UploadSessionResp>('/api/upload-sessions', { taskId: Number(taskId) })
+      setUploadSession(us)
+      setUploadErr('')
+    } catch (error) {
+      setUploadErr(getErrorMessage(error, '创建上传会话失败'))
     }
   }
 
@@ -553,6 +569,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     uploadSession,
     attachments,
     uploading,
+    uploadErr,
     platformEnabled,
     platformInfo,
     platformLoading,
@@ -609,6 +626,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     submit,
     togglePlatformEnhancement,
     uploadLocal,
+    reloadUploadSession,
     deleteAttachment,
     refreshMachineData,
     runMachineReview,

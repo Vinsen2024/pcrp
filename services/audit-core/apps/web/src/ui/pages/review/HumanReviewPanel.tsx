@@ -38,6 +38,8 @@ type HumanReviewPanelProps = {
   onUploadLocal: (file: File | null) => Promise<void>
   onDeleteAttachment: (attachmentId: number) => Promise<void>
   uploading: boolean
+  uploadErr: string
+  onCreateUploadSession: () => void
   saving: boolean
   onSubmit: () => void
   hasMachineReview: boolean
@@ -78,6 +80,8 @@ export function HumanReviewPanel({
   onUploadLocal,
   onDeleteAttachment,
   uploading,
+  uploadErr,
+  onCreateUploadSession,
   saving,
   onSubmit,
   hasMachineReview,
@@ -352,12 +356,18 @@ export function HumanReviewPanel({
             <button className="primary" disabled={!pendingFile || uploading || !uploadSession} onClick={handleUpload}>
               {uploading ? '上传中…' : '上传'}
             </button>
+            {!uploadSession && (
+              <button type="button" onClick={onCreateUploadSession}>
+                生成二维码
+              </button>
+            )}
             {uploadSession && (
               <div style={{ marginLeft: 'auto' }} className="small">
                 会话有效期至：{new Date(uploadSession.expireAt).toLocaleTimeString()}
               </div>
             )}
           </div>
+          {uploadErr && <div className="small" style={{ marginTop: 6, color: '#b42318' }}>{uploadErr}</div>}
           {pendingFile && <div className="small" style={{ marginTop: 6 }}>待上传：{pendingFile.name}</div>}
 
           {uploadSession && (
