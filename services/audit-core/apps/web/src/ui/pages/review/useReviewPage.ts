@@ -210,15 +210,6 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
       if (cancelled) return
       setErr((prev) => prev || message)
     }
-    async function createUploadSession(currentTaskId: number) {
-      setUploadErr('')
-      try {
-        const us = await apiPost<UploadSessionResp>('/api/upload-sessions', { taskId: currentTaskId })
-        if (!cancelled) setUploadSession(us)
-      } catch (error) {
-        if (!cancelled) setUploadErr(getErrorMessage(error, '创建上传会话失败'))
-      }
-    }
     async function init() {
       if (!taskId) return
       setErr('')
@@ -235,8 +226,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
       }
       if (cancelled) return
       setTask(t)
-      const platformFeatureEnabled = platformEntitlement ? platformEntitlement.enabled : true
-      setPlatformEnabled(Boolean(t.usePlatformData) && platformFeatureEnabled)
+      setPlatformEnabled(Boolean(t.usePlatformData))
       if (t.usePlatformData) {
         const stored = readPlatformMeta(t.isbn)
         if (stored?.updatedAt) setPlatformUpdatedAt(stored.updatedAt)
@@ -255,7 +245,12 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
         reportError(getErrorMessage(error, '锁定审读任务失败'))
       }
 
-      await createUploadSession(Number(taskId))
+      try {
+        const us = await apiPost<UploadSessionResp>('/api/upload-sessions', { taskId: Number(taskId) })
+        if (!cancelled) setUploadSession(us)
+      } catch (error) {
+        reportError(getErrorMessage(error, '创建上传会话失败'))
+      }
 
       try {
         const attachmentsResp = await apiGet<Attachment[]>(`/api/tasks/${taskId}/attachments`)
@@ -319,8 +314,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
         })
         .catch(() => {})
 
-      const platformFeatureAllowed = platformEntitlement ? platformEntitlement.enabled : true
-      if (t.usePlatformData && platformFeatureAllowed) {
+      if (t.usePlatformData) {
         setPlatformLoading(true)
         try {
           const platform = await apiGet<PlatformBookResponse>(`/api/platform-books/${encodeURIComponent(t.isbn)}?taskId=${t.id}`)
