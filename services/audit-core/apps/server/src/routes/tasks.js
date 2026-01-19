@@ -212,7 +212,7 @@ router.delete("/:taskId/attachments/:attachmentId", asyncHandler(async (req, res
 // POST /api/tasks/:taskId/lock
 router.post("/:taskId/lock", asyncHandler(async (req, res) => {
   const taskId = Number(req.params.taskId);
-  const userId = req.user.id;
+  const userId = String(req.user.id);
 
   const task = await prisma.reviewTask.findUnique({ where: { id: taskId } });
   if (!task) return res.status(404).json({ error: "task not found" });
@@ -232,7 +232,7 @@ router.post("/:taskId/lock", asyncHandler(async (req, res) => {
 // POST /api/tasks/:taskId/unlock
 router.post("/:taskId/unlock", asyncHandler(async (req, res) => {
   const taskId = Number(req.params.taskId);
-  const userId = req.user.id;
+  const userId = String(req.user.id);
 
   const task = await prisma.reviewTask.findUnique({ where: { id: taskId } });
   if (!task) return res.status(404).json({ error: "task not found" });
@@ -252,7 +252,7 @@ router.post("/:taskId/unlock", asyncHandler(async (req, res) => {
 // POST /api/tasks/:taskId/submit
 router.post("/:taskId/submit", asyncHandler(async (req, res) => {
   const taskId = Number(req.params.taskId);
-  const userId = req.user.id;
+  const userId = String(req.user.id);
 
   const task = await prisma.reviewTask.findUnique({ where: { id: taskId } });
   if (!task) return res.status(404).json({ error: "task not found" });
