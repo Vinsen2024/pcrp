@@ -22,15 +22,18 @@ services:
       - sh
       - -c
       - |
-        # 1. 强制跳到根目录安装依赖
-        cd /app && npm install
+        # 1. 强制安装依赖并铺平软链接
+        cd /app && npm install --install-links
         
-        # 2. 在根目录视角下生成 Prisma (解决路径找不到 schema 的问题)
+        # 2. 生成 Prisma 客户端
         cd /app && npx prisma@6 generate --schema services/audit-core/apps/server/prisma/schema.prisma
         cd /app && npx prisma@6 db push --schema services/audit-core/apps/server/prisma/schema.prisma
         
-        # 3. 核心修复：回到根目录启动 nodemon
-        # 这样 node 会从 /app 开始找依赖，且路径 services/audit-core/... 就能对上了
+        # 3. 终极一招：直接在报错的目录下安装 express 的链接（物理解决）
+        mkdir -p /app/services/extensions/ai/node_modules
+        ln -sfn /app/node_modules/express /app/services/extensions/ai/node_modules/express
+        
+        # 4. 启动程序
         cd /app && npx nodemon \
           --watch services/audit-core/apps/server \
           --watch services/extensions \
