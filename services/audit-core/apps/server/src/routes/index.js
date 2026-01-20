@@ -20,6 +20,8 @@ import userSensitiveMatrix from "./userSensitiveMatrix.js";
 import platformSensitiveMatrix from "./platformSensitiveMatrix.js";
 import entitlements from "./entitlements.js";
 import ops from "./ops.js";
+import termGroups from "./termGroups.js";
+import patterns from "./patterns.js";
 
 const router = express.Router();
 
@@ -48,5 +50,7 @@ router.use("/user/sensitive-matrix", userSensitiveMatrix);
 router.use("/platform/sensitive-matrix", platformSensitiveMatrix);
 router.use("/entitlements", entitlements);
 router.use("/ops", ops);
+router.use("/term-groups", termGroups);
+router.use("/patterns", patterns);
 
 export default router;
