@@ -22,18 +22,21 @@ services:
       - sh
       - -c
       - |
-        # 1. 强制安装依赖并铺平软链接
-        cd /app && npm install --install-links
+        # 1. 确保主目录依赖安装
+        cd /app && npm install
         
-        # 2. 生成 Prisma 客户端
+        # 2. 物理建立链接（核心修复）：让 AI 模块强制看到 express
+        # 我们直接把根目录的 node_modules 链接到扩展模块的同级
+        mkdir -p /app/services/extensions/ai/node_modules
+        ln -sfn /app/node_modules/express /app/services/extensions/ai/node_modules/express
+        # 如果还有其他依赖报错，可以直接链接整个 node_modules (慎用，先试 express)
+        # ln -sfn /app/node_modules /app/services/extensions/ai/node_modules
+
+        # 3. 生成 Prisma 客户端
         cd /app && npx prisma@6 generate --schema services/audit-core/apps/server/prisma/schema.prisma
         cd /app && npx prisma@6 db push --schema services/audit-core/apps/server/prisma/schema.prisma
         
-        # 3. 终极一招：直接在报错的目录下安装 express 的链接（物理解决）
-        mkdir -p /app/services/extensions/ai/node_modules
-        ln -sfn /app/node_modules/express /app/services/extensions/ai/node_modules/express
-        
-        # 4. 启动程序
+        # 4. 启动 nodemon
         cd /app && npx nodemon \
           --watch services/audit-core/apps/server \
           --watch services/extensions \
