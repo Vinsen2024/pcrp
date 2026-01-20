@@ -15,6 +15,25 @@ const getStringValue = (value: unknown): string | undefined => {
   return undefined
 }
 
+export type MachineReviewContext = {
+  patternId?: number
+  patternName?: string
+  tag?: string
+  score?: number
+  segmentIndex?: number
+  segmentSource?: string
+  highlights?: Array<{ term: string; start: number; end: number }>
+}
+
+export function parseMachineContext(raw?: string | null): MachineReviewContext | null {
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as MachineReviewContext
+  } catch {
+    return null
+  }
+}
+
 export function getErrorMessage(error: unknown, fallback = '请求失败') {
   if (error instanceof Error && error.message) return error.message
   if (isString(error)) return error
