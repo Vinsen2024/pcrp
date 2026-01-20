@@ -2534,7 +2534,27 @@ function RiskFactorsBase({
                         <div key={`${finding.term}-${index}`}>
                           <div className="small">
                             {finding.category} · {context?.patternName || finding.variant || '-'} · {finding.term} · 分数 {context?.score ?? '-'}
+                            {context?.suppressed ? (
+                              <span
+                                style={{
+                                  marginLeft: 8,
+                                  padding: '2px 6px',
+                                  borderRadius: 999,
+                                  background: '#EBECF0',
+                                  color: '#5E6C84',
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                }}
+                              >
+                                已排除
+                              </span>
+                            ) : null}
                           </div>
+                          {context?.suppressed && context?.suppressedReason ? (
+                            <div className="small muted" style={{ marginTop: 4 }}>
+                              排除原因：{context.suppressedReason}
+                            </div>
+                          ) : null}
                           <div className="small muted">
                             {renderHighlightedText(patternTestText, highlights)}
                           </div>

@@ -111,6 +111,36 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
     || (selectedFinding?.offsetStart !== null && selectedFinding?.offsetEnd !== null
       ? [{ term: selectedFinding.term, start: selectedFinding.offsetStart ?? 0, end: selectedFinding.offsetEnd ?? 0 }]
       : [])
+  const parameterRows = useMemo(() => {
+    if (!activeFindingContext) return []
+    const rows: Array<{ label: string; value: string }> = []
+    if (activeFindingContext.patternType === 'near') {
+      if (activeFindingContext.distance !== undefined && activeFindingContext.distance !== null) {
+        rows.push({ label: 'distance', value: String(activeFindingContext.distance) })
+      }
+      if (activeFindingContext.scope) {
+        rows.push({ label: 'scope', value: activeFindingContext.scope })
+      }
+      if (activeFindingContext.anchorGroupId !== undefined && activeFindingContext.anchorGroupId !== null) {
+        rows.push({ label: 'anchorGroupId', value: String(activeFindingContext.anchorGroupId) })
+      }
+      if (activeFindingContext.contextGroupId !== undefined && activeFindingContext.contextGroupId !== null) {
+        rows.push({ label: 'contextGroupId', value: String(activeFindingContext.contextGroupId) })
+      }
+      if (activeFindingContext.excludeGroupId !== undefined && activeFindingContext.excludeGroupId !== null) {
+        rows.push({ label: 'excludeGroupId', value: String(activeFindingContext.excludeGroupId) })
+      }
+      if (activeFindingContext.excludeDistance !== undefined && activeFindingContext.excludeDistance !== null) {
+        rows.push({ label: 'excludeDistance', value: String(activeFindingContext.excludeDistance) })
+      }
+    }
+    if (activeFindingContext.patternType === 'simple_hit') {
+      if (activeFindingContext.termGroupId !== undefined && activeFindingContext.termGroupId !== null) {
+        rows.push({ label: 'termGroupId', value: String(activeFindingContext.termGroupId) })
+      }
+    }
+    return rows
+  }, [activeFindingContext])
 
   return (
     <div className="card">
@@ -201,7 +231,32 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
               >
                 <div style={{ fontWeight: 600 }}>{finding.category}</div>
                 <div className="small muted">Pattern：{patternName}</div>
-                <div className="small muted">Term：{finding.term} · Score：{score}</div>
+                <div className="small muted">
+                  Term：{finding.term} · Score：{score}
+                  {context?.suppressed ? (
+                    <span
+                      style={{
+                        marginLeft: 8,
+                        padding: '2px 6px',
+                        borderRadius: 999,
+                        background: '#EBECF0',
+                        color: '#5E6C84',
+                        fontSize: 12,
+                        fontWeight: 600,
+                      }}
+                    >
+                      已排除
+                    </span>
+                  ) : null}
+                </div>
+                {context?.suppressed && context?.suppressedReason ? (
+                  <details style={{ marginTop: 6 }}>
+                    <summary className="small muted">查看排除原因</summary>
+                    <div className="small" style={{ marginTop: 4, color: '#5E6C84' }}>
+                      {context.suppressedReason}
+                    </div>
+                  </details>
+                ) : null}
               </button>
             )
           })}
@@ -214,6 +269,21 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
           <div className="small" style={{ lineHeight: 1.6 }}>
             {renderHighlightedText(props.segmentText || '', highlights)}
           </div>
+          {activeFindingContext?.suppressed ? (
+            <div className="small" style={{ marginTop: 8, color: '#5E6C84' }}>
+              已排除：{activeFindingContext.suppressedReason || '未提供原因'}
+            </div>
+          ) : null}
+          {parameterRows.length > 0 ? (
+            <div style={{ marginTop: 8 }}>
+              <div className="small muted">规则参数</div>
+              {parameterRows.map((row) => (
+                <div key={row.label} className="small">
+                  {row.label}：{row.value}
+                </div>
+              ))}
+            </div>
+          ) : null}
           {activeFindingContext?.highlights?.length ? (
             <div style={{ marginTop: 8 }}>
               <div className="small muted">高亮详情</div>
