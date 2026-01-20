@@ -4,38 +4,39 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
     restart: unless-stopped
+    # 删除了 NODE_OPTIONS 和 NODE_PATH，防止干扰 npm 工具
     environment:
       PORT: 3000
       PUBLIC_BASE_URL: "http://localhost:3000"
       DATABASE_URL: "file:./prisma/data/dev.db"
       JWT_SECRET: "change-me-to-a-long-random-string"
-      # 核心修复：强制 Node.js 全局搜索路径
-      NODE_PATH: "/app/node_modules:/app/services/audit-core/apps/server/node_modules"
-      # 关键参数：允许 Node 搜索符号链接并放宽模块解析限制
-      NODE_OPTIONS: "--preserve-symlinks --preserve-symlinks-main"
     ports:
       - "3000:3000"
     volumes:
       - ..:/app
-      # 关键：这行“匿名卷”能防止本地 node_modules 污染镜像环境
+      # 必须保留这一行，它是防止 Windows 污染 Linux 的防火墙
       - /app/node_modules
       - sqlite_data:/app/services/audit-core/apps/server/prisma/data
     entrypoint: 
       - sh
       - -c
       - |
-        # 进入项目根目录
+        # 强制清除可能干扰 npm 的环境变量
+        unset NODE_OPTIONS
+        unset NODE_PATH
+        
         cd /app
-        # 强制安装/修复依赖
+        echo ">>> Installing dependencies..."
         npm install
-        # 建立物理链接解决之前的 express 找不到问题
-        mkdir -p services/extensions/ai/node_modules
-        ln -sfn /app/node_modules/express services/extensions/ai/node_modules/express
-        # 运行数据库生成
-        npx prisma@6 generate --schema services/audit-core/apps/server/prisma/schema.prisma
-        npx prisma@6 db push --schema services/audit-core/apps/server/prisma/schema.prisma
-        # 启动后端
-        npx nodemon --watch services/audit-core/apps/server --watch services/extensions --exec 'node --experimental-specifier-resolution=node' services/audit-core/apps/server/src/index.js
+        
+        # 物理解决 express 找不到的问题：直接在根目录运行，不带长路径
+        echo ">>> Generating Prisma..."
+        cd services/audit-core/apps/server && npx prisma generate
+        npx prisma db push
+        
+        echo ">>> Starting App with Nodemon..."
+        # 关键：在子目录下启动，这样 express 就一定能找到
+        npx nodemon --watch . --watch ../../../extensions/ai --exec 'node --experimental-specifier-resolution=node' src/index.js
 
 volumes:
   sqlite_data:
