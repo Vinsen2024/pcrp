@@ -89,6 +89,53 @@ const platformTopicFactors = [
   { topic: '医疗健康语义分类', description: '医疗健康主题识别与规避', riskLevel: '中', linkedRules: '置信度 ≥ 0.78 提升风险等级' },
 ]
 
+const userTermGroups: TermGroup[] = [
+  {
+    id: 1,
+    name: '涉政词组',
+    description: '涉政人物、事件、组织相关敏感词。',
+    members: ['敏感词A', '敏感词B', '敏感词C'],
+  },
+  {
+    id: 2,
+    name: '宗教词组',
+    description: '涉及宗教组织与活动的敏感词。',
+    members: ['敏感词D', '敏感词E'],
+  },
+  {
+    id: 3,
+    name: '暴力词组',
+    description: '暴力、战争、极端行为词库。',
+    members: ['敏感词F', '敏感词G', '敏感词H'],
+  },
+]
+
+const userPatterns: PatternConfig[] = [
+  {
+    id: 1,
+    name: '涉政词组命中',
+    tag: '政治',
+    type: 'simple_hit',
+    enabled: true,
+    score: 85,
+    lastUpdated: '2024-08-02 11:12',
+    termGroupId: 1,
+  },
+  {
+    id: 2,
+    name: '宗教语境近邻',
+    tag: '宗教',
+    type: 'near',
+    enabled: true,
+    score: 72,
+    lastUpdated: '2024-08-01 09:44',
+    anchorGroupId: 2,
+    contextGroupId: 3,
+    distance: 20,
+    scope: 'sentence',
+  },
+]
+
 const userTriggerFields = [
   { field: '书名/副标题', reason: '直接影响主题与敏感词匹配', impact: '触发敏感词重跑' },
   { field: '作者/编者', reason: '关联主体风险画像', impact: '触发主体要素重算' },
@@ -205,7 +252,7 @@ const statusStyle: Record<string, React.CSSProperties> = {
 const pageSize = 5
 
 type Scope = 'user' | 'platform'
-type TabKey = 'subject' | 'content' | 'topic' | 'config' | 'list'
+type TabKey = 'subject' | 'content' | 'topic' | 'config' | 'list' | 'groups' | 'patterns'
 
 type SubjectFactor = {
   name: string
@@ -242,6 +289,44 @@ type ListConfig = {
   items: BookItem[]
 }
 
+type TermGroup = {
+  id: number
+  name: string
+  description?: string
+  members: string[]
+}
+
+type PatternType = 'simple_hit' | 'near'
+type PatternScope = 'sentence'
+
+type PatternConfig = {
+  id: number
+  name: string
+  tag: string
+  type: PatternType
+  enabled: boolean
+  score: number
+  lastUpdated: string
+  termGroupId?: number
+  anchorGroupId?: number
+  contextGroupId?: number
+  distance?: number
+  scope?: PatternScope
+}
+
+type PatternDraft = {
+  name: string
+  tag: string
+  type: PatternType
+  enabled: boolean
+  score: number
+  termGroupId?: number
+  anchorGroupId?: number
+  contextGroupId?: number
+  distance: number
+  scope: PatternScope
+}
+
 type MatrixItem = { id: number; term: string }
 type MatrixRule = { id: number; slop: number; enabled: boolean }
 type MatrixGroup = {
@@ -269,6 +354,8 @@ const tabLabels: Record<TabKey, string> = {
   topic: '主题要素',
   config: '要素配置',
   list: '名单管理',
+  groups: '词组管理',
+  patterns: '模式规则',
 }
 
 const platformTabLabels: Record<TabKey, string> = {
@@ -277,6 +364,8 @@ const platformTabLabels: Record<TabKey, string> = {
   topic: '主题/语义规则',
   config: '平台策略配置',
   list: '名单管理',
+  groups: '敏感词组',
+  patterns: '模式规则',
 }
 
 const includesSearch = (value: string, keyword: string) => value.toLowerCase().includes(keyword.toLowerCase())
@@ -747,7 +836,10 @@ function RiskFactorsBase({
   const [userSubjectData, setUserSubjectData] = useState<SubjectFactor[]>(userSubjectFactors)
   const [userTopicData, setUserTopicData] = useState<TopicFactor[]>(userTopicFactors)
   const [userListData, setUserListData] = useState<ListConfig[]>(userLists)
+  const [termGroups, setTermGroups] = useState<TermGroup[]>(userTermGroups)
+  const [patterns, setPatterns] = useState<PatternConfig[]>(userPatterns)
   const [selectedListId, setSelectedListId] = useState<number | null>(userLists[0]?.id ?? null)
+  const [selectedGroupId, setSelectedGroupId] = useState<number | null>(userTermGroups[0]?.id ?? null)
   const [subjectDraft, setSubjectDraft] = useState({
     subjectType: '作者',
     name: '',
@@ -787,6 +879,23 @@ function RiskFactorsBase({
   const [configQuery, setConfigQuery] = useState('')
   const [listQuery, setListQuery] = useState('')
   const [bookQuery, setBookQuery] = useState('')
+  const [groupQuery, setGroupQuery] = useState('')
+  const [groupDraft, setGroupDraft] = useState({ name: '', description: '' })
+  const [memberQuery, setMemberQuery] = useState('')
+  const [patternModalOpen, setPatternModalOpen] = useState(false)
+  const [patternEditing, setPatternEditing] = useState<PatternConfig | null>(null)
+  const [patternDraft, setPatternDraft] = useState<PatternDraft>({
+    name: '',
+    tag: '',
+    type: 'simple_hit',
+    enabled: true,
+    score: 60,
+    termGroupId: userTermGroups[0]?.id,
+    anchorGroupId: userTermGroups[0]?.id,
+    contextGroupId: userTermGroups[1]?.id ?? userTermGroups[0]?.id,
+    distance: 20,
+    scope: 'sentence',
+  })
   const [subjectPage, setSubjectPage] = useState(1)
   const [contentPage, setContentPage] = useState(1)
   const [topicPage, setTopicPage] = useState(1)
@@ -802,7 +911,9 @@ function RiskFactorsBase({
   const riskRules = scope === 'user' ? userRiskRules : platformRiskRules
   const reviewsBinding = scope === 'user' ? userReviewsBinding : platformReviewsBinding
   const currentTabLabels = scope === 'user' ? tabLabels : platformTabLabels
-  const availableTabs: TabKey[] = scope === 'user' ? ['content', 'subject', 'topic', 'list', 'config'] : ['content', 'subject', 'topic', 'config']
+  const availableTabs: TabKey[] = scope === 'user'
+    ? ['content', 'subject', 'topic', 'groups', 'patterns', 'list', 'config']
+    : ['content', 'subject', 'topic', 'config']
 
   useEffect(() => {
     if (activeTab && activeTab !== tab) {
@@ -866,6 +977,7 @@ function RiskFactorsBase({
   }, [configQuery, riskRules])
 
   const selectedList = useMemo(() => userListData.find((item) => item.id === selectedListId) || null, [selectedListId, userListData])
+  const selectedGroup = useMemo(() => termGroups.find((item) => item.id === selectedGroupId) || null, [selectedGroupId, termGroups])
 
   const filteredLists = useMemo(() => {
     if (!listQuery) return userListData
@@ -875,6 +987,15 @@ function RiskFactorsBase({
       || includesSearch(item.ruleAction, listQuery)
     ))
   }, [listQuery, userListData])
+
+  const filteredGroups = useMemo(() => {
+    if (!groupQuery) return termGroups
+    return termGroups.filter((item) => (
+      includesSearch(item.name, groupQuery)
+      || includesSearch(item.description ?? '', groupQuery)
+      || item.members.some((member) => includesSearch(member, groupQuery))
+    ))
+  }, [groupQuery, termGroups])
 
   const filteredBookItems = useMemo(() => {
     if (!selectedList) return []
@@ -1172,6 +1293,168 @@ function RiskFactorsBase({
     setBookDraft({ isbn: '', title: '', author: '', publisher: '', publishDate: '' })
     alert('书目已添加')
   }
+
+  const createPatternDraft = (seed: Partial<PatternDraft> = {}): PatternDraft => ({
+    name: '',
+    tag: '',
+    type: 'simple_hit',
+    enabled: true,
+    score: 60,
+    termGroupId: termGroups[0]?.id,
+    anchorGroupId: termGroups[0]?.id,
+    contextGroupId: termGroups[1]?.id ?? termGroups[0]?.id,
+    distance: 20,
+    scope: 'sentence',
+    ...seed,
+  })
+
+  const handleCreateGroup = () => {
+    if (!canManage) {
+      alert('子账号仅可查看，无法维护敏感词组。')
+      return
+    }
+    const name = groupDraft.name.trim()
+    if (!name) {
+      alert('请填写 Group 名称')
+      return
+    }
+    const nextId = Math.max(0, ...termGroups.map((item) => item.id)) + 1
+    const nextGroup: TermGroup = {
+      id: nextId,
+      name,
+      description: groupDraft.description.trim(),
+      members: [],
+    }
+    setTermGroups((prev) => [nextGroup, ...prev])
+    setSelectedGroupId(nextId)
+    setGroupDraft({ name: '', description: '' })
+  }
+
+  const handleAddMember = () => {
+    if (!canManage) {
+      alert('子账号仅可查看，无法维护敏感词组。')
+      return
+    }
+    if (!selectedGroup) return
+    const nextMember = memberQuery.trim()
+    if (!nextMember) return
+    if (selectedGroup.members.includes(nextMember)) {
+      alert('该敏感词已存在于 Group 中。')
+      return
+    }
+    setTermGroups((prev) => prev.map((item) => (
+      item.id === selectedGroup.id ? { ...item, members: [nextMember, ...item.members] } : item
+    )))
+    setMemberQuery('')
+  }
+
+  const handleRemoveMember = (member: string) => {
+    if (!canManage) {
+      alert('子账号仅可查看，无法维护敏感词组。')
+      return
+    }
+    if (!selectedGroup) return
+    setTermGroups((prev) => prev.map((item) => (
+      item.id === selectedGroup.id ? { ...item, members: item.members.filter((value) => value !== member) } : item
+    )))
+  }
+
+  const openPatternBuilder = (pattern?: PatternConfig) => {
+    if (pattern) {
+      setPatternDraft(createPatternDraft({
+        name: pattern.name,
+        tag: pattern.tag,
+        type: pattern.type,
+        enabled: pattern.enabled,
+        score: pattern.score,
+        termGroupId: pattern.termGroupId,
+        anchorGroupId: pattern.anchorGroupId,
+        contextGroupId: pattern.contextGroupId,
+        distance: pattern.distance ?? 20,
+        scope: pattern.scope ?? 'sentence',
+      }))
+      setPatternEditing(pattern)
+    } else {
+      setPatternDraft(createPatternDraft())
+      setPatternEditing(null)
+    }
+    setPatternModalOpen(true)
+  }
+
+  const handleSavePattern = () => {
+    if (!canManage) {
+      alert('子账号仅可查看，无法维护 Pattern。')
+      return
+    }
+    if (!patternDraft.name.trim()) {
+      alert('请填写 Pattern 名称')
+      return
+    }
+    if (!patternDraft.tag.trim()) {
+      alert('请填写或选择 Tag')
+      return
+    }
+    const now = nowTimestamp()
+    if (patternEditing) {
+      setPatterns((prev) => prev.map((item) => (
+        item.id === patternEditing.id
+          ? {
+            ...item,
+            name: patternDraft.name.trim(),
+            tag: patternDraft.tag.trim(),
+            type: patternDraft.type,
+            enabled: patternDraft.enabled,
+            score: patternDraft.score,
+            termGroupId: patternDraft.termGroupId,
+            anchorGroupId: patternDraft.anchorGroupId,
+            contextGroupId: patternDraft.contextGroupId,
+            distance: patternDraft.distance,
+            scope: patternDraft.scope,
+            lastUpdated: now,
+          }
+          : item
+      )))
+    } else {
+      const nextId = Math.max(0, ...patterns.map((item) => item.id)) + 1
+      setPatterns((prev) => [
+        {
+          id: nextId,
+          name: patternDraft.name.trim(),
+          tag: patternDraft.tag.trim(),
+          type: patternDraft.type,
+          enabled: patternDraft.enabled,
+          score: patternDraft.score,
+          termGroupId: patternDraft.termGroupId,
+          anchorGroupId: patternDraft.anchorGroupId,
+          contextGroupId: patternDraft.contextGroupId,
+          distance: patternDraft.distance,
+          scope: patternDraft.scope,
+          lastUpdated: now,
+        },
+        ...prev,
+      ])
+    }
+    setPatternModalOpen(false)
+  }
+
+  const handleClosePatternBuilder = () => {
+    setPatternModalOpen(false)
+    setPatternEditing(null)
+  }
+
+  const resolveGroupName = (groupId?: number) => {
+    if (!groupId) return '未选择'
+    return termGroups.find((item) => item.id === groupId)?.name ?? '未选择'
+  }
+
+  const patternDescription = useMemo(() => {
+    const scoreText = `评分 ${patternDraft.score}`
+    const tagText = patternDraft.tag ? `标签 ${patternDraft.tag}` : '未设置标签'
+    if (patternDraft.type === 'simple_hit') {
+      return `当命中词组「${resolveGroupName(patternDraft.termGroupId)}」时，按${tagText}并${scoreText}。`
+    }
+    return `当锚点词组「${resolveGroupName(patternDraft.anchorGroupId)}」与上下文词组「${resolveGroupName(patternDraft.contextGroupId)}」在 ${patternDraft.scope} 范围内距离 ≤ ${patternDraft.distance} 时，按${tagText}并${scoreText}。`
+  }, [patternDraft, termGroups])
 
   useEffect(() => {
     setBookPage(1)
@@ -1600,6 +1883,293 @@ function RiskFactorsBase({
         </div>
       )}
 
+      {tab === 'groups' && scope === 'user' && (
+        <div className="card">
+          <div className="sectionTitle">敏感词组（Groups）</div>
+          <div className="small" style={{ marginBottom: 12 }}>
+            维护敏感词组以支撑 Pattern 规则，支持成员搜索与快速增删。
+          </div>
+          <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'minmax(240px, 1fr) minmax(0, 2fr)' }}>
+            <div className="card" style={{ background: '#F7F8FA' }}>
+              <div className="subTitle">Group 列表</div>
+              <input
+                placeholder="搜索 Group 或成员"
+                value={groupQuery}
+                onChange={(e) => setGroupQuery(e.target.value)}
+                style={{ marginBottom: 12 }}
+              />
+              <div style={{ display: 'grid', gap: 8 }}>
+                {filteredGroups.map((item) => (
+                  <button
+                    key={item.id}
+                    className={`tab ${selectedGroupId === item.id ? 'active' : ''}`}
+                    onClick={() => setSelectedGroupId(item.id)}
+                    style={{ textAlign: 'left' }}
+                  >
+                    <div style={{ fontWeight: 600 }}>{item.name}</div>
+                    <div className="small muted">成员 {item.members.length}</div>
+                  </button>
+                ))}
+                {filteredGroups.length === 0 && <div className="small muted">暂无匹配的 Group。</div>}
+              </div>
+              <div className="subTitle" style={{ marginTop: 16 }}>创建 Group</div>
+              <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <input
+                  placeholder="Group 名称"
+                  value={groupDraft.name}
+                  onChange={(e) => setGroupDraft((prev) => ({ ...prev, name: e.target.value }))}
+                  disabled={!canManage}
+                />
+                <input
+                  placeholder="描述（可选）"
+                  value={groupDraft.description}
+                  onChange={(e) => setGroupDraft((prev) => ({ ...prev, description: e.target.value }))}
+                  disabled={!canManage}
+                />
+                <button onClick={handleCreateGroup} disabled={!canManage}>创建</button>
+              </div>
+            </div>
+            <div className="card">
+              <div className="subTitle">Group 详情</div>
+              {selectedGroup ? (
+                <>
+                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <div>
+                      <div style={{ fontWeight: 600 }}>{selectedGroup.name}</div>
+                      <div className="small muted">{selectedGroup.description || '暂无描述'}</div>
+                    </div>
+                    <span className="small muted">成员 {selectedGroup.members.length}</span>
+                  </div>
+                  <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <input
+                      placeholder="搜索敏感词"
+                      value={memberQuery}
+                      onChange={(e) => setMemberQuery(e.target.value)}
+                      disabled={!canManage}
+                    />
+                    <button onClick={handleAddMember} disabled={!canManage}>加入</button>
+                  </div>
+                  <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
+                    {selectedGroup.members.map((member) => (
+                      <div
+                        key={member}
+                        className="row"
+                        style={{
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          background: '#F7F8FA',
+                          borderRadius: 8,
+                          padding: '6px 10px',
+                        }}
+                      >
+                        <span>{member}</span>
+                        <button onClick={() => handleRemoveMember(member)} disabled={!canManage}>移除</button>
+                      </div>
+                    ))}
+                    {selectedGroup.members.length === 0 && <div className="small muted">暂无成员，请通过搜索框加入。</div>}
+                  </div>
+                </>
+              ) : (
+                <div className="small muted">请选择左侧 Group 查看详情。</div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'patterns' && scope === 'user' && (
+        <div className="card">
+          <div className="sectionTitle">模式规则（Patterns）</div>
+          <div className="small" style={{ marginBottom: 12 }}>
+            基于敏感词组构建 Pattern 规则，支持 simple_hit 与 near 模式。
+          </div>
+          <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+            <button className="primary" onClick={() => openPatternBuilder()} disabled={!canManage}>新建 Pattern</button>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>name</th>
+                <th>tag</th>
+                <th>type</th>
+                <th>enabled</th>
+                <th>score</th>
+                <th>lastUpdated</th>
+              </tr>
+            </thead>
+            <tbody>
+              {patterns.map((item) => {
+                const enabledLabel = item.enabled ? '启用' : '停用'
+                return (
+                  <tr key={item.id}>
+                    <td>
+                      <div className="row" style={{ gap: 8 }}>
+                        <span>{item.name}</span>
+                        <button onClick={() => openPatternBuilder(item)} disabled={!canManage}>编辑</button>
+                      </div>
+                    </td>
+                    <td>{item.tag}</td>
+                    <td>{item.type}</td>
+                    <td><span className="badge" style={statusStyle[enabledLabel]}>{enabledLabel}</span></td>
+                    <td>{item.score}</td>
+                    <td>{item.lastUpdated}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {patternModalOpen && scope === 'user' ? (
+        <div className="modalMask" onMouseDown={handleClosePatternBuilder}>
+          <div className="modal" style={{ width: 'min(960px, 100%)' }} onMouseDown={(e) => e.stopPropagation()}>
+            <div className="modalHeader">
+              <div>
+                <div style={{ fontWeight: 900 }}>Pattern Builder</div>
+                <div className="small muted">{patternEditing ? '编辑 Pattern 规则' : '新建 Pattern 规则'}</div>
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                <button onClick={handleClosePatternBuilder}>取消</button>
+                <button className="primary" onClick={handleSavePattern} disabled={!canManage}>保存</button>
+              </div>
+            </div>
+            <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'minmax(0, 2fr) minmax(240px, 1fr)' }}>
+              <div style={{ display: 'grid', gap: 12 }}>
+                <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+                  <label style={{ flex: 1, minWidth: 220 }}>
+                    <div className="small">name</div>
+                    <input
+                      value={patternDraft.name}
+                      onChange={(e) => setPatternDraft((prev) => ({ ...prev, name: e.target.value }))}
+                      disabled={!canManage}
+                    />
+                  </label>
+                  <label style={{ flex: 1, minWidth: 220 }}>
+                    <div className="small">type</div>
+                    <select
+                      value={patternDraft.type}
+                      onChange={(e) => setPatternDraft((prev) => ({ ...prev, type: e.target.value as PatternType }))}
+                      disabled={!canManage}
+                    >
+                      <option value="simple_hit">simple_hit</option>
+                      <option value="near">near</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+                  <label style={{ flex: 1, minWidth: 220 }}>
+                    <div className="small">tag</div>
+                    <input
+                      list="pattern-tag-options"
+                      value={patternDraft.tag}
+                      onChange={(e) => setPatternDraft((prev) => ({ ...prev, tag: e.target.value }))}
+                      disabled={!canManage}
+                    />
+                    <datalist id="pattern-tag-options">
+                      <option value="政治" />
+                      <option value="宗教" />
+                      <option value="暴力" />
+                      <option value="社会" />
+                      <option value="安全" />
+                    </datalist>
+                  </label>
+                  <label style={{ flex: 1, minWidth: 220 }}>
+                    <div className="small">score</div>
+                    <input
+                      type="number"
+                      value={patternDraft.score}
+                      min={0}
+                      max={100}
+                      onChange={(e) => setPatternDraft((prev) => ({ ...prev, score: Number(e.target.value) }))}
+                      disabled={!canManage}
+                    />
+                  </label>
+                  <label style={{ flex: 1, minWidth: 220 }}>
+                    <div className="small">enabled</div>
+                    <select
+                      value={patternDraft.enabled ? '1' : '0'}
+                      onChange={(e) => setPatternDraft((prev) => ({ ...prev, enabled: e.target.value === '1' }))}
+                      disabled={!canManage}
+                    >
+                      <option value="1">启用</option>
+                      <option value="0">停用</option>
+                    </select>
+                  </label>
+                </div>
+                {patternDraft.type === 'simple_hit' ? (
+                  <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+                    <label style={{ flex: 1, minWidth: 220 }}>
+                      <div className="small">termGroup</div>
+                      <select
+                        value={patternDraft.termGroupId}
+                        onChange={(e) => setPatternDraft((prev) => ({ ...prev, termGroupId: Number(e.target.value) }))}
+                        disabled={!canManage}
+                      >
+                        {termGroups.map((item) => (
+                          <option key={item.id} value={item.id}>{item.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                ) : (
+                  <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+                    <label style={{ flex: 1, minWidth: 220 }}>
+                      <div className="small">anchorGroup</div>
+                      <select
+                        value={patternDraft.anchorGroupId}
+                        onChange={(e) => setPatternDraft((prev) => ({ ...prev, anchorGroupId: Number(e.target.value) }))}
+                        disabled={!canManage}
+                      >
+                        {termGroups.map((item) => (
+                          <option key={item.id} value={item.id}>{item.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label style={{ flex: 1, minWidth: 220 }}>
+                      <div className="small">contextGroup</div>
+                      <select
+                        value={patternDraft.contextGroupId}
+                        onChange={(e) => setPatternDraft((prev) => ({ ...prev, contextGroupId: Number(e.target.value) }))}
+                        disabled={!canManage}
+                      >
+                        {termGroups.map((item) => (
+                          <option key={item.id} value={item.id}>{item.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label style={{ flex: 1, minWidth: 220 }}>
+                      <div className="small">distance</div>
+                      <input
+                        type="number"
+                        value={patternDraft.distance}
+                        min={1}
+                        onChange={(e) => setPatternDraft((prev) => ({ ...prev, distance: Number(e.target.value) }))}
+                        disabled={!canManage}
+                      />
+                    </label>
+                    <label style={{ flex: 1, minWidth: 220 }}>
+                      <div className="small">scope</div>
+                      <select
+                        value={patternDraft.scope}
+                        onChange={(e) => setPatternDraft((prev) => ({ ...prev, scope: e.target.value as PatternScope }))}
+                        disabled={!canManage}
+                      >
+                        <option value="sentence">sentence</option>
+                      </select>
+                    </label>
+                  </div>
+                )}
+              </div>
+              <div className="card" style={{ background: '#F7F8FA', height: 'fit-content' }}>
+                <div className="subTitle">实时描述</div>
+                <div className="small">{patternDescription}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {tab === 'list' && scope === 'user' && (
         <div>
           <div className="card">
@@ -1919,6 +2489,8 @@ const userTabKeys: Record<string, TabKey> = {
   topic: 'topic',
   list: 'list',
   config: 'config',
+  groups: 'groups',
+  patterns: 'patterns',
 }
 
 export function UserSensitiveElementsPage() {
