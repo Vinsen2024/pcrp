@@ -19,12 +19,12 @@ services:
       - sqlite_data:/app/services/audit-core/apps/server/prisma/data
     # 核心：使用 --experimental-specifier-resolution 让 Node.js 更聪明地找文件
     command: >
+     command: >
       sh -c "
       npm install &&
-      npx prisma@6 generate &&
-      npx prisma@6 db push &&
-      npx nodemon --watch src --watch services --exec 'node --experimental-specifier-resolution=node' src/index.js
+      npx prisma@6 generate --schema apps/server/prisma/schema.prisma &&
+      npx prisma@6 db push --schema apps/server/prisma/schema.prisma &&
+      npx nodemon --watch apps/server --watch services --exec 'node --experimental-specifier-resolution=node' apps/server/src/index.js
       "
-
 volumes:
   sqlite_data:
