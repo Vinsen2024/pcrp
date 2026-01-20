@@ -842,6 +842,8 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
     ))
   }, [configQuery, riskRules])
 
+  const selectedList = useMemo(() => userListData.find((item) => item.id === selectedListId) || null, [selectedListId, userListData])
+
   const filteredLists = useMemo(() => {
     if (!listQuery) return userListData
     return userListData.filter((item) => (
@@ -850,8 +852,6 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
       || includesSearch(item.ruleAction, listQuery)
     ))
   }, [listQuery, userListData])
-
-  const selectedList = useMemo(() => userListData.find((item) => item.id === selectedListId) || null, [selectedListId, userListData])
 
   const filteredBookItems = useMemo(() => {
     if (!selectedList) return []
@@ -871,6 +871,7 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
   const ruleRows = filteredRiskRules.slice((rulePage - 1) * pageSize, rulePage * pageSize)
   const listRows = filteredLists.slice((listPage - 1) * pageSize, listPage * pageSize)
   const bookRows = filteredBookItems.slice((bookPage - 1) * pageSize, bookPage * pageSize)
+  const selectedList = useMemo(() => userListData.find((item) => item.id === selectedListId) || null, [selectedListId, userListData])
 
   const handleAddFactor = (label: string) => {
     if (!canManage && scope === 'user') {
