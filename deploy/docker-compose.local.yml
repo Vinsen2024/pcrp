@@ -9,23 +9,22 @@ services:
       PUBLIC_BASE_URL: "http://localhost:3000"
       DATABASE_URL: "file:./prisma/data/dev.db"
       JWT_SECRET: "change-me-to-a-long-random-string"
-      # 注意：NODE_PATH 可能在挂载卷后需要调整，如果报错可以先注释掉
+      # 核心：告诉 Node.js 去哪里找 express
+      NODE_PATH: "/app/node_modules"
     ports:
       - "3000:3000"
     volumes:
-      - ..:/app                   # 挂载本地代码
-      - /app/node_modules         # 保持容器内依赖
+      - ..:/app
+      - /app/node_modules
       - sqlite_data:/app/services/audit-core/apps/server/prisma/data
+    # 核心：使用 --experimental-specifier-resolution 让 Node.js 更聪明地找文件
     command: >
       sh -c "
       npm install &&
-      mkdir -p /app/services/extensions/ai &&
-      cp -r /app/node_modules /app/services/extensions/ai/node_modules 2>/dev/null || true &&
       npx prisma@6 generate &&
       npx prisma@6 db push &&
-      npx nodemon --watch src --watch services src/index.js
+      npx nodemon --watch src --watch services --exec 'node --experimental-specifier-resolution=node' src/index.js
       "
 
-# ！！！这就是你缺少的那个定义 ！！！
 volumes:
   sqlite_data:
