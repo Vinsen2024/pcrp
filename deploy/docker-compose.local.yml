@@ -9,15 +9,28 @@ services:
       PUBLIC_BASE_URL: "http://localhost:3000"
       DATABASE_URL: "file:./prisma/data/dev.db"
       JWT_SECRET: "change-me-to-a-long-random-string"
-      # --- 关键修改：告诉所有模块去这里找 express ---
-      NODE_PATH: ".:./node_modules:/app/node_modules:/app/services/audit-core/apps/server/node_modules"
+      # 将可能的 node_modules 路径都告诉系统
+      NODE_PATH: "/app/node_modules:/app/services/audit-core/apps/server/node_modules"
     ports:
       - "3000:3000"
     volumes:
       - ..:/app
       - /app/node_modules
       - sqlite_data:/app/services/audit-core/apps/server/prisma/data
-    # --- 关键修改：加入 --preserve-symlinks 彻底解决路径丢失问题 ---
-    entrypoint: ["sh", "-c", "npm install && mkdir -p /app/services/extensions/ai/node_modules && ln -sfn /app/services/audit-core/apps/server/node_modules/express /app/services/extensions/ai/node_modules/express && npx prisma@6 generate && npx prisma@6 db push && npx nodemon --watch . --watch /app/services/extensions --exec 'node --experimental-specifier-resolution=node' src/index.js"]
- volumes:
-   sqlite_data:
+    # 使用 | 符号，确保复杂的脚本不会导致 yml 语法错误
+    entrypoint: 
+      - sh
+      - -c
+      - |
+        npm install
+        # 核心：手动解决 ESM 模块找不到包的问题
+        mkdir -p /app/services/extensions/ai/node_modules
+        ln -sfn /app/node_modules/express /app/services/extensions/ai/node_modules/express
+        # 运行 Prisma
+        npx prisma@6 generate
+        npx prisma@6 db push
+        # 启动 nodemon
+        npx nodemon --watch . --watch /app/services/extensions --exec 'node --experimental-specifier-resolution=node' src/index.js
+
+volumes:
+  sqlite_data:
