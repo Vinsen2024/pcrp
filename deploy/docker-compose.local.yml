@@ -9,15 +9,18 @@ services:
       PUBLIC_BASE_URL: "http://localhost:3000"
       DATABASE_URL: "file:./prisma/data/dev.db"
       JWT_SECRET: "change-me-to-a-long-random-string"
-      NODE_PATH: "/app/apps/server/node_modules:/app/node_modules"
+      # 修正：根据你的实际目录结构指向 node_modules
+      NODE_PATH: "/app/node_modules:/app/services/audit-core/apps/server/node_modules"
     ports:
       - "3000:3000"
     volumes:
       - ..:/app
       - /app/node_modules
-      - sqlite_data:/app/apps/server/prisma/data
-    # 改为下面这种紧凑的写法，防止 Docker 读错
-    entrypoint: ["sh", "-c", "npm install && npx prisma@6 generate --schema apps/server/prisma/schema.prisma && npx prisma@6 db push --schema apps/server/prisma/schema.prisma && npx nodemon --watch apps/server --watch services --exec 'node --experimental-specifier-resolution=node' apps/server/src/index.js"]
+      # 修正：将数据库持久化挂载到正确的 prisma/data 目录下
+      - sqlite_data:/app/services/audit-core/apps/server/prisma/data
+    
+    # 修正：更新所有路径，确保指向正确的 apps/server 目录
+    entrypoint: ["sh", "-c", "npm install && mkdir -p services/audit-core/apps/server/prisma/data && npx prisma@6 generate --schema services/audit-core/apps/server/prisma/schema.prisma && npx prisma@6 db push --schema services/audit-core/apps/server/prisma/schema.prisma && npx nodemon --watch services/audit-core/apps/server --watch services/extensions --exec 'node --experimental-specifier-resolution=node' services/audit-core/apps/server/src/index.js"]
 
 volumes:
   sqlite_data:
