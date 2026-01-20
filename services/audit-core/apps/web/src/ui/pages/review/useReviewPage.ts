@@ -647,8 +647,6 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     machineRunErr,
     machineRunning,
     machineJobs,
-    patternSnapshot,
-    patternSnapshotErr,
     aiErr,
     aiSummary,
     aiEntitlement,

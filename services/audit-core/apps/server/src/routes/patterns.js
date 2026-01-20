@@ -1,5 +1,4 @@
 import express from "express";
-import { computePatternsSnapshot } from "../services/machineReviewPatterns.js";
 import { prisma } from "../services/prisma.js";
 
 const router = express.Router();
@@ -32,19 +31,6 @@ router.get("/", async (req, res) => {
   });
 
   return sendOk(res, { items });
-});
-
-router.get("/snapshot", async (req, res) => {
-  const tenantId = getTenantId(req);
-  if (!tenantId) return sendError(res, 401, "Unauthorized", "UNAUTHORIZED");
-
-  const patterns = await prisma.tenantPattern.findMany({
-    where: { tenantId, enabled: true },
-    orderBy: { updatedAt: "desc" },
-  });
-  const snapshot = computePatternsSnapshot(patterns);
-
-  return sendOk(res, { snapshot });
 });
 
 router.post("/", async (req, res) => {
