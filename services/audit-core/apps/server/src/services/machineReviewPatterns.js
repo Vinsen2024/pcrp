@@ -31,14 +31,6 @@ function buildPatternEvidence({
   highlights,
   suppressed,
   suppressedReason,
-  patternType,
-  termGroupId,
-  anchorGroupId,
-  contextGroupId,
-  distance,
-  scope,
-  excludeGroupId,
-  excludeDistance,
 }) {
   return {
     patternId: pattern.id,
@@ -50,14 +42,6 @@ function buildPatternEvidence({
     highlights,
     suppressed: Boolean(suppressed),
     suppressedReason: suppressedReason || null,
-    patternType,
-    termGroupId,
-    anchorGroupId,
-    contextGroupId,
-    distance,
-    scope,
-    excludeGroupId,
-    excludeDistance,
   };
 }
 
@@ -100,10 +84,6 @@ function computePatternsSnapshot(patterns) {
   return latest ? new Date(latest).toISOString() : null;
 }
 
-function isSnapshotStale(currentSnapshot, jobSnapshot) {
-  return Boolean(currentSnapshot && jobSnapshot && currentSnapshot !== jobSnapshot);
-}
-
 function matchTenantPatterns({ segments, tenantPatterns, jobId, taskId, baseIndex = 0 }) {
   const findings = [];
   const summary = { totalHits: 0, categories: {} };
@@ -130,8 +110,6 @@ function matchTenantPatterns({ segments, tenantPatterns, jobId, taskId, baseInde
               segmentIndex,
               segmentSource: source,
               highlights: [{ term, start: pos.start, end: pos.end }],
-              patternType: pattern.type,
-              termGroupId: groupId ?? null,
             });
             findings.push(buildPatternFinding({
               jobId,
@@ -193,13 +171,6 @@ function matchTenantPatterns({ segments, tenantPatterns, jobId, taskId, baseInde
                   suppressedReason: suppressedMatch
                     ? `命中排除词「${suppressedMatch.term}」，距离 ≤ ${excludeDistance}`
                     : null,
-                  patternType: pattern.type,
-                  anchorGroupId: anchorGroupId ?? null,
-                  contextGroupId: contextGroupId ?? null,
-                  distance,
-                  scope: pattern.config?.scope ?? null,
-                  excludeGroupId: excludeGroupId ?? null,
-                  excludeDistance,
                 });
                 findings.push(buildPatternFinding({
                   jobId,
@@ -280,7 +251,6 @@ async function loadTenantPatternData(tenantId, patternIds) {
 
 export {
   computePatternsSnapshot,
-  isSnapshotStale,
   loadTenantPatternData,
   matchTenantPatterns,
 };

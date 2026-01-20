@@ -23,16 +23,6 @@ export type MachineReviewContext = {
   segmentIndex?: number
   segmentSource?: string
   highlights?: Array<{ term: string; start: number; end: number }>
-  suppressed?: boolean
-  suppressedReason?: string | null
-  patternType?: string
-  termGroupId?: number | null
-  anchorGroupId?: number | null
-  contextGroupId?: number | null
-  distance?: number | null
-  scope?: string | null
-  excludeGroupId?: number | null
-  excludeDistance?: number | null
 }
 
 export function parseMachineContext(raw?: string | null): MachineReviewContext | null {
