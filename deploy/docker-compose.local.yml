@@ -22,15 +22,20 @@ services:
       - sh
       - -c
       - |
+        # 1. 确保所有依赖安装完成（根目录）
         npm install
-        # 核心：手动解决 ESM 模块找不到包的问题
-        mkdir -p /app/services/extensions/ai/node_modules
-        ln -sfn /app/node_modules/express /app/services/extensions/ai/node_modules/express
-        # 运行 Prisma
-        npx prisma@6 generate
-        npx prisma@6 db push
-        # 启动 nodemon
-        npx nodemon --watch . --watch /app/services/extensions --exec 'node --experimental-specifier-resolution=node' src/index.js
+        
+        # 2. 运行 Prisma（使用相对于根目录的路径）
+        npx prisma@6 generate --schema services/audit-core/apps/server/prisma/schema.prisma
+        npx prisma@6 db push --schema services/audit-core/apps/server/prisma/schema.prisma
+        
+        # 3. 核心修复：从根目录运行，并指定入口
+        # 这样 Node.js 会自动从根目录的 node_modules 寻找所有依赖，包括 AI 模块需要的 express
+        npx nodemon \
+          --watch services/audit-core/apps/server \
+          --watch services/extensions \
+          --exec "node --experimental-specifier-resolution=node" \
+          services/audit-core/apps/server/src/index.js
 
 volumes:
   sqlite_data:
