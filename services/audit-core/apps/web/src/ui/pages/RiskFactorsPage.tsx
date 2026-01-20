@@ -89,52 +89,8 @@ const platformTopicFactors = [
   { topic: '医疗健康语义分类', description: '医疗健康主题识别与规避', riskLevel: '中', linkedRules: '置信度 ≥ 0.78 提升风险等级' },
 ]
 
-const userTermGroups: TermGroup[] = [
-  {
-    id: 1,
-    name: '涉政词组',
-    description: '涉政人物、事件、组织相关敏感词。',
-    members: ['敏感词A', '敏感词B', '敏感词C'],
-  },
-  {
-    id: 2,
-    name: '宗教词组',
-    description: '涉及宗教组织与活动的敏感词。',
-    members: ['敏感词D', '敏感词E'],
-  },
-  {
-    id: 3,
-    name: '暴力词组',
-    description: '暴力、战争、极端行为词库。',
-    members: ['敏感词F', '敏感词G', '敏感词H'],
-  },
-]
-
-const userPatterns: PatternConfig[] = [
-  {
-    id: 1,
-    name: '涉政词组命中',
-    tag: '政治',
-    type: 'simple_hit',
-    enabled: true,
-    score: 85,
-    lastUpdated: '2024-08-02 11:12',
-    termGroupId: 1,
-  },
-  {
-    id: 2,
-    name: '宗教语境近邻',
-    tag: '宗教',
-    type: 'near',
-    enabled: true,
-    score: 72,
-    lastUpdated: '2024-08-01 09:44',
-    anchorGroupId: 2,
-    contextGroupId: 3,
-    distance: 20,
-    scope: 'sentence',
-  },
-]
+const userTermGroups: TermGroup[] = []
+const userPatterns: PatternConfig[] = []
 
 const userTriggerFields = [
   { field: '书名/副标题', reason: '直接影响主题与敏感词匹配', impact: '触发敏感词重跑' },
@@ -293,7 +249,18 @@ type TermGroup = {
   id: number
   name: string
   description?: string
-  members: string[]
+  members: TermGroupMember[]
+}
+
+type TermGroupMember = {
+  groupId: number
+  termId: number
+  term: TermSummary
+}
+
+type TermSummary = {
+  id: number
+  text: string
 }
 
 type PatternType = 'simple_hit' | 'near'
@@ -325,6 +292,24 @@ type PatternDraft = {
   contextGroupId?: number
   distance: number
   scope: PatternScope
+}
+
+type TermGroupApi = {
+  id: number
+  name: string
+  description?: string | null
+  members?: TermGroupMember[]
+}
+
+type PatternApi = {
+  id: number
+  name: string
+  tag: string
+  type: PatternType
+  enabled: boolean
+  score: number
+  configJson: string
+  updatedAt?: string
 }
 
 type MatrixItem = { id: number; term: string }
@@ -370,6 +355,62 @@ const platformTabLabels: Record<TabKey, string> = {
 
 const includesSearch = (value: string, keyword: string) => value.toLowerCase().includes(keyword.toLowerCase())
 const nowTimestamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ')
+const normalizeText = (value: string) => value.trim()
+
+const parseConfigJson = (raw: string) => {
+  if (!raw) return {}
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return {}
+  }
+}
+
+const patternFromApi = (item: PatternApi): PatternConfig => {
+  const config = parseConfigJson(item.configJson) as {
+    termGroupId?: number
+    anchorGroupId?: number
+    contextGroupId?: number
+    distance?: number
+    scope?: PatternScope
+  }
+  return {
+    id: item.id,
+    name: item.name,
+    tag: item.tag,
+    type: item.type,
+    enabled: item.enabled,
+    score: item.score,
+    lastUpdated: item.updatedAt ? item.updatedAt.replace('T', ' ').slice(0, 16) : nowTimestamp(),
+    termGroupId: config.termGroupId,
+    anchorGroupId: config.anchorGroupId,
+    contextGroupId: config.contextGroupId,
+    distance: config.distance,
+    scope: config.scope ?? 'sentence',
+  }
+}
+
+const patternToApi = (draft: PatternDraft) => {
+  const config =
+    draft.type === 'simple_hit'
+      ? {
+        termGroupId: draft.termGroupId,
+      }
+      : {
+        anchorGroupId: draft.anchorGroupId,
+        contextGroupId: draft.contextGroupId,
+        distance: draft.distance,
+        scope: draft.scope,
+      }
+  return {
+    name: normalizeText(draft.name),
+    tag: normalizeText(draft.tag),
+    type: draft.type,
+    enabled: draft.enabled,
+    score: draft.score,
+    configJson: JSON.stringify(config),
+  }
+}
 
 const downloadBlob = (content: BlobPart, filename: string, type: string) => {
   const blob = new Blob([content], { type })
@@ -882,6 +923,15 @@ function RiskFactorsBase({
   const [groupQuery, setGroupQuery] = useState('')
   const [groupDraft, setGroupDraft] = useState({ name: '', description: '' })
   const [memberQuery, setMemberQuery] = useState('')
+  const [termSearchResults, setTermSearchResults] = useState<TermSummary[]>([])
+  const [termSearchLoading, setTermSearchLoading] = useState(false)
+  const [termSearchError, setTermSearchError] = useState<string | null>(null)
+  const [groupsLoading, setGroupsLoading] = useState(false)
+  const [groupsError, setGroupsError] = useState<string | null>(null)
+  const [patternsLoading, setPatternsLoading] = useState(false)
+  const [patternsError, setPatternsError] = useState<string | null>(null)
+  const [groupMutating, setGroupMutating] = useState(false)
+  const [patternMutating, setPatternMutating] = useState(false)
   const [patternModalOpen, setPatternModalOpen] = useState(false)
   const [patternEditing, setPatternEditing] = useState<PatternConfig | null>(null)
   const [patternDraft, setPatternDraft] = useState<PatternDraft>({
@@ -890,9 +940,9 @@ function RiskFactorsBase({
     type: 'simple_hit',
     enabled: true,
     score: 60,
-    termGroupId: userTermGroups[0]?.id,
-    anchorGroupId: userTermGroups[0]?.id,
-    contextGroupId: userTermGroups[1]?.id ?? userTermGroups[0]?.id,
+    termGroupId: undefined,
+    anchorGroupId: undefined,
+    contextGroupId: undefined,
     distance: 20,
     scope: 'sentence',
   })
@@ -993,7 +1043,7 @@ function RiskFactorsBase({
     return termGroups.filter((item) => (
       includesSearch(item.name, groupQuery)
       || includesSearch(item.description ?? '', groupQuery)
-      || item.members.some((member) => includesSearch(member, groupQuery))
+      || item.members.some((member) => includesSearch(member.term.text, groupQuery))
     ))
   }, [groupQuery, termGroups])
 
@@ -1308,55 +1358,160 @@ function RiskFactorsBase({
     ...seed,
   })
 
-  const handleCreateGroup = () => {
+  const fetchGroups = async () => {
+    if (scope !== 'user') return
+    setGroupsLoading(true)
+    setGroupsError(null)
+    try {
+      const resp = await apiGet<{ ok: boolean; data: { items: TermGroupApi[] } }>('/api/term-groups')
+      const items = (resp?.data?.items ?? []).map((item) => ({
+        ...item,
+        members: item.members ?? [],
+      }))
+      setTermGroups(items)
+      if (items.length && !selectedGroupId) {
+        setSelectedGroupId(items[0].id)
+      }
+    } catch (error) {
+      setGroupsError('加载 Groups 失败')
+    } finally {
+      setGroupsLoading(false)
+    }
+  }
+
+  const fetchPatterns = async () => {
+    if (scope !== 'user') return
+    setPatternsLoading(true)
+    setPatternsError(null)
+    try {
+      const resp = await apiGet<{ ok: boolean; data: { items: PatternApi[] } }>('/api/patterns')
+      const items = resp?.data?.items ?? []
+      setPatterns(items.map(patternFromApi))
+    } catch (error) {
+      setPatternsError('加载 Patterns 失败')
+    } finally {
+      setPatternsLoading(false)
+    }
+  }
+
+  const handleCreateGroup = async () => {
     if (!canManage) {
       alert('子账号仅可查看，无法维护敏感词组。')
       return
     }
-    const name = groupDraft.name.trim()
+    const name = normalizeText(groupDraft.name)
     if (!name) {
       alert('请填写 Group 名称')
       return
     }
-    const nextId = Math.max(0, ...termGroups.map((item) => item.id)) + 1
-    const nextGroup: TermGroup = {
-      id: nextId,
-      name,
-      description: groupDraft.description.trim(),
-      members: [],
+    setGroupMutating(true)
+    try {
+      const resp = await apiPost<{ ok: boolean; data: TermGroupApi }>('/api/term-groups', {
+        name,
+        description: normalizeText(groupDraft.description || ''),
+      })
+      if (resp?.data) {
+        const nextGroup = { ...resp.data, members: resp.data.members ?? [] }
+        setTermGroups((prev) => [nextGroup, ...prev])
+        setSelectedGroupId(nextGroup.id)
+      } else {
+        await fetchGroups()
+      }
+      setGroupDraft({ name: '', description: '' })
+    } catch (error) {
+      alert('创建 Group 失败')
+    } finally {
+      setGroupMutating(false)
     }
-    setTermGroups((prev) => [nextGroup, ...prev])
-    setSelectedGroupId(nextId)
-    setGroupDraft({ name: '', description: '' })
   }
 
-  const handleAddMember = () => {
+  const handleUpdateGroup = async () => {
+    if (!selectedGroup) return
+    const name = window.prompt('更新 Group 名称', selectedGroup.name)
+    if (!name) return
+    const description = window.prompt('更新描述（可选）', selectedGroup.description ?? '') ?? ''
+    setGroupMutating(true)
+    try {
+      await apiPut(`/api/term-groups/${selectedGroup.id}`, {
+        name: normalizeText(name),
+        description: normalizeText(description),
+      })
+      await fetchGroups()
+    } catch (error) {
+      alert('更新 Group 失败')
+    } finally {
+      setGroupMutating(false)
+    }
+  }
+
+  const handleDeleteGroup = async () => {
+    if (!selectedGroup) return
+    if (!window.confirm('确认删除该 Group 吗？')) return
+    setGroupMutating(true)
+    try {
+      await apiDelete(`/api/term-groups/${selectedGroup.id}`)
+      setTermGroups((prev) => prev.filter((item) => item.id !== selectedGroup.id))
+      setSelectedGroupId((prev) => (prev === selectedGroup.id ? null : prev))
+    } catch (error) {
+      alert('删除 Group 失败')
+    } finally {
+      setGroupMutating(false)
+    }
+  }
+
+  const handleAddMember = async (termId: number) => {
     if (!canManage) {
       alert('子账号仅可查看，无法维护敏感词组。')
       return
     }
     if (!selectedGroup) return
-    const nextMember = memberQuery.trim()
-    if (!nextMember) return
-    if (selectedGroup.members.includes(nextMember)) {
-      alert('该敏感词已存在于 Group 中。')
-      return
+    setGroupMutating(true)
+    try {
+      const resp = await apiPost<{ ok: boolean; data: TermGroupApi }>(`/api/term-groups/${selectedGroup.id}/members`, {
+        termId,
+        action: 'add',
+      })
+      if (resp?.data) {
+        const nextGroup = { ...resp.data, members: resp.data.members ?? [] }
+        setTermGroups((prev) => prev.map((item) => (
+          item.id === selectedGroup.id ? nextGroup : item
+        )))
+      } else {
+        await fetchGroups()
+      }
+      setMemberQuery('')
+    } catch (error) {
+      alert('加入成员失败')
+    } finally {
+      setGroupMutating(false)
     }
-    setTermGroups((prev) => prev.map((item) => (
-      item.id === selectedGroup.id ? { ...item, members: [nextMember, ...item.members] } : item
-    )))
-    setMemberQuery('')
   }
 
-  const handleRemoveMember = (member: string) => {
+  const handleRemoveMember = async (termId: number) => {
     if (!canManage) {
       alert('子账号仅可查看，无法维护敏感词组。')
       return
     }
     if (!selectedGroup) return
-    setTermGroups((prev) => prev.map((item) => (
-      item.id === selectedGroup.id ? { ...item, members: item.members.filter((value) => value !== member) } : item
-    )))
+    setGroupMutating(true)
+    try {
+      const resp = await apiPost<{ ok: boolean; data: TermGroupApi }>(`/api/term-groups/${selectedGroup.id}/members`, {
+        termId,
+        action: 'remove',
+      })
+      if (resp?.data) {
+        const nextGroup = { ...resp.data, members: resp.data.members ?? [] }
+        setTermGroups((prev) => prev.map((item) => (
+          item.id === selectedGroup.id ? nextGroup : item
+        )))
+      } else {
+        await fetchGroups()
+      }
+    } catch (error) {
+      alert('移除成员失败')
+    } finally {
+      setGroupMutating(false)
+    }
   }
 
   const openPatternBuilder = (pattern?: PatternConfig) => {
@@ -1381,7 +1536,7 @@ function RiskFactorsBase({
     setPatternModalOpen(true)
   }
 
-  const handleSavePattern = () => {
+  const handleSavePattern = async () => {
     if (!canManage) {
       alert('子账号仅可查看，无法维护 Pattern。')
       return
@@ -1394,52 +1549,43 @@ function RiskFactorsBase({
       alert('请填写或选择 Tag')
       return
     }
-    const now = nowTimestamp()
-    if (patternEditing) {
-      setPatterns((prev) => prev.map((item) => (
-        item.id === patternEditing.id
-          ? {
-            ...item,
-            name: patternDraft.name.trim(),
-            tag: patternDraft.tag.trim(),
-            type: patternDraft.type,
-            enabled: patternDraft.enabled,
-            score: patternDraft.score,
-            termGroupId: patternDraft.termGroupId,
-            anchorGroupId: patternDraft.anchorGroupId,
-            contextGroupId: patternDraft.contextGroupId,
-            distance: patternDraft.distance,
-            scope: patternDraft.scope,
-            lastUpdated: now,
-          }
-          : item
-      )))
-    } else {
-      const nextId = Math.max(0, ...patterns.map((item) => item.id)) + 1
-      setPatterns((prev) => [
-        {
-          id: nextId,
-          name: patternDraft.name.trim(),
-          tag: patternDraft.tag.trim(),
-          type: patternDraft.type,
-          enabled: patternDraft.enabled,
-          score: patternDraft.score,
-          termGroupId: patternDraft.termGroupId,
-          anchorGroupId: patternDraft.anchorGroupId,
-          contextGroupId: patternDraft.contextGroupId,
-          distance: patternDraft.distance,
-          scope: patternDraft.scope,
-          lastUpdated: now,
-        },
-        ...prev,
-      ])
+    setPatternMutating(true)
+    try {
+      const payload = patternToApi(patternDraft)
+      if (patternEditing) {
+        await apiPut(`/api/patterns/${patternEditing.id}`, payload)
+      } else {
+        await apiPost('/api/patterns', payload)
+      }
+      await fetchPatterns()
+      setPatternModalOpen(false)
+    } catch (error) {
+      alert('保存 Pattern 失败')
+    } finally {
+      setPatternMutating(false)
     }
-    setPatternModalOpen(false)
   }
 
   const handleClosePatternBuilder = () => {
     setPatternModalOpen(false)
     setPatternEditing(null)
+  }
+
+  const handleDeletePattern = async (pattern: PatternConfig) => {
+    if (!canManage) {
+      alert('子账号仅可查看，无法维护 Pattern。')
+      return
+    }
+    if (!window.confirm('确认删除该 Pattern 吗？')) return
+    setPatternMutating(true)
+    try {
+      await apiDelete(`/api/patterns/${pattern.id}`)
+      setPatterns((prev) => prev.filter((item) => item.id !== pattern.id))
+    } catch (error) {
+      alert('删除 Pattern 失败')
+    } finally {
+      setPatternMutating(false)
+    }
   }
 
   const resolveGroupName = (groupId?: number) => {
@@ -1455,6 +1601,62 @@ function RiskFactorsBase({
     }
     return `当锚点词组「${resolveGroupName(patternDraft.anchorGroupId)}」与上下文词组「${resolveGroupName(patternDraft.contextGroupId)}」在 ${patternDraft.scope} 范围内距离 ≤ ${patternDraft.distance} 时，按${tagText}并${scoreText}。`
   }, [patternDraft, termGroups])
+
+  useEffect(() => {
+    if (scope !== 'user') return
+    fetchGroups()
+    fetchPatterns()
+  }, [scope])
+
+  useEffect(() => {
+    if (!memberQuery.trim()) {
+      setTermSearchResults([])
+      setTermSearchError(null)
+      return
+    }
+    let active = true
+    const run = async () => {
+      setTermSearchLoading(true)
+      setTermSearchError(null)
+      try {
+        const resp = await apiGet<{ ok: boolean; data: { items: TermSummary[] } }>(`/api/terms?query=${encodeURIComponent(memberQuery.trim())}`)
+        if (!active) return
+        setTermSearchResults(resp?.data?.items ?? [])
+      } catch (error) {
+        if (!active) return
+        setTermSearchError('搜索词条失败')
+      } finally {
+        if (active) {
+          setTermSearchLoading(false)
+        }
+      }
+    }
+    const timer = window.setTimeout(run, 300)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [memberQuery])
+
+  const handleCreateTerm = async () => {
+    if (!canManage) {
+      alert('子账号仅可查看，无法维护敏感词组。')
+      return
+    }
+    if (!memberQuery.trim()) return
+    try {
+      const resp = await apiPost<{ ok: boolean; data: TermSummary }>('/api/terms', {
+        text: normalizeText(memberQuery),
+      })
+      const termId = resp?.data?.id
+      if (termId && selectedGroup) {
+        await handleAddMember(termId)
+      }
+      setMemberQuery('')
+    } catch (error) {
+      alert('创建词条失败')
+    }
+  }
 
   useEffect(() => {
     setBookPage(1)
@@ -1889,6 +2091,8 @@ function RiskFactorsBase({
           <div className="small" style={{ marginBottom: 12 }}>
             维护敏感词组以支撑 Pattern 规则，支持成员搜索与快速增删。
           </div>
+          {groupsLoading && <div className="small">正在加载 Groups...</div>}
+          {groupsError && <div className="small" style={{ color: '#BF2600' }}>{groupsError}</div>}
           <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'minmax(240px, 1fr) minmax(0, 2fr)' }}>
             <div className="card" style={{ background: '#F7F8FA' }}>
               <div className="subTitle">Group 列表</div>
@@ -1918,15 +2122,15 @@ function RiskFactorsBase({
                   placeholder="Group 名称"
                   value={groupDraft.name}
                   onChange={(e) => setGroupDraft((prev) => ({ ...prev, name: e.target.value }))}
-                  disabled={!canManage}
+                  disabled={!canManage || groupMutating}
                 />
                 <input
                   placeholder="描述（可选）"
                   value={groupDraft.description}
                   onChange={(e) => setGroupDraft((prev) => ({ ...prev, description: e.target.value }))}
-                  disabled={!canManage}
+                  disabled={!canManage || groupMutating}
                 />
-                <button onClick={handleCreateGroup} disabled={!canManage}>创建</button>
+                <button onClick={handleCreateGroup} disabled={!canManage || groupMutating}>创建</button>
               </div>
             </div>
             <div className="card">
@@ -1938,21 +2142,38 @@ function RiskFactorsBase({
                       <div style={{ fontWeight: 600 }}>{selectedGroup.name}</div>
                       <div className="small muted">{selectedGroup.description || '暂无描述'}</div>
                     </div>
-                    <span className="small muted">成员 {selectedGroup.members.length}</span>
+                    <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+                      <span className="small muted">成员 {selectedGroup.members.length}</span>
+                      <button onClick={handleUpdateGroup} disabled={!canManage || groupMutating}>编辑</button>
+                      <button onClick={handleDeleteGroup} disabled={!canManage || groupMutating}>删除</button>
+                    </div>
                   </div>
                   <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
                     <input
                       placeholder="搜索敏感词"
                       value={memberQuery}
                       onChange={(e) => setMemberQuery(e.target.value)}
-                      disabled={!canManage}
+                      disabled={!canManage || groupMutating}
                     />
-                    <button onClick={handleAddMember} disabled={!canManage}>加入</button>
+                    <button onClick={handleCreateTerm} disabled={!canManage || groupMutating || !memberQuery.trim()}>创建 term</button>
+                  </div>
+                  <div style={{ marginTop: 8, display: 'grid', gap: 6 }}>
+                    {termSearchLoading && <div className="small muted">正在搜索词条...</div>}
+                    {termSearchError && <div className="small" style={{ color: '#BF2600' }}>{termSearchError}</div>}
+                    {!termSearchLoading && memberQuery.trim() && termSearchResults.length === 0 && (
+                      <div className="small muted">暂无匹配词条，可点击“创建 term”。</div>
+                    )}
+                    {termSearchResults.map((term) => (
+                      <div key={term.id} className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span className="small">{term.text}</span>
+                        <button onClick={() => handleAddMember(term.id)} disabled={!canManage || groupMutating}>加入</button>
+                      </div>
+                    ))}
                   </div>
                   <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
                     {selectedGroup.members.map((member) => (
                       <div
-                        key={member}
+                        key={member.termId}
                         className="row"
                         style={{
                           justifyContent: 'space-between',
@@ -1962,8 +2183,8 @@ function RiskFactorsBase({
                           padding: '6px 10px',
                         }}
                       >
-                        <span>{member}</span>
-                        <button onClick={() => handleRemoveMember(member)} disabled={!canManage}>移除</button>
+                        <span>{member.term.text}</span>
+                        <button onClick={() => handleRemoveMember(member.termId)} disabled={!canManage || groupMutating}>移除</button>
                       </div>
                     ))}
                     {selectedGroup.members.length === 0 && <div className="small muted">暂无成员，请通过搜索框加入。</div>}
@@ -1983,8 +2204,10 @@ function RiskFactorsBase({
           <div className="small" style={{ marginBottom: 12 }}>
             基于敏感词组构建 Pattern 规则，支持 simple_hit 与 near 模式。
           </div>
+          {patternsLoading && <div className="small">正在加载 Patterns...</div>}
+          {patternsError && <div className="small" style={{ color: '#BF2600' }}>{patternsError}</div>}
           <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-            <button className="primary" onClick={() => openPatternBuilder()} disabled={!canManage}>新建 Pattern</button>
+            <button className="primary" onClick={() => openPatternBuilder()} disabled={!canManage || patternMutating}>新建 Pattern</button>
           </div>
           <table>
             <thead>
@@ -2005,7 +2228,8 @@ function RiskFactorsBase({
                     <td>
                       <div className="row" style={{ gap: 8 }}>
                         <span>{item.name}</span>
-                        <button onClick={() => openPatternBuilder(item)} disabled={!canManage}>编辑</button>
+                        <button onClick={() => openPatternBuilder(item)} disabled={!canManage || patternMutating}>编辑</button>
+                        <button onClick={() => handleDeletePattern(item)} disabled={!canManage || patternMutating}>删除</button>
                       </div>
                     </td>
                     <td>{item.tag}</td>
@@ -2031,7 +2255,7 @@ function RiskFactorsBase({
               </div>
               <div className="row" style={{ gap: 8 }}>
                 <button onClick={handleClosePatternBuilder}>取消</button>
-                <button className="primary" onClick={handleSavePattern} disabled={!canManage}>保存</button>
+                <button className="primary" onClick={handleSavePattern} disabled={!canManage || patternMutating}>保存</button>
               </div>
             </div>
             <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'minmax(0, 2fr) minmax(240px, 1fr)' }}>
