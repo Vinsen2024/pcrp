@@ -19,8 +19,8 @@ services:
     command: >
       sh -c "
       mkdir -p /app/services/extensions &&
-      npx prisma generate &&
-      npx prisma db push &&
+      npx prisma@6 generate &&
+      npx prisma@6 db push &&
       npx nodemon src/index.js
       "
 
