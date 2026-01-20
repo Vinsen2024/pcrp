@@ -842,6 +842,8 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
     ))
   }, [configQuery, riskRules])
 
+  const selectedList = useMemo(() => userListData.find((item) => item.id === selectedListId) || null, [selectedListId, userListData])
+
   const filteredLists = useMemo(() => {
     if (!listQuery) return userListData
     return userListData.filter((item) => (
