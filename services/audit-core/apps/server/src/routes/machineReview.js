@@ -14,6 +14,15 @@ function toInt(v, def) {
   return Number.isFinite(n) ? n : def;
 }
 
+function safeParseJson(raw, fallback = null) {
+  if (!raw || typeof raw !== "string") return fallback;
+  try {
+    return JSON.parse(raw);
+  } catch (_error) {
+    return fallback;
+  }
+}
+
 const replacementMap = {
   a: ["a", "@", "4"],
   b: ["b", "8"],
@@ -169,7 +178,12 @@ router.get("/jobs", asyncHandler(async (req, res) => {
     take: pageSize,
   });
 
-  res.json({ page, pageSize, total, items: jobs });
+  const items = jobs.map((job) => ({
+    ...job,
+    summary: typeof job.summary === "string" ? safeParseJson(job.summary, job.summary) : job.summary,
+  }));
+
+  res.json({ page, pageSize, total, items });
 }));
 
 router.get("/findings", asyncHandler(async (req, res) => {
@@ -471,12 +485,20 @@ router.post("/run", asyncHandler(async (req, res) => {
       }
     }
 
+    const summaryPayload = {
+      ...summary,
+      context: {
+        patternSnapshot,
+        engineVersion: "tenant-pattern-v1",
+      },
+    };
+
     await prisma.machineReviewJob.update({
       where: { id: job.id },
       data: {
         status: "DONE",
         finishedAt: new Date(),
-        summary,
+        summary: JSON.stringify(summaryPayload),
       },
     });
 
@@ -498,7 +520,7 @@ router.post("/run", asyncHandler(async (req, res) => {
       usageId = await recordUsage({ req, serviceName: "MACHINE_REVIEW", mode: "run" });
     }
 
-    res.json({ ok: true, jobId: job.id, summary, machineResult, usageId });
+    res.json({ ok: true, jobId: job.id, summary: summaryPayload, machineResult, usageId });
   } catch (error) {
     await prisma.machineReviewJob.update({
       where: { id: job.id },

@@ -96,6 +96,8 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   const [machineRunErr, setMachineRunErr] = useState('')
   const [machineRunning, setMachineRunning] = useState(false)
   const [machineJobs, setMachineJobs] = useState<MachineReviewJob[]>([])
+  const [patternSnapshot, setPatternSnapshot] = useState<string | null>(null)
+  const [patternSnapshotErr, setPatternSnapshotErr] = useState('')
 
   const [aiErr, setAiErr] = useState('')
   const [aiSummary, setAiSummary] = useState('')
@@ -326,6 +328,16 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
         })
         .catch(() => {})
 
+      try {
+        const snapshotResp = await apiGet<{ ok: boolean; data: { snapshot: string | null } }>('/api/patterns/snapshot')
+        if (!cancelled) {
+          setPatternSnapshot(snapshotResp.data?.snapshot ?? null)
+          setPatternSnapshotErr('')
+        }
+      } catch (snapshotError) {
+        if (!cancelled) setPatternSnapshotErr(getErrorMessage(snapshotError))
+      }
+
       if (t.usePlatformData) {
         setPlatformLoading(true)
         try {
@@ -537,6 +549,17 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     setTask(updatedTask)
     const configResp = await apiGet<MachineReviewConfig>('/api/machine-review/config')
     setMachineConfig(configResp)
+    await refreshPatternSnapshot()
+  }
+
+  async function refreshPatternSnapshot() {
+    try {
+      const resp = await apiGet<{ ok: boolean; data: { snapshot: string | null } }>('/api/patterns/snapshot')
+      setPatternSnapshot(resp.data?.snapshot ?? null)
+      setPatternSnapshotErr('')
+    } catch (error) {
+      setPatternSnapshotErr(getErrorMessage(error))
+    }
   }
 
   async function runMachineReview() {
