@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import * as XLSX from 'xlsx'
 import { getStoredUser } from '../../utils/auth'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../api/client'
+import { parseMachineContext } from './review/utils'
 
 const userSubjectFactors = [
   { name: '张某某', subjectType: '作者', role: '作者', riskLevel: '高', reasons: ['涉恐历史背景', '极端言论记录'] },
@@ -312,6 +313,26 @@ type PatternApi = {
   updatedAt?: string
 }
 
+type PatternTestSignal = {
+  dimension: string
+  evidence?: {
+    tag?: string
+    scoreTotal?: number
+    count?: number
+    sample?: unknown
+  }
+}
+
+type PatternTestFinding = {
+  source: string
+  category: string
+  term: string
+  variant?: string | null
+  context?: string | null
+  offsetStart?: number | null
+  offsetEnd?: number | null
+}
+
 type MatrixItem = { id: number; term: string }
 type MatrixRule = { id: number; slop: number; enabled: boolean }
 type MatrixGroup = {
@@ -410,6 +431,30 @@ const patternToApi = (draft: PatternDraft) => {
     score: draft.score,
     configJson: JSON.stringify(config),
   }
+}
+
+const renderHighlightedText = (text: string, highlights: Array<{ term: string; start: number; end: number }>) => {
+  if (!highlights.length) return <span>{text}</span>
+  const sorted = [...highlights].sort((a, b) => a.start - b.start)
+  const parts: Array<{ text: string; highlight: boolean }> = []
+  let cursor = 0
+  sorted.forEach((hit) => {
+    if (hit.start > cursor) {
+      parts.push({ text: text.slice(cursor, hit.start), highlight: false })
+    }
+    parts.push({ text: text.slice(hit.start, hit.end), highlight: true })
+    cursor = Math.max(cursor, hit.end)
+  })
+  if (cursor < text.length) {
+    parts.push({ text: text.slice(cursor), highlight: false })
+  }
+  return (
+    <span>
+      {parts.map((part, index) => (
+        part.highlight ? <mark key={index}>{part.text}</mark> : <span key={index}>{part.text}</span>
+      ))}
+    </span>
+  )
 }
 
 const downloadBlob = (content: BlobPart, filename: string, type: string) => {
@@ -934,6 +979,13 @@ function RiskFactorsBase({
   const [patternMutating, setPatternMutating] = useState(false)
   const [patternModalOpen, setPatternModalOpen] = useState(false)
   const [patternEditing, setPatternEditing] = useState<PatternConfig | null>(null)
+  const [patternTestOpen, setPatternTestOpen] = useState(false)
+  const [patternTestText, setPatternTestText] = useState('ISBN: 978-7-302-00001-9 / 书名: 示例内容 / 作者: 张某 / 出版社: 某出版社')
+  const [patternTestLoading, setPatternTestLoading] = useState(false)
+  const [patternTestError, setPatternTestError] = useState<string | null>(null)
+  const [patternTestFindings, setPatternTestFindings] = useState<PatternTestFinding[]>([])
+  const [patternTestSignals, setPatternTestSignals] = useState<PatternTestSignal[]>([])
+  const [patternTestIds, setPatternTestIds] = useState<number[] | undefined>(undefined)
   const [patternDraft, setPatternDraft] = useState<PatternDraft>({
     name: '',
     tag: '',
@@ -1588,6 +1640,40 @@ function RiskFactorsBase({
     }
   }
 
+  const openPatternTest = (patternIds?: number[]) => {
+    setPatternTestIds(patternIds)
+    setPatternTestOpen(true)
+    setPatternTestError(null)
+    setPatternTestFindings([])
+    setPatternTestSignals([])
+  }
+
+  const closePatternTest = () => {
+    setPatternTestOpen(false)
+    setPatternTestError(null)
+  }
+
+  const runPatternTest = async () => {
+    if (!patternTestText.trim()) return
+    setPatternTestLoading(true)
+    setPatternTestError(null)
+    try {
+      const resp = await apiPost<{ ok: boolean; data: { signals: PatternTestSignal[]; findings: PatternTestFinding[] } }>(
+        '/api/machine-review/test',
+        {
+          segments: [{ source: 'TEXT', text: patternTestText.trim() }],
+          patternIds: patternTestIds,
+        }
+      )
+      setPatternTestSignals(resp?.data?.signals ?? [])
+      setPatternTestFindings(resp?.data?.findings ?? [])
+    } catch (error) {
+      setPatternTestError('规则测试失败')
+    } finally {
+      setPatternTestLoading(false)
+    }
+  }
+
   const resolveGroupName = (groupId?: number) => {
     if (!groupId) return '未选择'
     return termGroups.find((item) => item.id === groupId)?.name ?? '未选择'
@@ -2208,6 +2294,7 @@ function RiskFactorsBase({
           {patternsError && <div className="small" style={{ color: '#BF2600' }}>{patternsError}</div>}
           <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
             <button className="primary" onClick={() => openPatternBuilder()} disabled={!canManage || patternMutating}>新建 Pattern</button>
+            <button onClick={() => openPatternTest()} disabled={patternMutating}>规则测试器</button>
           </div>
           <table>
             <thead>
@@ -2229,6 +2316,7 @@ function RiskFactorsBase({
                       <div className="row" style={{ gap: 8 }}>
                         <span>{item.name}</span>
                         <button onClick={() => openPatternBuilder(item)} disabled={!canManage || patternMutating}>编辑</button>
+                        <button onClick={() => openPatternTest([item.id])} disabled={patternMutating}>测试</button>
                         <button onClick={() => handleDeletePattern(item)} disabled={!canManage || patternMutating}>删除</button>
                       </div>
                     </td>
@@ -2388,6 +2476,73 @@ function RiskFactorsBase({
               <div className="card" style={{ background: '#F7F8FA', height: 'fit-content' }}>
                 <div className="subTitle">实时描述</div>
                 <div className="small">{patternDescription}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {patternTestOpen && scope === 'user' ? (
+        <div className="modalMask" onMouseDown={closePatternTest}>
+          <div className="modal" style={{ width: 'min(980px, 100%)' }} onMouseDown={(e) => e.stopPropagation()}>
+            <div className="modalHeader">
+              <div>
+                <div style={{ fontWeight: 900 }}>规则测试器</div>
+                <div className="small muted">输入文本后运行测试，查看 signals 与 findings 命中。</div>
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                <button onClick={closePatternTest}>关闭</button>
+                <button className="primary" onClick={runPatternTest} disabled={patternTestLoading || !patternTestText.trim()}>运行测试</button>
+              </div>
+            </div>
+            <div style={{ display: 'grid', gap: 12 }}>
+              <textarea
+                value={patternTestText}
+                onChange={(e) => setPatternTestText(e.target.value)}
+                rows={4}
+                placeholder="输入待测试文本"
+              />
+              {patternTestLoading && <div className="small muted">正在运行测试...</div>}
+              {patternTestError && <div className="small" style={{ color: '#BF2600' }}>{patternTestError}</div>}
+              <div className="card" style={{ background: '#F7F8FA' }}>
+                <div className="subTitle">Signals</div>
+                {patternTestSignals.length === 0 ? (
+                  <div className="small muted">暂无命中信号。</div>
+                ) : (
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    {patternTestSignals.map((signal, index) => (
+                      <div key={`${signal.dimension}-${index}`} className="small">
+                        {signal.evidence?.tag || '未分类'} · 分数 {signal.evidence?.scoreTotal ?? 0} · 命中 {signal.evidence?.count ?? 0}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="card" style={{ background: '#F7F8FA' }}>
+                <div className="subTitle">Findings</div>
+                {patternTestFindings.length === 0 ? (
+                  <div className="small muted">暂无命中结果。</div>
+                ) : (
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    {patternTestFindings.map((finding, index) => {
+                      const context = parseMachineContext(finding.context)
+                      const highlights = context?.highlights
+                        || (finding.offsetStart !== null && finding.offsetEnd !== null
+                          ? [{ term: finding.term, start: finding.offsetStart ?? 0, end: finding.offsetEnd ?? 0 }]
+                          : [])
+                      return (
+                        <div key={`${finding.term}-${index}`}>
+                          <div className="small">
+                            {finding.category} · {context?.patternName || finding.variant || '-'} · {finding.term} · 分数 {context?.score ?? '-'}
+                          </div>
+                          <div className="small muted">
+                            {renderHighlightedText(patternTestText, highlights)}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           </div>

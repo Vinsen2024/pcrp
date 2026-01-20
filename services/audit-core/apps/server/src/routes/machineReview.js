@@ -102,10 +102,167 @@ function findOccurrences(text, term) {
   return hits;
 }
 
-async function loadTenantPatternData(tenantId) {
+function buildPatternEvidence({
+  pattern,
+  tag,
+  score,
+  segmentIndex,
+  segmentSource,
+  highlights,
+}) {
+  return {
+    patternId: pattern.id,
+    patternName: pattern.name,
+    tag,
+    score,
+    segmentIndex,
+    segmentSource,
+    highlights,
+  };
+}
+
+function buildPatternFinding({
+  jobId,
+  taskId,
+  source,
+  tag,
+  term,
+  variant,
+  evidence,
+  segment,
+  offsetStart,
+  offsetEnd,
+}) {
+  return {
+    ...(jobId ? { jobId } : {}),
+    ...(taskId ? { taskId } : {}),
+    source,
+    category: tag,
+    term,
+    variant,
+    context: JSON.stringify(evidence),
+    chapter: segment?.chapter ? String(segment.chapter) : null,
+    page: segment?.page ? String(segment.page) : null,
+    paragraph: segment?.paragraph ? String(segment.paragraph) : null,
+    offsetStart,
+    offsetEnd,
+  };
+}
+
+function matchTenantPatterns({ segments, tenantPatterns, jobId, taskId, baseIndex = 0 }) {
+  const findings = [];
+  const summary = { totalHits: 0, categories: {} };
+  const signalMap = new Map();
+
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index];
+    const text = String(segment?.text || "");
+    if (!text) continue;
+    const source = String(segment?.source || "TEXT").toUpperCase();
+    const segmentIndex = baseIndex + index;
+    for (const pattern of tenantPatterns) {
+      const tag = pattern.tag || "未分类";
+      if (pattern.type === "simple_hit") {
+        const groupId = pattern.config?.termGroupId;
+        const terms = groupId ? pattern.groupMap.get(groupId) || [] : [];
+        for (const term of terms) {
+          const positions = findOccurrences(text, term);
+          for (const pos of positions) {
+            const evidence = buildPatternEvidence({
+              pattern,
+              tag,
+              score: pattern.score,
+              segmentIndex,
+              segmentSource: source,
+              highlights: [{ term, start: pos.start, end: pos.end }],
+            });
+            findings.push(buildPatternFinding({
+              jobId,
+              taskId,
+              source,
+              tag,
+              term,
+              variant: pattern.name,
+              evidence,
+              segment,
+              offsetStart: pos.start,
+              offsetEnd: pos.end,
+            }));
+            summary.totalHits += 1;
+            summary.categories[tag] = (summary.categories[tag] || 0) + 1;
+
+            const agg = signalMap.get(tag) || { tag, scoreTotal: 0, count: 0, sample: evidence };
+            agg.scoreTotal += Number(pattern.score) || 0;
+            agg.count += 1;
+            agg.sample = agg.sample || evidence;
+            signalMap.set(tag, agg);
+          }
+        }
+      }
+      if (pattern.type === "near") {
+        const anchorGroupId = pattern.config?.anchorGroupId;
+        const contextGroupId = pattern.config?.contextGroupId;
+        const distance = Number(pattern.config?.distance ?? 0);
+        const anchorTerms = anchorGroupId ? pattern.groupMap.get(anchorGroupId) || [] : [];
+        const contextTerms = contextGroupId ? pattern.groupMap.get(contextGroupId) || [] : [];
+        for (const anchorTerm of anchorTerms) {
+          const anchorHits = findOccurrences(text, anchorTerm).map((hit) => ({ ...hit, term: anchorTerm }));
+          for (const contextTerm of contextTerms) {
+            const contextHits = findOccurrences(text, contextTerm).map((hit) => ({ ...hit, term: contextTerm }));
+            for (const anchorHit of anchorHits) {
+              for (const contextHit of contextHits) {
+                const gap = Math.abs(anchorHit.start - contextHit.start);
+                if (gap > distance) continue;
+                const evidence = buildPatternEvidence({
+                  pattern,
+                  tag,
+                  score: pattern.score,
+                  segmentIndex,
+                  segmentSource: source,
+                  highlights: [
+                    { term: anchorHit.term, start: anchorHit.start, end: anchorHit.end },
+                    { term: contextHit.term, start: contextHit.start, end: contextHit.end },
+                  ],
+                });
+                findings.push(buildPatternFinding({
+                  jobId,
+                  taskId,
+                  source,
+                  tag,
+                  term: anchorHit.term,
+                  variant: contextHit.term,
+                  evidence,
+                  segment,
+                  offsetStart: anchorHit.start,
+                  offsetEnd: anchorHit.end,
+                }));
+                summary.totalHits += 1;
+                summary.categories[tag] = (summary.categories[tag] || 0) + 1;
+
+                const agg = signalMap.get(tag) || { tag, scoreTotal: 0, count: 0, sample: evidence };
+                agg.scoreTotal += Number(pattern.score) || 0;
+                agg.count += 1;
+                agg.sample = agg.sample || evidence;
+                signalMap.set(tag, agg);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return { findings, summary, signalMap };
+}
+
+async function loadTenantPatternData(tenantId, patternIds) {
   if (!tenantId) return [];
+  const usePatternIds = Array.isArray(patternIds) && patternIds.length > 0;
   const patterns = await prisma.tenantPattern.findMany({
-    where: { tenantId, enabled: true },
+    where: {
+      tenantId,
+      ...(usePatternIds ? { id: { in: patternIds.map((id) => Number(id)) } } : { enabled: true }),
+    },
     orderBy: { updatedAt: "desc" },
   });
   if (!patterns.length) return [];
@@ -299,6 +456,36 @@ router.post("/findings/:id/feedback", asyncHandler(async (req, res) => {
   res.json({ ok: true, feedback });
 }));
 
+router.post("/test", asyncHandler(async (req, res) => {
+  const { segments, patternIds } = req.body || {};
+  if (!Array.isArray(segments) || segments.length === 0) {
+    return res.status(400).json({ error: "segments are required" });
+  }
+
+  const tenantId = req.user?.tenantId || null;
+  const tenantPatterns = await loadTenantPatternData(tenantId, patternIds);
+  if (!tenantPatterns.length) {
+    return res.json({ ok: true, data: { signals: [], findings: [] } });
+  }
+
+  const { findings, signalMap } = matchTenantPatterns({
+    segments,
+    tenantPatterns,
+  });
+
+  const signals = Array.from(signalMap.values()).map((item) => ({
+    dimension: "TENANT_PATTERN",
+    evidence: {
+      tag: item.tag,
+      scoreTotal: item.scoreTotal,
+      count: item.count,
+      sample: item.sample,
+    },
+  }));
+
+  res.json({ ok: true, data: { signals, findings } });
+}));
+
 router.post("/run", asyncHandler(async (req, res) => {
   const { taskId, segments, ruleVersion, model, triggeredBy } = req.body || {};
   if (!taskId || !Array.isArray(segments)) {
@@ -371,7 +558,6 @@ router.post("/run", asyncHandler(async (req, res) => {
 
     const findings = [];
     const summary = { totalHits: 0, categories: {} };
-    const patternSignalMap = new Map();
 
     for (let index = 0; index < segments.length; index += 1) {
       const segment = segments[index];
@@ -436,101 +622,19 @@ router.post("/run", asyncHandler(async (req, res) => {
       }
 
       if (tenantPatterns.length > 0) {
-        for (const pattern of tenantPatterns) {
-          const tag = pattern.tag || "未分类";
-          if (pattern.type === "simple_hit") {
-            const groupId = pattern.config?.termGroupId;
-            const terms = groupId ? pattern.groupMap.get(groupId) || [] : [];
-            for (const term of terms) {
-              const positions = findOccurrences(text, term);
-              for (const pos of positions) {
-                const evidence = {
-                  patternId: pattern.id,
-                  patternName: pattern.name,
-                  tag,
-                  score: pattern.score,
-                  segmentIndex,
-                  segmentSource: source,
-                  highlights: [{ term, start: pos.start, end: pos.end }],
-                };
-                findings.push({
-                  jobId: job.id,
-                  taskId: task.id,
-                  source,
-                  category: tag,
-                  term,
-                  variant: pattern.name,
-                  context: JSON.stringify(evidence),
-                  chapter: segment?.chapter ? String(segment.chapter) : null,
-                  page: segment?.page ? String(segment.page) : null,
-                  paragraph: segment?.paragraph ? String(segment.paragraph) : null,
-                  offsetStart: pos.start,
-                  offsetEnd: pos.end,
-                });
-                summary.totalHits += 1;
-                summary.categories[tag] = (summary.categories[tag] || 0) + 1;
-
-                const agg = patternSignalMap.get(tag) || { tag, scoreTotal: 0, count: 0, sample: evidence };
-                agg.scoreTotal += Number(pattern.score) || 0;
-                agg.count += 1;
-                agg.sample = agg.sample || evidence;
-                patternSignalMap.set(tag, agg);
-              }
-            }
-          }
-          if (pattern.type === "near") {
-            const anchorGroupId = pattern.config?.anchorGroupId;
-            const contextGroupId = pattern.config?.contextGroupId;
-            const distance = Number(pattern.config?.distance ?? 0);
-            const anchorTerms = anchorGroupId ? pattern.groupMap.get(anchorGroupId) || [] : [];
-            const contextTerms = contextGroupId ? pattern.groupMap.get(contextGroupId) || [] : [];
-            for (const anchorTerm of anchorTerms) {
-              const anchorHits = findOccurrences(text, anchorTerm).map((hit) => ({ ...hit, term: anchorTerm }));
-              for (const contextTerm of contextTerms) {
-                const contextHits = findOccurrences(text, contextTerm).map((hit) => ({ ...hit, term: contextTerm }));
-                for (const anchorHit of anchorHits) {
-                  for (const contextHit of contextHits) {
-                    const gap = Math.abs(anchorHit.start - contextHit.start);
-                    if (gap > distance) continue;
-                    const evidence = {
-                      patternId: pattern.id,
-                      patternName: pattern.name,
-                      tag,
-                      score: pattern.score,
-                      segmentIndex,
-                      segmentSource: source,
-                      highlights: [
-                        { term: anchorHit.term, start: anchorHit.start, end: anchorHit.end },
-                        { term: contextHit.term, start: contextHit.start, end: contextHit.end },
-                      ],
-                    };
-                    findings.push({
-                      jobId: job.id,
-                      taskId: task.id,
-                      source,
-                      category: tag,
-                      term: anchorHit.term,
-                      variant: contextHit.term,
-                      context: JSON.stringify(evidence),
-                      chapter: segment?.chapter ? String(segment.chapter) : null,
-                      page: segment?.page ? String(segment.page) : null,
-                      paragraph: segment?.paragraph ? String(segment.paragraph) : null,
-                      offsetStart: anchorHit.start,
-                      offsetEnd: anchorHit.end,
-                    });
-                    summary.totalHits += 1;
-                    summary.categories[tag] = (summary.categories[tag] || 0) + 1;
-
-                    const agg = patternSignalMap.get(tag) || { tag, scoreTotal: 0, count: 0, sample: evidence };
-                    agg.scoreTotal += Number(pattern.score) || 0;
-                    agg.count += 1;
-                    agg.sample = agg.sample || evidence;
-                    patternSignalMap.set(tag, agg);
-                  }
-                }
-              }
-            }
-          }
+        const matched = matchTenantPatterns({
+          segments: [segment],
+          tenantPatterns,
+          jobId: job.id,
+          taskId: task.id,
+          baseIndex: index,
+        });
+        if (matched.findings.length > 0) {
+          findings.push(...matched.findings);
+          summary.totalHits += matched.summary.totalHits;
+          Object.entries(matched.summary.categories).forEach(([tag, count]) => {
+            summary.categories[tag] = (summary.categories[tag] || 0) + count;
+          });
         }
       }
     }
@@ -558,20 +662,26 @@ router.post("/run", asyncHandler(async (req, res) => {
       if (signals.length > 0) {
         await prisma.riskSignal.createMany({ data: signals });
       }
-      if (patternSignalMap.size > 0) {
-        const patternSignals = Array.from(patternSignalMap.values()).map((item) => ({
-          isbn: task.isbn,
-          recordId: null,
-          dimension: "TENANT_PATTERN",
-          evidence: {
-            tag: item.tag,
-            scoreTotal: item.scoreTotal,
-            count: item.count,
-            sample: item.sample,
-          },
-          source: "machine",
-        }));
-        await prisma.riskSignal.createMany({ data: patternSignals });
+      if (tenantPatterns.length > 0) {
+        const matched = matchTenantPatterns({
+          segments,
+          tenantPatterns,
+        });
+        if (matched.signalMap.size > 0) {
+          const patternSignals = Array.from(matched.signalMap.values()).map((item) => ({
+            isbn: task.isbn,
+            recordId: null,
+            dimension: "TENANT_PATTERN",
+            evidence: {
+              tag: item.tag,
+              scoreTotal: item.scoreTotal,
+              count: item.count,
+              sample: item.sample,
+            },
+            source: "machine",
+          }));
+          await prisma.riskSignal.createMany({ data: patternSignals });
+        }
       }
     }
 
