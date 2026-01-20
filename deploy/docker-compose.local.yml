@@ -9,29 +9,28 @@ services:
       PUBLIC_BASE_URL: "http://localhost:3000"
       DATABASE_URL: "file:./prisma/data/dev.db"
       JWT_SECRET: "change-me-to-a-long-random-string"
-      # 将可能的 node_modules 路径都告诉系统
+      # 核心修复：强制 Node.js 全局搜索路径
       NODE_PATH: "/app/node_modules:/app/services/audit-core/apps/server/node_modules"
+      # 关键参数：允许 Node 搜索符号链接并放宽模块解析限制
+      NODE_OPTIONS: "--preserve-symlinks --preserve-symlinks-main"
     ports:
       - "3000:3000"
     volumes:
       - ..:/app
       - /app/node_modules
       - sqlite_data:/app/services/audit-core/apps/server/prisma/data
-    # 使用 | 符号，确保复杂的脚本不会导致 yml 语法错误
     entrypoint: 
       - sh
       - -c
       - |
-        # 1. 确保主目录依赖安装
+        # 1. 跳回根目录确保依赖完整
         cd /app && npm install
         
-        # 2. 物理建立链接（核心修复）：让 AI 模块强制看到 express
-        # 我们直接把根目录的 node_modules 链接到扩展模块的同级
-        mkdir -p /app/services/extensions/ai/node_modules
-        ln -sfn /app/node_modules/express /app/services/extensions/ai/node_modules/express
-        # 如果还有其他依赖报错，可以直接链接整个 node_modules (慎用，先试 express)
-        # ln -sfn /app/node_modules /app/services/extensions/ai/node_modules
-
+        # 2. 暴力解决：直接在 extensions 目录下创建一个指向总 node_modules 的链接
+        # 这一行是物理层面的“降维打击”
+        mkdir -p /app/services/extensions/node_modules
+        ln -sfn /app/node_modules/* /app/services/extensions/node_modules/ 2>/dev/null || true
+        
         # 3. 生成 Prisma 客户端
         cd /app && npx prisma@6 generate --schema services/audit-core/apps/server/prisma/schema.prisma
         cd /app && npx prisma@6 db push --schema services/audit-core/apps/server/prisma/schema.prisma
