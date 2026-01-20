@@ -22,6 +22,7 @@ services:
       mkdir -p /app/services/extensions &&
       npx prisma@6 generate &&
       npx prisma@6 db push &&
+      export NODE_PATH=$(pwd)/node_modules:$(pwd)/services/audit-core/apps/server/node_modules &&
       npx nodemon src/index.js
       "
 
