@@ -4,6 +4,7 @@ import { BookInfoCard } from './review/BookInfoCard'
 import { CoverPreviewModal } from './review/CoverPreviewModal'
 import { HumanReviewPanel } from './review/HumanReviewPanel'
 import { MachineReviewCard } from './review/MachineReviewCard'
+import { MachineReviewPanel } from './review/MachineReviewPanel'
 import { PlatformEnhancementCard } from './review/PlatformEnhancementCard'
 import { ReviewHistoryPanel } from './review/ReviewHistoryPanel'
 import { useReviewPage } from './review/useReviewPage'
@@ -92,6 +93,23 @@ export function ReviewPage() {
             entitlements={entitlements.entitlements}
             loading={entitlements.loading}
           >
+            <MachineReviewPanel
+              task={review.task}
+              machineJobs={review.machineJobs}
+              machineRunning={review.machineRunning}
+              canRunMachineReview={review.canRunMachineReview}
+              machineRunErr={review.machineRunErr}
+              onRunMachineReview={review.runMachineReview}
+              patternSnapshot={review.patternSnapshot}
+              patternSnapshotErr={review.patternSnapshotErr}
+              signals={review.signals}
+              signalsLoading={review.signalsLoading}
+              signalsErr={review.signalsErr}
+              findings={review.machineFindings}
+              findingsLoading={review.machineFindingsLoading}
+              findingsErr={review.machineFindingsErr}
+              segmentText={review.machineReviewText}
+            />
             <MachineReviewCard
               task={review.task}
               machineRisk={review.machineRisk}
