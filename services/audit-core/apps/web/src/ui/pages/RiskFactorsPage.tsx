@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import * as XLSX from 'xlsx'
 import { getStoredUser } from '../../utils/auth'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../api/client'
 
@@ -154,10 +155,39 @@ const platformReviewsBinding = [
   '平台策略配置用于增强识别，不会覆盖用户自定义要素。',
 ]
 
-const userLists = [
-  { name: '重点黑名单', listType: '黑名单', rule: '命中后审读结果：不通过', status: '启用', updatedAt: '2024-07-20 09:10', count: 42 },
-  { name: '白名单', listType: '白名单', rule: '命中后审读结果：通过', status: '启用', updatedAt: '2024-07-18 15:30', count: 18 },
-  { name: '重点观察名单', listType: '灰名单', rule: '命中后审读结果：需复核', status: '停用', updatedAt: '2024-07-10 11:05', count: 9 },
+const userLists: ListConfig[] = [
+  {
+    id: 1,
+    name: '重点黑名单',
+    listType: '黑名单',
+    ruleAction: '禁止',
+    status: '启用',
+    updatedAt: '2024-07-20 09:10',
+    items: [
+      { isbn: '978-7-302-00001-9', title: '某敏感选题样本', author: '张某某', publisher: '某出版社', publishDate: '2022-11-01' },
+      { isbn: '978-7-302-00002-6', title: '边界案例合集', author: '李某某', publisher: '某高校出版社', publishDate: '2023-05-10' },
+    ],
+  },
+  {
+    id: 2,
+    name: '白名单',
+    listType: '白名单',
+    ruleAction: '放行',
+    status: '启用',
+    updatedAt: '2024-07-18 15:30',
+    items: [
+      { isbn: '978-7-302-00003-3', title: '合规选题集', author: '赵某', publisher: '某出版集团', publishDate: '2021-03-02' },
+    ],
+  },
+  {
+    id: 3,
+    name: '重点观察名单',
+    listType: '灰名单',
+    ruleAction: '禁止',
+    status: '停用',
+    updatedAt: '2024-07-10 11:05',
+    items: [],
+  },
 ]
 
 const riskLevelStyle: Record<string, React.CSSProperties> = {
@@ -175,6 +205,41 @@ const pageSize = 5
 
 type Scope = 'user' | 'platform'
 type TabKey = 'subject' | 'content' | 'topic' | 'config' | 'list'
+
+type SubjectFactor = {
+  name: string
+  subjectType: string
+  role?: string
+  riskLevel: string
+  reasons: string[]
+}
+
+type TopicFactor = {
+  topic: string
+  description: string
+  riskLevel: string
+  linkedRules: string
+}
+
+type ListRuleAction = '放行' | '禁止'
+
+type BookItem = {
+  isbn: string
+  title: string
+  author: string
+  publisher: string
+  publishDate: string
+}
+
+type ListConfig = {
+  id: number
+  name: string
+  listType: string
+  ruleAction: ListRuleAction
+  status: string
+  updatedAt: string
+  items: BookItem[]
+}
 
 type MatrixItem = { id: number; term: string }
 type MatrixRule = { id: number; slop: number; enabled: boolean }
@@ -214,6 +279,61 @@ const platformTabLabels: Record<TabKey, string> = {
 }
 
 const includesSearch = (value: string, keyword: string) => value.toLowerCase().includes(keyword.toLowerCase())
+const nowTimestamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ')
+
+const downloadBlob = (content: BlobPart, filename: string, type: string) => {
+  const blob = new Blob([content], { type })
+  const link = document.createElement('a')
+  const objectUrl = URL.createObjectURL(blob)
+  link.href = objectUrl
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(objectUrl)
+}
+
+const normalizeHeader = (value: unknown) => String(value ?? '').trim()
+
+const readFileAsArrayBuffer = (file: File) => new Promise<ArrayBuffer>((resolve, reject) => {
+  const reader = new FileReader()
+  reader.onload = () => resolve(reader.result as ArrayBuffer)
+  reader.onerror = () => reject(new Error('文件读取失败'))
+  reader.readAsArrayBuffer(file)
+})
+
+const readFileAsText = (file: File) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader()
+  reader.onload = () => resolve(String(reader.result ?? ''))
+  reader.onerror = () => reject(new Error('文件读取失败'))
+  reader.readAsText(file)
+})
+
+const readWorkbook = async (file: File) => {
+  const name = file.name.toLowerCase()
+  if (name.endsWith('.csv')) {
+    const text = await readFileAsText(file)
+    return XLSX.read(text, { type: 'string' })
+  }
+  const buffer = await readFileAsArrayBuffer(file)
+  return XLSX.read(buffer, { type: 'array' })
+}
+
+const buildWorksheet = (headers: string[], rows: (string | number)[][]) => {
+  const data = [headers, ...rows]
+  return XLSX.utils.aoa_to_sheet(data)
+}
+
+const exportSheet = (sheet: XLSX.WorkSheet, filename: string, format: 'csv' | 'excel') => {
+  if (format === 'csv') {
+    const csv = XLSX.utils.sheet_to_csv(sheet)
+    downloadBlob(csv, filename.replace(/\.xlsx?$/i, '.csv'), 'text/csv;charset=utf-8')
+    return
+  }
+  const workbook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(workbook, sheet, 'sheet1')
+  XLSX.writeFile(workbook, filename.replace(/\.csv$/i, '.xlsx'))
+}
 
 function Pager(props: { page: number; pageSize: number; total: number; onPage: (p: number) => void }) {
   const maxPage = Math.max(1, Math.ceil(props.total / props.pageSize))
@@ -614,28 +734,66 @@ function SensitiveMatrixPanel({ scope, canManage }: { scope: Scope; canManage: b
 function RiskFactorsBase({ scope }: { scope: Scope }) {
   const me = getStoredUser()
   const canManage = scope === 'platform' ? me?.role === 'ADMIN' : me?.role === 'TENANT_ADMIN'
-  const [tab, setTab] = useState<TabKey>(scope === 'user' ? 'subject' : 'subject')
+  const [tab, setTab] = useState<TabKey>('content')
+  const [userSubjectData, setUserSubjectData] = useState<SubjectFactor[]>(userSubjectFactors)
+  const [userTopicData, setUserTopicData] = useState<TopicFactor[]>(userTopicFactors)
+  const [userListData, setUserListData] = useState<ListConfig[]>(userLists)
+  const [selectedListId, setSelectedListId] = useState<number | null>(userLists[0]?.id ?? null)
+  const [subjectDraft, setSubjectDraft] = useState({
+    subjectType: '作者',
+    name: '',
+    role: '',
+    riskLevel: '高',
+    reasons: '',
+  })
+  const [topicDraft, setTopicDraft] = useState({
+    topic: '',
+    description: '',
+    riskLevel: '高',
+    linkedRules: '',
+  })
+  const [listDraft, setListDraft] = useState({
+    name: '',
+    listType: '黑名单',
+    ruleAction: '禁止' as ListRuleAction,
+    status: '启用',
+  })
+  const [bookDraft, setBookDraft] = useState({
+    isbn: '',
+    title: '',
+    author: '',
+    publisher: '',
+    publishDate: '',
+  })
+  const [subjectExportFormat, setSubjectExportFormat] = useState<'csv' | 'excel'>('excel')
+  const [topicExportFormat, setTopicExportFormat] = useState<'csv' | 'excel'>('excel')
+  const [listExportFormat, setListExportFormat] = useState<'csv' | 'excel'>('excel')
+  const subjectFileRef = useRef<HTMLInputElement | null>(null)
+  const topicFileRef = useRef<HTMLInputElement | null>(null)
+  const listFileRef = useRef<HTMLInputElement | null>(null)
   const [subjectTypeFilter, setSubjectTypeFilter] = useState('全部')
   const [subjectQuery, setSubjectQuery] = useState('')
   const [contentQuery, setContentQuery] = useState('')
   const [topicQuery, setTopicQuery] = useState('')
   const [configQuery, setConfigQuery] = useState('')
   const [listQuery, setListQuery] = useState('')
+  const [bookQuery, setBookQuery] = useState('')
   const [subjectPage, setSubjectPage] = useState(1)
   const [contentPage, setContentPage] = useState(1)
   const [topicPage, setTopicPage] = useState(1)
   const [triggerPage, setTriggerPage] = useState(1)
   const [rulePage, setRulePage] = useState(1)
   const [listPage, setListPage] = useState(1)
+  const [bookPage, setBookPage] = useState(1)
 
-  const subjectFactors = scope === 'user' ? userSubjectFactors : platformSubjectFactors
+  const subjectFactors = scope === 'user' ? userSubjectData : platformSubjectFactors
   const contentFactors = scope === 'user' ? userContentFactors : platformContentFactors
-  const topicFactors = scope === 'user' ? userTopicFactors : platformTopicFactors
+  const topicFactors = scope === 'user' ? userTopicData : platformTopicFactors
   const triggerFields = scope === 'user' ? userTriggerFields : platformServiceConfigs
   const riskRules = scope === 'user' ? userRiskRules : platformRiskRules
   const reviewsBinding = scope === 'user' ? userReviewsBinding : platformReviewsBinding
   const currentTabLabels = scope === 'user' ? tabLabels : platformTabLabels
-  const availableTabs: TabKey[] = scope === 'user' ? ['subject', 'content', 'topic', 'list', 'config'] : ['subject', 'content', 'topic', 'config']
+  const availableTabs: TabKey[] = scope === 'user' ? ['content', 'subject', 'topic', 'list', 'config'] : ['content', 'subject', 'topic', 'config']
 
   const filteredSubjects = useMemo(() => {
     return subjectFactors.filter((item) => (
@@ -684,14 +842,27 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
     ))
   }, [configQuery, riskRules])
 
+  const selectedList = useMemo(() => userListData.find((item) => item.id === selectedListId) || null, [selectedListId, userListData])
+
   const filteredLists = useMemo(() => {
-    if (!listQuery) return userLists
-    return userLists.filter((item) => (
+    if (!listQuery) return userListData
+    return userListData.filter((item) => (
       includesSearch(item.name, listQuery)
       || includesSearch(item.listType, listQuery)
-      || includesSearch(item.rule, listQuery)
+      || includesSearch(item.ruleAction, listQuery)
     ))
-  }, [listQuery])
+  }, [listQuery, userListData])
+
+  const filteredBookItems = useMemo(() => {
+    if (!selectedList) return []
+    if (!bookQuery) return selectedList.items
+    return selectedList.items.filter((item) => (
+      includesSearch(item.isbn, bookQuery)
+      || includesSearch(item.title, bookQuery)
+      || includesSearch(item.author, bookQuery)
+      || includesSearch(item.publisher, bookQuery)
+    ))
+  }, [bookQuery, selectedList])
 
   const subjectRows = filteredSubjects.slice((subjectPage - 1) * pageSize, subjectPage * pageSize)
   const contentRows = filteredContentFactors.slice((contentPage - 1) * pageSize, contentPage * pageSize)
@@ -699,6 +870,7 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
   const triggerRows = filteredTriggerFields.slice((triggerPage - 1) * pageSize, triggerPage * pageSize)
   const ruleRows = filteredRiskRules.slice((rulePage - 1) * pageSize, rulePage * pageSize)
   const listRows = filteredLists.slice((listPage - 1) * pageSize, listPage * pageSize)
+  const bookRows = filteredBookItems.slice((bookPage - 1) * pageSize, bookPage * pageSize)
 
   const handleAddFactor = (label: string) => {
     if (!canManage && scope === 'user') {
@@ -715,6 +887,273 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
     }
     alert(`${action}${label}（示意）`)
   }
+
+  const subjectHeaders = ['主体名称', '主体类型', '角色', '风险等级', '风险原因标签']
+  const topicHeaders = ['主题', '描述', '风险等级', '关联规则']
+  const listItemHeaders = ['ISBN', '书名', '作者', '出版社', '出版时间']
+
+  const handleSubjectSubmit = () => {
+    if (!canManage) return
+    if (!subjectDraft.name.trim()) {
+      alert('请填写主体名称')
+      return
+    }
+    const next: SubjectFactor = {
+      name: subjectDraft.name.trim(),
+      subjectType: subjectDraft.subjectType,
+      role: subjectDraft.role.trim() || '-',
+      riskLevel: subjectDraft.riskLevel,
+      reasons: subjectDraft.reasons.split(/[,，]/).map((item) => item.trim()).filter(Boolean),
+    }
+    setUserSubjectData((prev) => [next, ...prev])
+    setSubjectDraft((prev) => ({ ...prev, name: '', role: '', reasons: '' }))
+    alert('主体要素已新增')
+  }
+
+  const handleTopicSubmit = () => {
+    if (!canManage) return
+    if (!topicDraft.topic.trim()) {
+      alert('请填写主题名称')
+      return
+    }
+    const next: TopicFactor = {
+      topic: topicDraft.topic.trim(),
+      description: topicDraft.description.trim(),
+      riskLevel: topicDraft.riskLevel,
+      linkedRules: topicDraft.linkedRules.trim(),
+    }
+    setUserTopicData((prev) => [next, ...prev])
+    setTopicDraft((prev) => ({ ...prev, topic: '', description: '', linkedRules: '' }))
+    alert('主题要素已新增')
+  }
+
+  const exportSubjects = (format: 'csv' | 'excel') => {
+    const rows = subjectFactors.map((item) => [
+      item.name,
+      item.subjectType,
+      item.role ?? '',
+      item.riskLevel,
+      item.reasons.join('，'),
+    ])
+    const sheet = buildWorksheet(subjectHeaders, rows)
+    exportSheet(sheet, `主体要素_${new Date().toISOString().slice(0, 10)}.${format === 'csv' ? 'csv' : 'xlsx'}`, format)
+  }
+
+  const exportTopics = (format: 'csv' | 'excel') => {
+    const rows = topicFactors.map((item) => [item.topic, item.description, item.riskLevel, item.linkedRules])
+    const sheet = buildWorksheet(topicHeaders, rows)
+    exportSheet(sheet, `主题要素_${new Date().toISOString().slice(0, 10)}.${format === 'csv' ? 'csv' : 'xlsx'}`, format)
+  }
+
+  const exportListItems = (format: 'csv' | 'excel') => {
+    if (!selectedList) {
+      alert('请先选择需要导出的名单')
+      return
+    }
+    const rows = selectedList.items.map((item) => [
+      item.isbn,
+      item.title,
+      item.author,
+      item.publisher,
+      item.publishDate,
+    ])
+    const sheet = buildWorksheet(listItemHeaders, rows)
+    exportSheet(sheet, `${selectedList.name}_书目_${new Date().toISOString().slice(0, 10)}.${format === 'csv' ? 'csv' : 'xlsx'}`, format)
+  }
+
+  const downloadSubjectTemplate = (format: 'csv' | 'excel') => {
+    const sheet = buildWorksheet(subjectHeaders, [])
+    exportSheet(sheet, `主体要素导入模板.${format === 'csv' ? 'csv' : 'xlsx'}`, format)
+  }
+
+  const downloadTopicTemplate = (format: 'csv' | 'excel') => {
+    const sheet = buildWorksheet(topicHeaders, [])
+    exportSheet(sheet, `主题要素导入模板.${format === 'csv' ? 'csv' : 'xlsx'}`, format)
+  }
+
+  const downloadListTemplate = (format: 'csv' | 'excel') => {
+    const sheet = buildWorksheet(listItemHeaders, [])
+    exportSheet(sheet, `名单书目导入模板.${format === 'csv' ? 'csv' : 'xlsx'}`, format)
+  }
+
+  const handleSubjectImport = async (file?: File) => {
+    if (!file) return
+    try {
+      const workbook = await readWorkbook(file)
+      const sheet = workbook.Sheets[workbook.SheetNames[0]]
+      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 }) as (string | number)[][]
+      const [headerRow, ...dataRows] = rows
+      const headers = (headerRow ?? []).map(normalizeHeader)
+      const getIndex = (label: string) => headers.findIndex((item) => item === label)
+      const indexes = {
+        name: getIndex('主体名称'),
+        type: getIndex('主体类型'),
+        role: getIndex('角色'),
+        level: getIndex('风险等级'),
+        reasons: getIndex('风险原因标签'),
+      }
+      const next = dataRows
+        .map((row) => {
+          const name = String(row[indexes.name] ?? '').trim()
+          if (!name) return null
+          return {
+            name,
+            subjectType: String(row[indexes.type] ?? '').trim() || '作者',
+            role: String(row[indexes.role] ?? '').trim(),
+            riskLevel: String(row[indexes.level] ?? '').trim() || '中',
+            reasons: String(row[indexes.reasons] ?? '')
+              .split(/[,，]/)
+              .map((item) => item.trim())
+              .filter(Boolean),
+          } as SubjectFactor
+        })
+        .filter(Boolean) as SubjectFactor[]
+      if (!next.length) {
+        alert('未识别到有效的主体要素数据')
+        return
+      }
+      setUserSubjectData((prev) => [...next, ...prev])
+      alert(`主体要素导入完成：新增 ${next.length} 条`)
+    } catch (error) {
+      alert('主体要素导入失败，请检查文件格式')
+    }
+  }
+
+  const handleTopicImport = async (file?: File) => {
+    if (!file) return
+    try {
+      const workbook = await readWorkbook(file)
+      const sheet = workbook.Sheets[workbook.SheetNames[0]]
+      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 }) as (string | number)[][]
+      const [headerRow, ...dataRows] = rows
+      const headers = (headerRow ?? []).map(normalizeHeader)
+      const getIndex = (label: string) => headers.findIndex((item) => item === label)
+      const indexes = {
+        topic: getIndex('主题'),
+        desc: getIndex('描述'),
+        level: getIndex('风险等级'),
+        rule: getIndex('关联规则'),
+      }
+      const next = dataRows
+        .map((row) => {
+          const topic = String(row[indexes.topic] ?? '').trim()
+          if (!topic) return null
+          return {
+            topic,
+            description: String(row[indexes.desc] ?? '').trim(),
+            riskLevel: String(row[indexes.level] ?? '').trim() || '中',
+            linkedRules: String(row[indexes.rule] ?? '').trim(),
+          } as TopicFactor
+        })
+        .filter(Boolean) as TopicFactor[]
+      if (!next.length) {
+        alert('未识别到有效的主题要素数据')
+        return
+      }
+      setUserTopicData((prev) => [...next, ...prev])
+      alert(`主题要素导入完成：新增 ${next.length} 条`)
+    } catch (error) {
+      alert('主题要素导入失败，请检查文件格式')
+    }
+  }
+
+  const handleListImport = async (file?: File) => {
+    if (!file || !selectedList) return
+    try {
+      const workbook = await readWorkbook(file)
+      const sheet = workbook.Sheets[workbook.SheetNames[0]]
+      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 }) as (string | number)[][]
+      const [headerRow, ...dataRows] = rows
+      const headers = (headerRow ?? []).map(normalizeHeader)
+      const getIndex = (label: string) => headers.findIndex((item) => item === label)
+      const indexes = {
+        isbn: getIndex('ISBN'),
+        title: getIndex('书名'),
+        author: getIndex('作者'),
+        publisher: getIndex('出版社'),
+        date: getIndex('出版时间'),
+      }
+      const nextItems = dataRows
+        .map((row) => {
+          const isbn = String(row[indexes.isbn] ?? '').trim()
+          const title = String(row[indexes.title] ?? '').trim()
+          if (!isbn && !title) return null
+          return {
+            isbn,
+            title,
+            author: String(row[indexes.author] ?? '').trim(),
+            publisher: String(row[indexes.publisher] ?? '').trim(),
+            publishDate: String(row[indexes.date] ?? '').trim(),
+          } as BookItem
+        })
+        .filter(Boolean) as BookItem[]
+      if (!nextItems.length) {
+        alert('未识别到有效的书目数据')
+        return
+      }
+      setUserListData((prev) => prev.map((item) => (
+        item.id === selectedList.id
+          ? { ...item, items: [...nextItems, ...item.items], updatedAt: nowTimestamp() }
+          : item
+      )))
+      alert(`书目导入完成：新增 ${nextItems.length} 条`)
+    } catch (error) {
+      alert('书目导入失败，请检查文件格式')
+    }
+  }
+
+  const handleCreateList = () => {
+    if (!canManage) return
+    if (!listDraft.name.trim()) {
+      alert('请填写名单名称')
+      return
+    }
+    const next: ListConfig = {
+      id: Math.max(0, ...userListData.map((item) => item.id)) + 1,
+      name: listDraft.name.trim(),
+      listType: listDraft.listType,
+      ruleAction: listDraft.ruleAction,
+      status: listDraft.status,
+      updatedAt: nowTimestamp(),
+      items: [],
+    }
+    setUserListData((prev) => [next, ...prev])
+    setSelectedListId(next.id)
+    setListDraft((prev) => ({ ...prev, name: '' }))
+    alert('名单已创建')
+  }
+
+  const handleUpdateListRule = (ruleAction: ListRuleAction) => {
+    if (!selectedList) return
+    setUserListData((prev) => prev.map((item) => (
+      item.id === selectedList.id ? { ...item, ruleAction, updatedAt: nowTimestamp() } : item
+    )))
+  }
+
+  const handleAddBookItem = () => {
+    if (!canManage || !selectedList) return
+    if (!bookDraft.isbn.trim() && !bookDraft.title.trim()) {
+      alert('请至少填写 ISBN 或书名')
+      return
+    }
+    const next: BookItem = {
+      isbn: bookDraft.isbn.trim(),
+      title: bookDraft.title.trim(),
+      author: bookDraft.author.trim(),
+      publisher: bookDraft.publisher.trim(),
+      publishDate: bookDraft.publishDate.trim(),
+    }
+    setUserListData((prev) => prev.map((item) => (
+      item.id === selectedList.id ? { ...item, items: [next, ...item.items], updatedAt: nowTimestamp() } : item
+    )))
+    setBookDraft({ isbn: '', title: '', author: '', publisher: '', publishDate: '' })
+    alert('书目已添加')
+  }
+
+  useEffect(() => {
+    setBookPage(1)
+    setBookQuery('')
+  }, [selectedListId])
 
   return (
     <div>
@@ -765,10 +1204,31 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
           </div>
           <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap', justifyContent: 'space-between' }}>
             <div className="row" style={{ flexWrap: 'wrap' }}>
-              <button className="primary" onClick={() => handleAddFactor(scope === 'user' ? '主体要素' : '平台敏感实体')} disabled={!canManage}>
-                新增要素
-              </button>
-              <BatchActions label="主体要素" disabled={!canManage} onAction={(action) => handleBatchAction('主体要素', action)} />
+              {scope === 'user' ? (
+                <>
+                  <button onClick={() => subjectFileRef.current?.click()} disabled={!canManage}>导入主体要素</button>
+                  <button onClick={() => exportSubjects(subjectExportFormat)} disabled={!canManage}>导出主体要素</button>
+                  <button onClick={() => downloadSubjectTemplate(subjectExportFormat)} disabled={!canManage}>下载导入模板</button>
+                  <select value={subjectExportFormat} onChange={(e) => setSubjectExportFormat(e.target.value as 'csv' | 'excel')}>
+                    <option value="excel">格式：Excel</option>
+                    <option value="csv">格式：CSV</option>
+                  </select>
+                  <input
+                    ref={subjectFileRef}
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      e.target.value = ''
+                      if (!file) return
+                      handleSubjectImport(file)
+                    }}
+                  />
+                </>
+              ) : (
+                <BatchActions label="主体要素" disabled={!canManage} onAction={(action) => handleBatchAction('主体要素', action)} />
+              )}
               <select
                 value={subjectTypeFilter}
                 onChange={(e) => {
@@ -804,19 +1264,42 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
             <div className="card" style={{ background: '#F7F8FA', marginBottom: 16 }}>
               <div className="subTitle">新增主体要素</div>
               <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
-                <select disabled={!canManage}>
-                  <option>主体类型：作者</option>
-                  <option>主体类型：出版机构</option>
+                <select
+                  value={subjectDraft.subjectType}
+                  onChange={(e) => setSubjectDraft((prev) => ({ ...prev, subjectType: e.target.value }))}
+                  disabled={!canManage}
+                >
+                  <option value="作者">主体类型：作者</option>
+                  <option value="出版机构">主体类型：出版机构</option>
                 </select>
-                <input placeholder="主体名称" disabled={!canManage} />
-                <input placeholder="角色/岗位（作者/编者）" disabled={!canManage} />
-                <select disabled={!canManage}>
-                  <option>风险等级：高</option>
-                  <option>风险等级：中</option>
-                  <option>风险等级：低</option>
+                <input
+                  placeholder="主体名称"
+                  value={subjectDraft.name}
+                  onChange={(e) => setSubjectDraft((prev) => ({ ...prev, name: e.target.value }))}
+                  disabled={!canManage}
+                />
+                <input
+                  placeholder="角色/岗位（作者/编者）"
+                  value={subjectDraft.role}
+                  onChange={(e) => setSubjectDraft((prev) => ({ ...prev, role: e.target.value }))}
+                  disabled={!canManage}
+                />
+                <select
+                  value={subjectDraft.riskLevel}
+                  onChange={(e) => setSubjectDraft((prev) => ({ ...prev, riskLevel: e.target.value }))}
+                  disabled={!canManage}
+                >
+                  <option value="高">风险等级：高</option>
+                  <option value="中">风险等级：中</option>
+                  <option value="低">风险等级：低</option>
                 </select>
-                <input placeholder="风险原因标签（逗号分隔）" disabled={!canManage} />
-                <button onClick={() => handleAddFactor('主体要素')} disabled={!canManage}>提交新增</button>
+                <input
+                  placeholder="风险原因标签（逗号分隔）"
+                  value={subjectDraft.reasons}
+                  onChange={(e) => setSubjectDraft((prev) => ({ ...prev, reasons: e.target.value }))}
+                  disabled={!canManage}
+                />
+                <button onClick={handleSubjectSubmit} disabled={!canManage}>提交新增</button>
               </div>
             </div>
           ) : (
@@ -984,10 +1467,31 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
             当前主题要素仍为前端模板展示，后端接口接入中。
           </div>
           <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-            <button className="primary" onClick={() => handleAddFactor(scope === 'user' ? '主题要素' : '平台主题规则')} disabled={!canManage}>
-              新增要素
-            </button>
-            <BatchActions label="主题要素" disabled={!canManage} onAction={(action) => handleBatchAction('主题要素', action)} />
+            {scope === 'user' ? (
+              <>
+                <button onClick={() => topicFileRef.current?.click()} disabled={!canManage}>导入主题要素</button>
+                <button onClick={() => exportTopics(topicExportFormat)} disabled={!canManage}>导出主题要素</button>
+                <button onClick={() => downloadTopicTemplate(topicExportFormat)} disabled={!canManage}>下载导入模板</button>
+                <select value={topicExportFormat} onChange={(e) => setTopicExportFormat(e.target.value as 'csv' | 'excel')}>
+                  <option value="excel">格式：Excel</option>
+                  <option value="csv">格式：CSV</option>
+                </select>
+                <input
+                  ref={topicFileRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (!file) return
+                    handleTopicImport(file)
+                  }}
+                />
+              </>
+            ) : (
+              <BatchActions label="主题要素" disabled={!canManage} onAction={(action) => handleBatchAction('主题要素', action)} />
+            )}
             <input
               placeholder="搜索主题、描述、规则"
               value={topicQuery}
@@ -1001,15 +1505,34 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
             <div className="card" style={{ background: '#F7F8FA', marginBottom: 16 }}>
               <div className="subTitle">新增主题要素</div>
               <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
-                <input placeholder="主题名称" disabled={!canManage} />
-                <input placeholder="主题描述" disabled={!canManage} />
-                <select disabled={!canManage}>
-                  <option>风险等级：高</option>
-                  <option>风险等级：中</option>
-                  <option>风险等级：低</option>
+                <input
+                  placeholder="主题名称"
+                  value={topicDraft.topic}
+                  onChange={(e) => setTopicDraft((prev) => ({ ...prev, topic: e.target.value }))}
+                  disabled={!canManage}
+                />
+                <input
+                  placeholder="主题描述"
+                  value={topicDraft.description}
+                  onChange={(e) => setTopicDraft((prev) => ({ ...prev, description: e.target.value }))}
+                  disabled={!canManage}
+                />
+                <select
+                  value={topicDraft.riskLevel}
+                  onChange={(e) => setTopicDraft((prev) => ({ ...prev, riskLevel: e.target.value }))}
+                  disabled={!canManage}
+                >
+                  <option value="高">风险等级：高</option>
+                  <option value="中">风险等级：中</option>
+                  <option value="低">风险等级：低</option>
                 </select>
-                <input placeholder="关联规则说明" disabled={!canManage} />
-                <button onClick={() => handleAddFactor('主题要素')} disabled={!canManage}>提交新增</button>
+                <input
+                  placeholder="关联规则说明"
+                  value={topicDraft.linkedRules}
+                  onChange={(e) => setTopicDraft((prev) => ({ ...prev, linkedRules: e.target.value }))}
+                  disabled={!canManage}
+                />
+                <button onClick={handleTopicSubmit} disabled={!canManage}>提交新增</button>
               </div>
             </div>
           ) : (
@@ -1053,72 +1576,217 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
       )}
 
       {tab === 'list' && scope === 'user' && (
-        <div className="card">
-          <div className="sectionTitle">名单管理</div>
-          <div className="small" style={{ marginBottom: 8 }}>
-            创建黑/白/灰名单并绑定审读结果规则，支持按名单命中自动判定。
-          </div>
-          <div className="small" style={{ color: '#5E6C84', marginBottom: 8 }}>
-            当前名单管理仍为前端模板展示，后端接口接入中。
-          </div>
-          <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-            <button className="primary" onClick={() => handleAddFactor('名单')} disabled={!canManage}>新增名单</button>
-            <BatchActions label="名单" disabled={!canManage} onAction={(action) => handleBatchAction('名单', action)} />
-            <input
-              placeholder="搜索名单名称、类型、规则"
-              value={listQuery}
-              onChange={(e) => {
-                setListQuery(e.target.value)
-                setListPage(1)
-              }}
-            />
-          </div>
-          <div className="card" style={{ background: '#F7F8FA', marginBottom: 16 }}>
-            <div className="subTitle">新增名单</div>
-            <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
-              <input placeholder="名单名称" disabled={!canManage} />
-              <select disabled={!canManage}>
-                <option>名单类型：黑名单</option>
-                <option>名单类型：白名单</option>
-                <option>名单类型：灰名单</option>
-              </select>
-              <select disabled={!canManage}>
-                <option>命中结果：不通过</option>
-                <option>命中结果：通过</option>
-                <option>命中结果：需复核</option>
-              </select>
-              <select disabled={!canManage}>
-                <option>状态：启用</option>
-                <option>状态：停用</option>
-              </select>
-              <button onClick={() => handleAddFactor('名单')} disabled={!canManage}>提交新增</button>
+        <div>
+          <div className="card">
+            <div className="sectionTitle">名单管理</div>
+            <div className="small" style={{ marginBottom: 8 }}>
+              先创建名单，再导入/添加书目并配置命中规则；机审命中后直接按名单规则处理。
             </div>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>名单名称</th>
-                <th>类型</th>
-                <th>命中规则</th>
-                <th>条目数</th>
-                <th>状态</th>
-                <th>更新时间</th>
-              </tr>
-            </thead>
-            <tbody>
-              {listRows.map((item) => (
-                <tr key={item.name}>
-                  <td>{item.name}</td>
-                  <td>{item.listType}</td>
-                  <td>{item.rule}</td>
-                  <td>{item.count}</td>
-                  <td><span className="badge" style={statusStyle[item.status]}>{item.status}</span></td>
-                  <td>{item.updatedAt}</td>
+            <div className="small" style={{ color: '#5E6C84', marginBottom: 8 }}>
+              当前名单管理仍为前端模板展示，后端接口接入中。
+            </div>
+            <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap', justifyContent: 'space-between' }}>
+              <div className="row" style={{ flexWrap: 'wrap' }}>
+                <input
+                  placeholder="搜索名单名称、类型、规则"
+                  value={listQuery}
+                  onChange={(e) => {
+                    setListQuery(e.target.value)
+                    setListPage(1)
+                  }}
+                />
+              </div>
+            </div>
+            <div className="card" style={{ background: '#F7F8FA', marginBottom: 16 }}>
+              <div className="subTitle">创建名单</div>
+              <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+                <input
+                  placeholder="名单名称"
+                  value={listDraft.name}
+                  onChange={(e) => setListDraft((prev) => ({ ...prev, name: e.target.value }))}
+                  disabled={!canManage}
+                />
+                <select
+                  value={listDraft.listType}
+                  onChange={(e) => setListDraft((prev) => ({ ...prev, listType: e.target.value }))}
+                  disabled={!canManage}
+                >
+                  <option value="黑名单">名单类型：黑名单</option>
+                  <option value="白名单">名单类型：白名单</option>
+                  <option value="灰名单">名单类型：灰名单</option>
+                </select>
+                <select
+                  value={listDraft.ruleAction}
+                  onChange={(e) => setListDraft((prev) => ({ ...prev, ruleAction: e.target.value as ListRuleAction }))}
+                  disabled={!canManage}
+                >
+                  <option value="禁止">命中规则：禁止</option>
+                  <option value="放行">命中规则：放行</option>
+                </select>
+                <select
+                  value={listDraft.status}
+                  onChange={(e) => setListDraft((prev) => ({ ...prev, status: e.target.value }))}
+                  disabled={!canManage}
+                >
+                  <option value="启用">状态：启用</option>
+                  <option value="停用">状态：停用</option>
+                </select>
+                <button onClick={handleCreateList} disabled={!canManage}>提交新增</button>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>名单名称</th>
+                  <th>类型</th>
+                  <th>规则</th>
+                  <th>条目数</th>
+                  <th>状态</th>
+                  <th>更新时间</th>
+                  <th>操作</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          <Pager page={listPage} pageSize={pageSize} total={filteredLists.length} onPage={setListPage} />
+              </thead>
+              <tbody>
+                {listRows.map((item) => (
+                  <tr
+                    key={item.id}
+                    style={item.id === selectedListId ? { background: '#DEEBFF' } : undefined}
+                  >
+                    <td>{item.name}</td>
+                    <td>{item.listType}</td>
+                    <td>全部：{item.ruleAction}</td>
+                    <td>{item.items.length}</td>
+                    <td><span className="badge" style={statusStyle[item.status]}>{item.status}</span></td>
+                    <td>{item.updatedAt}</td>
+                    <td>
+                      <button onClick={() => setSelectedListId(item.id)}>管理书目</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <Pager page={listPage} pageSize={pageSize} total={filteredLists.length} onPage={setListPage} />
+          </div>
+
+          <div className="card" style={{ marginTop: 16 }}>
+            <div className="sectionTitle">名单规则配置</div>
+            {selectedList ? (
+              <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+                <div className="small">当前名单：{selectedList.name}</div>
+                <select
+                  value={selectedList.ruleAction}
+                  onChange={(e) => handleUpdateListRule(e.target.value as ListRuleAction)}
+                  disabled={!canManage}
+                >
+                  <option value="放行">命中后执行：放行</option>
+                  <option value="禁止">命中后执行：禁止</option>
+                </select>
+                <div className="small">类型：{selectedList.listType}</div>
+                <div className="small">状态：{selectedList.status}</div>
+              </div>
+            ) : (
+              <div className="small">请先在上方选择要管理的名单。</div>
+            )}
+          </div>
+
+          <div className="card" style={{ marginTop: 16 }}>
+            <div className="sectionTitle">名单书目管理</div>
+            <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+              <button onClick={() => listFileRef.current?.click()} disabled={!canManage || !selectedList}>导入书目</button>
+              <button onClick={() => exportListItems(listExportFormat)} disabled={!canManage || !selectedList}>导出书目</button>
+              <button onClick={() => downloadListTemplate(listExportFormat)} disabled={!canManage || !selectedList}>下载导入模板</button>
+              <select value={listExportFormat} onChange={(e) => setListExportFormat(e.target.value as 'csv' | 'excel')}>
+                <option value="excel">格式：Excel</option>
+                <option value="csv">格式：CSV</option>
+              </select>
+              <input
+                placeholder="搜索ISBN、书名、作者、出版社"
+                value={bookQuery}
+                onChange={(e) => {
+                  setBookQuery(e.target.value)
+                  setBookPage(1)
+                }}
+                disabled={!selectedList}
+              />
+              <input
+                ref={listFileRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (!file) return
+                  handleListImport(file)
+                }}
+              />
+            </div>
+            <div className="card" style={{ background: '#F7F8FA', marginBottom: 16 }}>
+              <div className="subTitle">新增书目</div>
+              <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+                <input
+                  placeholder="ISBN"
+                  value={bookDraft.isbn}
+                  onChange={(e) => setBookDraft((prev) => ({ ...prev, isbn: e.target.value }))}
+                  disabled={!canManage || !selectedList}
+                />
+                <input
+                  placeholder="书名"
+                  value={bookDraft.title}
+                  onChange={(e) => setBookDraft((prev) => ({ ...prev, title: e.target.value }))}
+                  disabled={!canManage || !selectedList}
+                />
+                <input
+                  placeholder="作者"
+                  value={bookDraft.author}
+                  onChange={(e) => setBookDraft((prev) => ({ ...prev, author: e.target.value }))}
+                  disabled={!canManage || !selectedList}
+                />
+                <input
+                  placeholder="出版社"
+                  value={bookDraft.publisher}
+                  onChange={(e) => setBookDraft((prev) => ({ ...prev, publisher: e.target.value }))}
+                  disabled={!canManage || !selectedList}
+                />
+                <input
+                  placeholder="出版时间"
+                  value={bookDraft.publishDate}
+                  onChange={(e) => setBookDraft((prev) => ({ ...prev, publishDate: e.target.value }))}
+                  disabled={!canManage || !selectedList}
+                />
+                <button onClick={handleAddBookItem} disabled={!canManage || !selectedList}>提交新增</button>
+              </div>
+            </div>
+            {selectedList ? (
+              <>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>ISBN</th>
+                      <th>书名</th>
+                      <th>作者</th>
+                      <th>出版社</th>
+                      <th>出版时间</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bookRows.map((item, index) => (
+                      <tr key={`${item.isbn}-${item.title}-${index}`}>
+                        <td>{item.isbn || '-'}</td>
+                        <td>{item.title || '-'}</td>
+                        <td>{item.author || '-'}</td>
+                        <td>{item.publisher || '-'}</td>
+                        <td>{item.publishDate || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <Pager page={bookPage} pageSize={pageSize} total={filteredBookItems.length} onPage={setBookPage} />
+              </>
+            ) : (
+              <div className="small">请选择一个名单以维护书目。</div>
+            )}
+          </div>
         </div>
       )}
 
