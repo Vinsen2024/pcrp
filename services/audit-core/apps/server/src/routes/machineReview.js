@@ -1,7 +1,6 @@
 import express from "express";
 import { recordUsage } from "../services/metering.js";
 import {
-  computePatternsSnapshot,
   loadTenantPatternData,
   matchTenantPatterns,
 } from "../services/machineReviewPatterns.js";
@@ -334,7 +333,6 @@ router.post("/run", asyncHandler(async (req, res) => {
   }
 
   const tenantPatterns = await loadTenantPatternData(tenantId);
-  const patternSnapshot = computePatternsSnapshot(tenantPatterns);
 
   const job = await prisma.machineReviewJob.create({
     data: {

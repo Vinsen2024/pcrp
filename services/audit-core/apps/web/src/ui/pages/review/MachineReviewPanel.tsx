@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import type { MachineReviewFinding, MachineReviewJob, RiskSignal, TaskItem } from '../../../types/dto'
 import { parseMachineContext } from './utils'
 
@@ -9,8 +9,6 @@ type MachineReviewPanelProps = {
   canRunMachineReview: boolean
   machineRunErr: string
   onRunMachineReview: () => void
-  patternSnapshot: string | null
-  patternSnapshotErr: string
   signals: RiskSignal[]
   signalsLoading: boolean
   signalsErr: string
@@ -59,35 +57,12 @@ function renderHighlightedText(text: string, highlights: Array<{ term: string; s
   )
 }
 
-function parseJobSummary(summary: unknown) {
-  if (!summary) return null
-  if (typeof summary === 'string') {
-    try {
-      return JSON.parse(summary) as Record<string, unknown>
-    } catch {
-      return null
-    }
-  }
-  if (typeof summary === 'object') return summary as Record<string, unknown>
-  return null
-}
-
 export function MachineReviewPanel(props: MachineReviewPanelProps) {
   const [selectedTag, setSelectedTag] = useState<string | null>(null)
   const [selectedFinding, setSelectedFinding] = useState<MachineReviewFinding | null>(null)
 
   const latestJob = props.machineJobs[0] || null
   const machineStatus = latestJob ? latestJob.status : props.machineRunning ? 'RUNNING' : 'NOT_RUN'
-  const latestSummary = useMemo(() => parseJobSummary(latestJob?.summary), [latestJob])
-  const latestPatternSnapshot = useMemo(() => {
-    const context = latestSummary?.context as Record<string, unknown> | undefined
-    return typeof context?.patternSnapshot === 'string' ? context.patternSnapshot : null
-  }, [latestSummary])
-  const isSnapshotStale = Boolean(
-    props.patternSnapshot
-    && latestPatternSnapshot
-    && props.patternSnapshot !== latestPatternSnapshot
-  )
   const tenantSignals = useMemo(
     () => props.signals
       .map(parseSignalTag)
@@ -98,75 +73,19 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
     () => tenantSignals.sort((a, b) => b.scoreTotal - a.scoreTotal),
     [tenantSignals]
   )
-  const safeFindings = useMemo(() => (props.findings ?? []).filter(Boolean), [props.findings])
   const findings = useMemo(
-    () => safeFindings.filter((finding) => {
+    () => props.findings.filter((finding) => {
       if (!selectedTag) return true
       return finding.category === selectedTag
     }),
-    [safeFindings, selectedTag]
+    [props.findings, selectedTag]
   )
 
   const activeFindingContext = selectedFinding ? parseMachineContext(selectedFinding.context) : null
-  const highlights = (activeFindingContext?.highlights || [])
-    .filter(Boolean)
-    .length
-    ? activeFindingContext?.highlights || []
-    : (selectedFinding?.offsetStart !== null && selectedFinding?.offsetEnd !== null
-      ? [{ term: selectedFinding?.term ?? '-', start: selectedFinding.offsetStart ?? 0, end: selectedFinding.offsetEnd ?? 0 }]
+  const highlights = activeFindingContext?.highlights
+    || (selectedFinding?.offsetStart !== null && selectedFinding?.offsetEnd !== null
+      ? [{ term: selectedFinding.term, start: selectedFinding.offsetStart ?? 0, end: selectedFinding.offsetEnd ?? 0 }]
       : [])
-  const parameterRows = useMemo(() => {
-    if (!activeFindingContext) return []
-    const rows: Array<{ label: string; value: string }> = []
-    if (activeFindingContext.patternType === 'near') {
-      if (activeFindingContext.distance !== undefined && activeFindingContext.distance !== null) {
-        rows.push({ label: 'distance', value: String(activeFindingContext.distance) })
-      }
-      if (activeFindingContext.scope) {
-        rows.push({ label: 'scope', value: activeFindingContext.scope })
-      }
-      if (activeFindingContext.anchorGroupId !== undefined && activeFindingContext.anchorGroupId !== null) {
-        rows.push({ label: 'anchorGroupId', value: String(activeFindingContext.anchorGroupId) })
-      }
-      if (activeFindingContext.contextGroupId !== undefined && activeFindingContext.contextGroupId !== null) {
-        rows.push({ label: 'contextGroupId', value: String(activeFindingContext.contextGroupId) })
-      }
-      if (activeFindingContext.excludeGroupId !== undefined && activeFindingContext.excludeGroupId !== null) {
-        rows.push({ label: 'excludeGroupId', value: String(activeFindingContext.excludeGroupId) })
-      }
-      if (activeFindingContext.excludeDistance !== undefined && activeFindingContext.excludeDistance !== null) {
-        rows.push({ label: 'excludeDistance', value: String(activeFindingContext.excludeDistance) })
-      }
-    }
-    if (activeFindingContext.patternType === 'simple_hit') {
-      if (activeFindingContext.termGroupId !== undefined && activeFindingContext.termGroupId !== null) {
-        rows.push({ label: 'termGroupId', value: String(activeFindingContext.termGroupId) })
-      }
-    }
-    return rows
-  }, [activeFindingContext])
-
-  useEffect(() => {
-    if (!import.meta?.env?.DEV) return
-    const nullFindingCount = (props.findings ?? []).filter((item) => !item).length
-    const highlightIssues = (props.findings ?? [])
-      .filter(Boolean)
-      .map((finding) => {
-        const context = parseMachineContext(finding.context)
-        const rawHighlights = context?.highlights
-        const badHighlights = Array.isArray(rawHighlights)
-          ? rawHighlights.filter((item) => !item).length
-          : 0
-        return badHighlights > 0 ? { id: finding.id, badHighlights } : null
-      })
-      .filter(Boolean)
-    console.debug('[MachineReviewPanel] debug', {
-      taskId: props.task?.id ?? null,
-      nullFindingCount,
-      highlightIssues,
-      selectedFindingId: selectedFinding?.id ?? null,
-    })
-  }, [props.findings, props.task?.id, selectedFinding])
 
   return (
     <div className="card">
@@ -185,35 +104,6 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
           </button>
         )}
       </div>
-      {props.patternSnapshotErr && (
-        <div className="small" style={{ color: '#BF2600', marginBottom: 8 }}>{props.patternSnapshotErr}</div>
-      )}
-      {isSnapshotStale && (
-        <div
-          className="row"
-          style={{
-            background: '#FFF4E5',
-            border: '1px solid #FFB020',
-            borderRadius: 8,
-            padding: '10px 12px',
-            marginBottom: 12,
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          <div className="small" style={{ color: '#B54708', fontWeight: 600 }}>
-            ⚠️ 规则已更新，结果可能过期
-          </div>
-          <button
-            className="primary"
-            onClick={props.onRunMachineReview}
-            disabled={!props.canRunMachineReview || props.machineRunning}
-          >
-            按最新规则重跑
-          </button>
-        </div>
-      )}
 
       {props.signalsLoading && <div className="small muted">正在加载 Signals...</div>}
       {props.signalsErr && <div className="small" style={{ color: '#BF2600' }}>{props.signalsErr}</div>}
@@ -257,32 +147,7 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
               >
                 <div style={{ fontWeight: 600 }}>{finding.category}</div>
                 <div className="small muted">Pattern：{patternName}</div>
-                <div className="small muted">
-              Term：{finding?.term ?? '-'} · Score：{score}
-                  {context?.suppressed ? (
-                    <span
-                      style={{
-                        marginLeft: 8,
-                        padding: '2px 6px',
-                        borderRadius: 999,
-                        background: '#EBECF0',
-                        color: '#5E6C84',
-                        fontSize: 12,
-                        fontWeight: 600,
-                      }}
-                    >
-                      已排除
-                    </span>
-                  ) : null}
-                </div>
-                {context?.suppressed && context?.suppressedReason ? (
-                  <details style={{ marginTop: 6 }}>
-                    <summary className="small muted">查看排除原因</summary>
-                    <div className="small" style={{ marginTop: 4, color: '#5E6C84' }}>
-                      {context.suppressedReason}
-                    </div>
-                  </details>
-                ) : null}
+                <div className="small muted">Term：{finding.term} · Score：{score}</div>
               </button>
             )
           })}
@@ -295,27 +160,12 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
           <div className="small" style={{ lineHeight: 1.6 }}>
             {renderHighlightedText(props.segmentText || '', highlights)}
           </div>
-          {activeFindingContext?.suppressed ? (
-            <div className="small" style={{ marginTop: 8, color: '#5E6C84' }}>
-              已排除：{activeFindingContext.suppressedReason || '未提供原因'}
-            </div>
-          ) : null}
-          {parameterRows.length > 0 ? (
-            <div style={{ marginTop: 8 }}>
-              <div className="small muted">规则参数</div>
-              {parameterRows.map((row) => (
-                <div key={row.label} className="small">
-                  {row.label}：{row.value}
-                </div>
-              ))}
-            </div>
-          ) : null}
           {activeFindingContext?.highlights?.length ? (
             <div style={{ marginTop: 8 }}>
               <div className="small muted">高亮详情</div>
               {activeFindingContext.highlights.map((hit, index) => (
                 <div key={`${hit.term}-${index}`} className="small">
-                  {hit?.term ?? '-'} · {hit?.start ?? 0}-{hit?.end ?? 0}
+                  {hit.term} · {hit.start}-{hit.end}
                 </div>
               ))}
             </div>
