@@ -9,21 +9,21 @@ services:
       PUBLIC_BASE_URL: "http://localhost:3000"
       DATABASE_URL: "file:./prisma/data/dev.db"
       JWT_SECRET: "change-me-to-a-long-random-string"
-      # 保持原有环境配置
+      # 注意：NODE_PATH 可能在挂载卷后需要调整，如果报错可以先注释掉
     ports:
       - "3000:3000"
-    
-    # --- 核心修改部分：挂载代码 ---
     volumes:
-      - ..:/app                   # 把整个项目目录挂载到容器的 /app
-      - /app/node_modules         # 保护容器内的依赖不被本地覆盖
+      - ..:/app                   # 挂载本地代码
+      - /app/node_modules         # 保持容器内依赖
       - sqlite_data:/app/services/audit-core/apps/server/prisma/data
-
-    # --- 核心修改部分：使用自动重启工具 ---
     command: >
       sh -c "
       mkdir -p /app/services/extensions &&
       npx prisma generate &&
       npx prisma db push &&
-      npx nodemon src/index.js    # 使用 nodemon 替代 node，实现保存即重启
+      npx nodemon src/index.js
       "
+
+# ！！！这就是你缺少的那个定义 ！！！
+volumes:
+  sqlite_data:
