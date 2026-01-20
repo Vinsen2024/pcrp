@@ -19,10 +19,10 @@ services:
     command: >
       sh -c "
       npm install &&
-      mkdir -p /app/services/extensions &&
+      mkdir -p /app/services/extensions/ai &&
+      ln -sfn /app/node_modules /app/services/extensions/ai/node_modules &&
       npx prisma@6 generate &&
       npx prisma@6 db push &&
-      export NODE_PATH=$(pwd)/node_modules:$(pwd)/services/audit-core/apps/server/node_modules &&
       npx nodemon src/index.js
       "
 
