@@ -871,6 +871,7 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
   const ruleRows = filteredRiskRules.slice((rulePage - 1) * pageSize, rulePage * pageSize)
   const listRows = filteredLists.slice((listPage - 1) * pageSize, listPage * pageSize)
   const bookRows = filteredBookItems.slice((bookPage - 1) * pageSize, bookPage * pageSize)
+  const selectedList = useMemo(() => userListData.find((item) => item.id === selectedListId) || null, [selectedListId, userListData])
 
   const handleAddFactor = (label: string) => {
     if (!canManage && scope === 'user') {
