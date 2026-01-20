@@ -1,10 +1,65 @@
-import React from 'react'
+import React, { useEffect, useMemo } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { clearAuth, getStoredUser } from '../utils/auth'
 
 export function AppLayout() {
   const nav = useNavigate()
   const me = getStoredUser()
+  const buildTag = '2026-01-20-1720'
+  const apiBase = (import.meta as { env?: { VITE_API_BASE?: string } })?.env?.VITE_API_BASE || '/api'
+  const diagInfo = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return { href: '-', origin: '-' }
+    }
+    return { href: window.location.href, origin: window.location.origin }
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const key = '__diagFetchInstalled__'
+    const win = window as typeof window & { [key]?: boolean; __origFetch?: typeof window.fetch }
+    if (!win[key]) {
+      win[key] = true
+      win.__origFetch = window.fetch.bind(window)
+      window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url
+        console.warn('[diag][fetch]', url)
+        try {
+          return await win.__origFetch!(input, init)
+        } catch (error) {
+          console.warn('[diag][fetch:error]', { url, error })
+          throw error
+        }
+      }
+    }
+
+    const handleError = (event: ErrorEvent) => {
+      console.warn('[diag][window.onerror]', {
+        message: event.message,
+        filename: event.filename,
+        lineno: event.lineno,
+        colno: event.colno,
+        error: event.error?.stack || event.error,
+      })
+    }
+    const handleRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason as { stack?: string } | string | undefined
+      console.warn('[diag][unhandledrejection]', {
+        reason: typeof reason === 'string' ? reason : reason?.stack || reason,
+      })
+    }
+
+    window.addEventListener('error', handleError)
+    window.addEventListener('unhandledrejection', handleRejection)
+    return () => {
+      window.removeEventListener('error', handleError)
+      window.removeEventListener('unhandledrejection', handleRejection)
+    }
+  }, [])
 
   function logout() {
     clearAuth()
@@ -13,6 +68,24 @@ export function AppLayout() {
 
   return (
     <div className="container">
+      <div
+        className="softPanel"
+        style={{
+          position: 'sticky',
+          top: 0,
+          zIndex: 10,
+          background: '#172B4D',
+          color: '#fff',
+          padding: '8px 12px',
+          fontSize: 12,
+          lineHeight: 1.4,
+        }}
+      >
+        <div>Diagnostic Banner · BUILD_TAG={buildTag}</div>
+        <div>href: {diagInfo.href}</div>
+        <div>origin: {diagInfo.origin}</div>
+        <div>API_BASE: {apiBase}</div>
+      </div>
       <aside className="sidenav">
         <div className="brand">
           <div className="brandTitle">Content Review</div>
