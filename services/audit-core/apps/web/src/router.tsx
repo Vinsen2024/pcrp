@@ -39,7 +39,8 @@ export function AppRouter() {
             <Route path="order" element={<OrderPage />} />
             <Route path="physical" element={<PhysicalPage />} />
             <Route path="review/:taskId" element={<ReviewPage />} />
-            <Route path="sensitive-elements" element={<UserSensitiveElementsPage />} />
+            <Route path="sensitive-elements" element={<Navigate to="/app/sensitive-elements/content" replace />} />
+            <Route path="sensitive-elements/:section" element={<UserSensitiveElementsPage />} />
             <Route path="account" element={<AccountManagementPage />} />
           </Route>
         </Route>
@@ -60,7 +61,7 @@ export function AppRouter() {
         <Route path="/order" element={<Navigate to="/app/order" replace />} />
         <Route path="/physical" element={<Navigate to="/app/physical" replace />} />
         <Route path="/review/:taskId" element={<LegacyReviewRedirect />} />
-        <Route path="/sensitive-elements" element={<Navigate to="/app/sensitive-elements" replace />} />
+        <Route path="/sensitive-elements" element={<Navigate to="/app/sensitive-elements/content" replace />} />
         <Route path="/account" element={<Navigate to="/app/account" replace />} />
       </Route>
 

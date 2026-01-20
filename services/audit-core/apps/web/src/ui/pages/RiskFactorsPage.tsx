@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import * as XLSX from 'xlsx'
 import { getStoredUser } from '../../utils/auth'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../api/client'
@@ -731,10 +732,18 @@ function SensitiveMatrixPanel({ scope, canManage }: { scope: Scope; canManage: b
   )
 }
 
-function RiskFactorsBase({ scope }: { scope: Scope }) {
+function RiskFactorsBase({
+  scope,
+  activeTab,
+  onTabChange,
+}: {
+  scope: Scope
+  activeTab?: TabKey
+  onTabChange?: (tab: TabKey) => void
+}) {
   const me = getStoredUser()
   const canManage = scope === 'platform' ? me?.role === 'ADMIN' : me?.role === 'TENANT_ADMIN'
-  const [tab, setTab] = useState<TabKey>('content')
+  const [tab, setTab] = useState<TabKey>(activeTab ?? 'content')
   const [userSubjectData, setUserSubjectData] = useState<SubjectFactor[]>(userSubjectFactors)
   const [userTopicData, setUserTopicData] = useState<TopicFactor[]>(userTopicFactors)
   const [userListData, setUserListData] = useState<ListConfig[]>(userLists)
@@ -794,6 +803,20 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
   const reviewsBinding = scope === 'user' ? userReviewsBinding : platformReviewsBinding
   const currentTabLabels = scope === 'user' ? tabLabels : platformTabLabels
   const availableTabs: TabKey[] = scope === 'user' ? ['content', 'subject', 'topic', 'list', 'config'] : ['content', 'subject', 'topic', 'config']
+
+  useEffect(() => {
+    if (activeTab && activeTab !== tab) {
+      setTab(activeTab)
+    }
+  }, [activeTab, tab])
+
+  const handleTabChange = (next: TabKey) => {
+    if (onTabChange) {
+      onTabChange(next)
+      return
+    }
+    setTab(next)
+  }
 
   const filteredSubjects = useMemo(() => {
     return subjectFactors.filter((item) => (
@@ -1183,13 +1206,15 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
         </div>
       ) : null}
 
-      <div className="tabs" style={{ marginTop: 12 }}>
-        {availableTabs.map((item) => (
-          <button key={item} className={`tab ${tab === item ? 'active' : ''}`} onClick={() => setTab(item)}>
-            {currentTabLabels[item]}
-          </button>
-        ))}
-      </div>
+      {scope === 'platform' ? (
+        <div className="tabs" style={{ marginTop: 12 }}>
+          {availableTabs.map((item) => (
+            <button key={item} className={`tab ${tab === item ? 'active' : ''}`} onClick={() => handleTabChange(item)}>
+              {currentTabLabels[item]}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {tab === 'subject' && (
         <div className="card">
@@ -1797,7 +1822,7 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
             <div className="small" style={{ marginBottom: 8 }}>
               矩阵规则维护与 Slop 参数已在「{scope === 'user' ? '内容要素' : '平台敏感词/模式'}」内提供，点击进入进行维护。
             </div>
-            <button className="primary" onClick={() => setTab('content')}>进入矩阵规则（V2）</button>
+            <button className="primary" onClick={() => handleTabChange('content')}>进入矩阵规则（V2）</button>
           </div>
           <div className="card" style={{ marginBottom: 16 }}>
             <div className="sectionTitle">{scope === 'user' ? '要素配置' : '平台策略配置'}</div>
@@ -1888,8 +1913,28 @@ function RiskFactorsBase({ scope }: { scope: Scope }) {
   )
 }
 
+const userTabKeys: Record<string, TabKey> = {
+  content: 'content',
+  subject: 'subject',
+  topic: 'topic',
+  list: 'list',
+  config: 'config',
+}
+
 export function UserSensitiveElementsPage() {
-  return <RiskFactorsBase scope="user" />
+  const { section } = useParams()
+  const navigate = useNavigate()
+  const activeTab = userTabKeys[section ?? 'content']
+
+  if (!activeTab) {
+    return <Navigate to="/app/sensitive-elements/content" replace />
+  }
+
+  const handleTabChange = (next: TabKey) => {
+    navigate(`/app/sensitive-elements/${next}`)
+  }
+
+  return <RiskFactorsBase scope="user" activeTab={activeTab} onTabChange={handleTabChange} />
 }
 
 export function PlatformRiskFactorsPage() {
