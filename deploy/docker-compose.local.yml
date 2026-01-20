@@ -19,7 +19,9 @@ services:
       timeout: 5s
       retries: 10
     command: >
-      sh -c "node src/index.js"
+      sh -c "mkdir -p /app/services/extensions
+      && ln -sfn /app/services/audit-core/apps/server/node_modules /app/services/extensions/node_modules
+      && node src/index.js"
 
     volumes:
       - sqlite_data:/app/services/audit-core/apps/server/prisma/data
