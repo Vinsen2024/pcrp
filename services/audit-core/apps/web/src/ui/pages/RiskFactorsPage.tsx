@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import * as XLSX from 'xlsx'
 import { getStoredUser } from '../../utils/auth'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../api/client'
+import { parseMachineContext } from './review/utils'
 
 const userSubjectFactors = [
   { name: '张某某', subjectType: '作者', role: '作者', riskLevel: '高', reasons: ['涉恐历史背景', '极端言论记录'] },
@@ -370,6 +371,86 @@ const platformTabLabels: Record<TabKey, string> = {
 
 const includesSearch = (value: string, keyword: string) => value.toLowerCase().includes(keyword.toLowerCase())
 const nowTimestamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ')
+const normalizeText = (value: string) => value.trim()
+
+const parseConfigJson = (raw: string) => {
+  if (!raw) return {}
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return {}
+  }
+}
+
+const patternFromApi = (item: PatternApi): PatternConfig => {
+  const config = parseConfigJson(item.configJson) as {
+    termGroupId?: number
+    anchorGroupId?: number
+    contextGroupId?: number
+    distance?: number
+    scope?: PatternScope
+  }
+  return {
+    id: item.id,
+    name: item.name,
+    tag: item.tag,
+    type: item.type,
+    enabled: item.enabled,
+    score: item.score,
+    lastUpdated: item.updatedAt ? item.updatedAt.replace('T', ' ').slice(0, 16) : nowTimestamp(),
+    termGroupId: config.termGroupId,
+    anchorGroupId: config.anchorGroupId,
+    contextGroupId: config.contextGroupId,
+    distance: config.distance,
+    scope: config.scope ?? 'sentence',
+  }
+}
+
+const patternToApi = (draft: PatternDraft) => {
+  const config =
+    draft.type === 'simple_hit'
+      ? {
+        termGroupId: draft.termGroupId,
+      }
+      : {
+        anchorGroupId: draft.anchorGroupId,
+        contextGroupId: draft.contextGroupId,
+        distance: draft.distance,
+        scope: draft.scope,
+      }
+  return {
+    name: normalizeText(draft.name),
+    tag: normalizeText(draft.tag),
+    type: draft.type,
+    enabled: draft.enabled,
+    score: draft.score,
+    configJson: JSON.stringify(config),
+  }
+}
+
+const renderHighlightedText = (text: string, highlights: Array<{ term: string; start: number; end: number }>) => {
+  if (!highlights.length) return <span>{text}</span>
+  const sorted = [...highlights].sort((a, b) => a.start - b.start)
+  const parts: Array<{ text: string; highlight: boolean }> = []
+  let cursor = 0
+  sorted.forEach((hit) => {
+    if (hit.start > cursor) {
+      parts.push({ text: text.slice(cursor, hit.start), highlight: false })
+    }
+    parts.push({ text: text.slice(hit.start, hit.end), highlight: true })
+    cursor = Math.max(cursor, hit.end)
+  })
+  if (cursor < text.length) {
+    parts.push({ text: text.slice(cursor), highlight: false })
+  }
+  return (
+    <span>
+      {parts.map((part, index) => (
+        part.highlight ? <mark key={index}>{part.text}</mark> : <span key={index}>{part.text}</span>
+      ))}
+    </span>
+  )
+}
 
 const downloadBlob = (content: BlobPart, filename: string, type: string) => {
   const blob = new Blob([content], { type })

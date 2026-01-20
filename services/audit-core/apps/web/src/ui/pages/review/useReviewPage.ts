@@ -87,8 +87,10 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
 
   const [signals, setSignals] = useState<RiskSignal[]>([])
   const [signalsErr, setSignalsErr] = useState('')
+  const [signalsLoading, setSignalsLoading] = useState(false)
   const [machineFindings, setMachineFindings] = useState<MachineReviewFinding[]>([])
   const [machineFindingsErr, setMachineFindingsErr] = useState('')
+  const [machineFindingsLoading, setMachineFindingsLoading] = useState(false)
   const [machineCategoryFilter, setMachineCategoryFilter] = useState('')
   const [machineConfig, setMachineConfig] = useState<MachineReviewConfig | null>(null)
   const [machineRunErr, setMachineRunErr] = useState('')
@@ -135,6 +137,10 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   const platformImageList = useMemo(() => getPlatformImages(platformInfo), [platformInfo])
   const platformCover = useMemo(() => getPlatformCover(platformInfo), [platformInfo])
   const platformFields = useMemo(() => getPlatformFields(platformInfo), [platformInfo])
+  const machineReviewText = useMemo(
+    () => [task?.isbn, task?.book?.title, task?.book?.author, task?.book?.publisher].filter(Boolean).join(' '),
+    [task?.isbn, task?.book?.title, task?.book?.author, task?.book?.publisher]
+  )
   const platformEntitlement = useMemo(
     () => entitlements.find((item) => item.feature === 'PLATFORM_MASTER_DATA'),
     [entitlements]
@@ -282,21 +288,27 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
       }
 
       try {
+        setSignalsLoading(true)
         const signalResp = await apiGet<{ items: RiskSignal[] }>(
           `/api/signals?isbn=${encodeURIComponent(t.isbn)}&page=1&pageSize=200`
         )
         if (!cancelled) setSignals(signalResp.items || [])
       } catch (signalError) {
         if (!cancelled) setSignalsErr(getErrorMessage(signalError, '加载风险信号失败'))
+      } finally {
+        if (!cancelled) setSignalsLoading(false)
       }
 
       try {
+        setMachineFindingsLoading(true)
         const findingsResp = await apiGet<{ items: MachineReviewFinding[] }>(
           `/api/machine-review/findings?taskId=${t.id}`
         )
         if (!cancelled) setMachineFindings(findingsResp.items || [])
       } catch (findingError) {
         if (!cancelled) setMachineFindingsErr(getErrorMessage(findingError, '加载机审命中失败'))
+      } finally {
+        if (!cancelled) setMachineFindingsLoading(false)
       }
 
       try {
@@ -509,14 +521,18 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   }
 
   async function refreshMachineData(currentTaskId: number, isbn: string) {
+    setMachineFindingsLoading(true)
     const findingsResp = await apiGet<{ items: MachineReviewFinding[] }>(`/api/machine-review/findings?taskId=${currentTaskId}`)
     setMachineFindings(findingsResp.items || [])
+    setMachineFindingsLoading(false)
     const jobsResp = await apiGet<{ items: MachineReviewJob[] }>(
       `/api/machine-review/jobs?taskId=${currentTaskId}&page=1&pageSize=1`
     )
     setMachineJobs(jobsResp.items || [])
+    setSignalsLoading(true)
     const refreshed = await apiGet<{ items: RiskSignal[] }>(`/api/signals?isbn=${encodeURIComponent(isbn)}&page=1&pageSize=200`)
     setSignals(refreshed.items || [])
+    setSignalsLoading(false)
     const updatedTask = await apiGet<TaskItem>(`/api/tasks/${currentTaskId}`)
     setTask(updatedTask)
     const configResp = await apiGet<MachineReviewConfig>('/api/machine-review/config')
@@ -599,12 +615,15 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     historyErr,
     signals,
     signalsErr,
+    signalsLoading,
     machineFindings,
     machineFindingsErr,
+    machineFindingsLoading,
     machineCategoryFilter,
     machineConfig: effectiveMachineConfig,
     machineRunErr,
     machineRunning,
+    machineJobs,
     aiErr,
     aiSummary,
     aiEntitlement,
@@ -622,6 +641,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     platformImageList,
     platformCover,
     platformFields,
+    machineReviewText,
     hasMachineReview,
     remainingQuota,
     canRunMachineReview,
