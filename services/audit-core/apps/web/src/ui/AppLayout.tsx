@@ -46,6 +46,12 @@ export function AppLayout() {
           <NavLink to="/app/sensitive-elements/content" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
             <span className="navTitle">敏感词</span>
           </NavLink>
+          <NavLink to="/app/sensitive-elements/groups" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">词组</span>
+          </NavLink>
+          <NavLink to="/app/sensitive-elements/patterns" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">Patterns</span>
+          </NavLink>
           <NavLink to="/app/sensitive-elements/subject" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
             <span className="navTitle">敏感主体</span>
           </NavLink>

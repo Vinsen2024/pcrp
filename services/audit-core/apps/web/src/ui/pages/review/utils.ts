@@ -15,6 +15,37 @@ const getStringValue = (value: unknown): string | undefined => {
   return undefined
 }
 
+export type MachineReviewContext = {
+  patternId?: number
+  patternName?: string
+  tag?: string
+  score?: number
+  segmentIndex?: number
+  segmentSource?: string
+  highlights?: Array<{ term: string; start: number; end: number }>
+  suppressed?: boolean
+  suppressedReason?: string | null
+  patternType?: string
+  termGroupId?: number | null
+  anchorGroupId?: number | null
+  contextGroupId?: number | null
+  distance?: number | null
+  scope?: string | null
+  excludeGroupId?: number | null
+  excludeDistance?: number | null
+}
+
+export function parseMachineContext(raw?: string | null): MachineReviewContext {
+  if (!raw) return { highlights: [] }
+  try {
+    const parsed = JSON.parse(raw) as MachineReviewContext
+    const highlights = Array.isArray(parsed.highlights) ? parsed.highlights.filter(Boolean) : []
+    return { ...parsed, highlights }
+  } catch {
+    return { highlights: [] }
+  }
+}
+
 export function getErrorMessage(error: unknown, fallback = '请求失败') {
   if (error instanceof Error && error.message) return error.message
   if (isString(error)) return error
