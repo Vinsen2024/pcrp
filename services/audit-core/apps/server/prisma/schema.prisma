@@ -126,6 +126,7 @@ model TenantTerm {
   id        Int      @id @default(autoincrement())
   tenantId  Int
   text      String
+  enabled   Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

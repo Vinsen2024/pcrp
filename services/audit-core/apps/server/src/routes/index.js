@@ -22,6 +22,7 @@ import entitlements from "./entitlements.js";
 import ops from "./ops.js";
 import termGroups from "./termGroups.js";
 import patterns from "./patterns.js";
+import terms from "./terms.js";
 
 const router = express.Router();
 
@@ -52,5 +53,6 @@ router.use("/entitlements", entitlements);
 router.use("/ops", ops);
 router.use("/term-groups", termGroups);
 router.use("/patterns", patterns);
+router.use("/terms", terms);
 
 export default router;
