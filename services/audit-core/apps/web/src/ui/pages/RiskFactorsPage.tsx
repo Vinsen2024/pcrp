@@ -812,7 +812,7 @@ function SensitiveMatrixPanel({ scope, canManage }: { scope: Scope; canManage: b
               ) : (
                 selected.anchors.map((anchor) => (
                   <div key={anchor.id} className="row" style={{ gap: 6 }}>
-                    <span>{anchor.term}</span>
+                    <span>{anchor?.term ?? '-'}</span>
                     <button onClick={() => handleDeleteAnchor(anchor.id)} disabled={!canManage}>移除</button>
                   </div>
                 ))
@@ -825,7 +825,7 @@ function SensitiveMatrixPanel({ scope, canManage }: { scope: Scope; canManage: b
               ) : (
                 selected.contexts.map((context) => (
                   <div key={context.id} className="row" style={{ gap: 6 }}>
-                    <span>{context.term}</span>
+                    <span>{context?.term ?? '-'}</span>
                     <button onClick={() => handleDeleteContext(context.id)} disabled={!canManage}>移除</button>
                   </div>
                 ))

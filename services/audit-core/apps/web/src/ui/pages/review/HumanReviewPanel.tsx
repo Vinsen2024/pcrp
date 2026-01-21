@@ -134,7 +134,7 @@ export function HumanReviewPanel({
           pageSize: '8',
         })
         const resp = await apiGet<{ items: Array<{ term: string }> }>(`/api/sensitive-terms?${params.toString()}`)
-        if (active) setTermSuggestions(resp.items.map((item) => item.term))
+        if (active) setTermSuggestions(resp.items.map((item) => item?.term ?? '').filter(Boolean))
       } catch {
         if (active) setTermSuggestions([])
       }
@@ -160,7 +160,7 @@ export function HumanReviewPanel({
           pageSize: '8',
         })
         const resp = await apiGet<{ items: Array<{ term: string }> }>(`/api/sensitive-terms?${params.toString()}`)
-        if (active) setEntitySuggestions(resp.items.map((item) => item.term))
+        if (active) setEntitySuggestions(resp.items.map((item) => item?.term ?? '').filter(Boolean))
       } catch {
         if (active) setEntitySuggestions([])
       }
@@ -186,7 +186,7 @@ export function HumanReviewPanel({
           pageSize: '8',
         })
         const resp = await apiGet<{ items: Array<{ term: string }> }>(`/api/sensitive-terms?${params.toString()}`)
-        if (active) setTopicSuggestions(resp.items.map((item) => item.term))
+        if (active) setTopicSuggestions(resp.items.map((item) => item?.term ?? '').filter(Boolean))
       } catch {
         if (active) setTopicSuggestions([])
       }
@@ -467,7 +467,7 @@ function SensitiveTermEditor({ rows, onChange, onQueryChange, suggestions }: Sen
         <div key={idx} className="row" style={{ marginTop: 6 }}>
           <input
             style={{ width: 140 }}
-            value={r.term}
+            value={r?.term ?? ''}
             onChange={(e) => {
               const next = [...rows]
               next[idx] = { ...next[idx], term: e.target.value }

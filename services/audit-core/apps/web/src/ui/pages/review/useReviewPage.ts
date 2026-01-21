@@ -396,7 +396,9 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
         humanResult,
         decision,
         sensitiveReason: sensitiveReason || null,
-        sensitiveTerms: manualSensitiveTerms.filter((t) => t.term).map((t) => ({ term: t.term, context: t.context || '' })),
+        sensitiveTerms: manualSensitiveTerms
+          .filter((t) => t?.term)
+          .map((t) => ({ term: t?.term ?? '', context: t?.context || '' })),
         sensitiveEntities: manualSensitiveEntities.filter((e) => e.type && e.value),
         sensitiveTopics: manualSensitiveTopics.filter((t) => t.topic).map((t) => ({ topic: t.topic, note: t.note || '' })),
         handleActions,
@@ -505,7 +507,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
 
     const termMap = new Map<string, SensitiveTerm>()
     machineFindings.forEach((finding) => {
-      const term = String(finding.term || '').trim()
+      const term = String(finding?.term || '').trim()
       if (!term) return
       const context = finding.context || ''
       const key = `${term}:${context}`
