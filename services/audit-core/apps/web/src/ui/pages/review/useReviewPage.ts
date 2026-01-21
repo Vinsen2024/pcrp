@@ -32,8 +32,6 @@ import {
   getPlatformFields,
   getPlatformImages,
   parseMachineContext,
-  parsePlatformContext,
-  parsePlatformEvidence,
   toMachineRiskCategories,
   toRiskLevel,
 } from './utils'
@@ -95,9 +93,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   const [machineFindingsErr, setMachineFindingsErr] = useState('')
   const [machineFindingsLoading, setMachineFindingsLoading] = useState(false)
   const [platformSignals, setPlatformSignals] = useState<RiskSignal[]>([])
-  const [platformSignalsErr, setPlatformSignalsErr] = useState('')
   const [platformFindings, setPlatformFindings] = useState<MachineReviewFinding[]>([])
-  const [platformFindingsErr, setPlatformFindingsErr] = useState('')
   const [platformMachineRunErr, setPlatformMachineRunErr] = useState('')
   const [platformMachineRunning, setPlatformMachineRunning] = useState(false)
   const [platformMachineJobs, setPlatformMachineJobs] = useState<MachineReviewJob[]>([])
@@ -116,12 +112,13 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   const handleEnabled = decision === 'PASS_AFTER_HANDLE'
 
   const isPlatformSignal = (signal: RiskSignal) => {
-    if (signal.dimension !== 'SENSITIVE_MATRIX') return false
-    return Boolean(parsePlatformEvidence(signal.evidence))
+    const evidence = typeof signal.evidence === 'object' && signal.evidence ? signal.evidence as Record<string, unknown> : {}
+    return typeof evidence.origin === 'string' && evidence.origin.toUpperCase() === 'PLATFORM'
   }
 
   const isPlatformFinding = (finding: MachineReviewFinding) => {
-    return Boolean(parsePlatformContext(finding.context))
+    const context = parseMachineContext(finding.context)
+    return typeof context?.origin === 'string' && context.origin.toUpperCase() === 'PLATFORM'
   }
 
   const isPlatformJob = (job: MachineReviewJob) => {
@@ -579,9 +576,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     } catch (error) {
       setMachineFindings([])
       setPlatformFindings([])
-      const message = getErrorMessage(error, '加载机审命中失败')
-      setMachineFindingsErr(message)
-      setPlatformFindingsErr(message)
+      setMachineFindingsErr(getErrorMessage(error, '加载机审命中失败'))
     } finally {
       setMachineFindingsLoading(false)
     }
@@ -610,9 +605,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     } catch (error) {
       setSignals([])
       setPlatformSignals([])
-      const message = getErrorMessage(error, '加载风险信号失败')
-      setSignalsErr(message)
-      setPlatformSignalsErr(message)
+      setSignalsErr(getErrorMessage(error, '加载风险信号失败'))
     } finally {
       setSignalsLoading(false)
     }
@@ -763,7 +756,6 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     machineFindingsErr,
     machineFindingsLoading,
     platformFindings,
-    platformFindingsErr,
     machineCategoryFilter,
     machineConfig: effectiveMachineConfig,
     machineRunErr,

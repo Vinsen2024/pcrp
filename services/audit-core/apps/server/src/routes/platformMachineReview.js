@@ -124,7 +124,6 @@ function buildSignals({ findings, isbn }) {
       origin: "PLATFORM",
       term: finding.term,
       category: finding.category,
-      ruleName: finding.category,
       contextTerm: finding.variant,
       context: finding.context,
       chapter: finding.chapter,
