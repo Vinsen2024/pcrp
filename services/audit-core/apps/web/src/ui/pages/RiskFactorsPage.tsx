@@ -3,7 +3,13 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import * as XLSX from 'xlsx'
 import { getStoredUser } from '../../utils/auth'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../api/client'
-import { parseMachineContext, resolveFindingHighlights } from './review/utils'
+import type { MachineReviewFinding, RiskSignal } from '../../types/dto'
+import {
+  parseMachineContext,
+  parsePlatformContext,
+  parsePlatformEvidence,
+  resolveFindingHighlights,
+} from './review/utils'
 
 const userSubjectFactors = [
   { name: '张某某', subjectType: '作者', role: '作者', riskLevel: '高', reasons: ['涉恐历史背景', '极端言论记录'] },
@@ -528,6 +534,194 @@ function BatchActions(props: { label: string; disabled?: boolean; onAction: (act
     <div className="row" style={{ gap: 6 }}>
       <button disabled={props.disabled} onClick={() => props.onAction('导入')}>导入{props.label}</button>
       <button disabled={props.disabled} onClick={() => props.onAction('导出')}>导出{props.label}</button>
+    </div>
+  )
+}
+
+function renderHighlightedText(text: string, highlights: Array<{ term: string; start: number; end: number }>) {
+  if (!highlights.length) return <span>{text}</span>
+  const sorted = [...highlights].sort((a, b) => a.start - b.start)
+  const parts: Array<{ text: string; highlight: boolean }> = []
+  let cursor = 0
+  sorted.forEach((hit) => {
+    if (hit.start > cursor) {
+      parts.push({ text: text.slice(cursor, hit.start), highlight: false })
+    }
+    parts.push({ text: text.slice(hit.start, hit.end), highlight: true })
+    cursor = Math.max(cursor, hit.end)
+  })
+  if (cursor < text.length) {
+    parts.push({ text: text.slice(cursor), highlight: false })
+  }
+  return (
+    <span>
+      {parts.map((part, index) => (
+        part.highlight ? <mark key={index}>{part.text}</mark> : <span key={index}>{part.text}</span>
+      ))}
+    </span>
+  )
+}
+
+function PlatformRiskTester() {
+  const [text, setText] = useState('ISBN: 978-7-302-00001-9 / 书名: 示例内容 / 作者: 张某 / 出版社: 某出版社')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [signals, setSignals] = useState<RiskSignal[]>([])
+  const [findings, setFindings] = useState<MachineReviewFinding[]>([])
+  const [selectedRule, setSelectedRule] = useState<string | null>(null)
+  const [selectedFindingIndex, setSelectedFindingIndex] = useState<number | null>(null)
+
+  const platformSignals = useMemo(
+    () => signals.filter((signal) => Boolean(parsePlatformEvidence(signal.evidence))),
+    [signals]
+  )
+  const platformFindings = useMemo(
+    () => findings.filter((finding) => Boolean(parsePlatformContext(finding.context))),
+    [findings]
+  )
+  const ruleOptions = useMemo(() => {
+    const options = new Set<string>()
+    platformSignals.forEach((signal) => {
+      const evidence = parsePlatformEvidence(signal.evidence)
+      const category = typeof evidence?.category === 'string' ? evidence.category : ''
+      const ruleName = typeof evidence?.ruleName === 'string' ? evidence.ruleName : ''
+      const key = category || ruleName
+      if (key) options.add(key)
+    })
+    return Array.from(options)
+  }, [platformSignals])
+  const filteredFindings = useMemo(() => {
+    if (!selectedRule) return platformFindings
+    return platformFindings.filter((finding) => finding.category === selectedRule)
+  }, [platformFindings, selectedRule])
+  const selectedFinding = selectedFindingIndex !== null ? filteredFindings[selectedFindingIndex] : null
+  const selectedContext = selectedFinding ? parsePlatformContext(selectedFinding.context) : null
+  const highlightResult = useMemo(
+    () => resolveFindingHighlights(selectedFinding, selectedContext),
+    [selectedFinding, selectedContext]
+  )
+
+  useEffect(() => {
+    setSelectedFindingIndex(null)
+  }, [selectedRule])
+
+  const runTest = async () => {
+    if (!text.trim()) {
+      setError('请先输入测试文本')
+      return
+    }
+    setError('')
+    setLoading(true)
+    try {
+      const resp = await apiPost<{ ok: boolean; data: { signals: RiskSignal[]; findings: MachineReviewFinding[] } }>(
+        '/api/platform-machine-review/test',
+        { segments: [{ source: 'TEXT', text }] }
+      )
+      setSignals(resp.data?.signals || [])
+      setFindings(resp.data?.findings || [])
+      setSelectedRule(null)
+      setSelectedFindingIndex(null)
+    } catch (e) {
+      setError(String((e as Error).message || e))
+      setSignals([])
+      setFindings([])
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="card" style={{ marginBottom: 16 }}>
+      <div className="sectionTitle">风险要素测试器</div>
+      <div className="small" style={{ marginBottom: 8 }}>
+        用于快速验证平台风险要素命中效果（仅影响平台规则，不与租户敏感要素混用）。
+      </div>
+      {error && <div className="small" style={{ color: '#BF2600', marginBottom: 8 }}>{error}</div>}
+      <div style={{ display: 'grid', gap: 8 }}>
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={4}
+          placeholder="输入待测试文本"
+        />
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <button className="primary" onClick={runTest} disabled={loading || !text.trim()}>
+            {loading ? '测试中…' : '运行测试'}
+          </button>
+          <select
+            value={selectedRule ?? ''}
+            onChange={(e) => setSelectedRule(e.target.value || null)}
+            disabled={ruleOptions.length === 0}
+          >
+            <option value="">规则筛选（预留）</option>
+            {ruleOptions.map((rule) => (
+              <option key={rule} value={rule}>{rule}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div style={{ marginTop: 12, display: 'grid', gap: 12 }}>
+        <div className="card" style={{ background: '#F7F8FA' }}>
+          <div className="subTitle">Signals</div>
+          {loading && <div className="small">加载中…</div>}
+          {!loading && platformSignals.length === 0 && <div className="small">暂无命中信号。</div>}
+          {!loading && platformSignals.length > 0 && (
+            <div style={{ display: 'grid', gap: 6 }}>
+              {platformSignals.map((signal, index) => {
+                const evidence = parsePlatformEvidence(signal.evidence)
+                const category = typeof evidence?.category === 'string' ? evidence.category : signal.dimension
+                const active = selectedRule === category
+                return (
+                  <button
+                    key={`platform-signal-${index}-${category}`}
+                    className={active ? 'primary' : ''}
+                    onClick={() => setSelectedRule((prev) => (prev === category ? null : category))}
+                    style={{ textAlign: 'left' }}
+                  >
+                    {category}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+        <div className="card" style={{ background: '#F7F8FA' }}>
+          <div className="subTitle">Findings</div>
+          {loading && <div className="small">加载中…</div>}
+          {!loading && filteredFindings.length === 0 && (
+            <div className="small">{selectedRule ? '暂无匹配的平台命中' : '暂无命中结果。'}</div>
+          )}
+          {!loading && filteredFindings.length > 0 && (
+            <div style={{ display: 'grid', gap: 8 }}>
+              {filteredFindings.map((finding, index) => {
+                const context = parsePlatformContext(finding.context)
+                const ruleName = context?.ruleName || finding.category
+                const active = selectedFindingIndex === index
+                return (
+                  <button
+                    key={`platform-finding-${index}`}
+                    className={active ? 'primary' : ''}
+                    onClick={() => setSelectedFindingIndex(active ? null : index)}
+                    style={{ textAlign: 'left' }}
+                  >
+                    {ruleName} · {finding.term}{finding.variant ? ` / ${finding.variant}` : ''} · {finding.source}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {selectedFinding && (
+            <div style={{ marginTop: 8 }}>
+              <div className="small">{renderHighlightedText(text, highlightResult.highlights)}</div>
+              {highlightResult.missingCoordinates && (
+                <div className="small" style={{ color: '#8C8C8C', marginTop: 4 }}>
+                  缺少定位坐标，已降级为纯文本展示。
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   )
 }
@@ -1770,6 +1964,8 @@ function RiskFactorsBase({
           ))}
         </ul>
       </div>
+
+      {scope === 'platform' && <PlatformRiskTester />}
 
       {!canManage && scope === 'user' ? (
         <div className="card" style={{ borderColor: '#FFBDAD', color: '#BF2600' }}>

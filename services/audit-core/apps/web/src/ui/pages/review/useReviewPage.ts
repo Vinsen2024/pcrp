@@ -31,6 +31,9 @@ import {
   getPlatformCover,
   getPlatformFields,
   getPlatformImages,
+  parseMachineContext,
+  parsePlatformContext,
+  parsePlatformEvidence,
   toMachineRiskCategories,
   toRiskLevel,
 } from './utils'
@@ -91,6 +94,13 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   const [machineFindings, setMachineFindings] = useState<MachineReviewFinding[]>([])
   const [machineFindingsErr, setMachineFindingsErr] = useState('')
   const [machineFindingsLoading, setMachineFindingsLoading] = useState(false)
+  const [platformSignals, setPlatformSignals] = useState<RiskSignal[]>([])
+  const [platformSignalsErr, setPlatformSignalsErr] = useState('')
+  const [platformFindings, setPlatformFindings] = useState<MachineReviewFinding[]>([])
+  const [platformFindingsErr, setPlatformFindingsErr] = useState('')
+  const [platformMachineRunErr, setPlatformMachineRunErr] = useState('')
+  const [platformMachineRunning, setPlatformMachineRunning] = useState(false)
+  const [platformMachineJobs, setPlatformMachineJobs] = useState<MachineReviewJob[]>([])
   const [machineCategoryFilter, setMachineCategoryFilter] = useState('')
   const [machineConfig, setMachineConfig] = useState<MachineReviewConfig | null>(null)
   const [machineRunErr, setMachineRunErr] = useState('')
@@ -104,6 +114,20 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   const [aiSummary, setAiSummary] = useState('')
 
   const handleEnabled = decision === 'PASS_AFTER_HANDLE'
+
+  const isPlatformSignal = (signal: RiskSignal) => {
+    if (signal.dimension !== 'SENSITIVE_MATRIX') return false
+    return Boolean(parsePlatformEvidence(signal.evidence))
+  }
+
+  const isPlatformFinding = (finding: MachineReviewFinding) => {
+    return Boolean(parsePlatformContext(finding.context))
+  }
+
+  const isPlatformJob = (job: MachineReviewJob) => {
+    const version = String(job.ruleVersion || '').toLowerCase()
+    return version.startsWith('platform-') || String(job.model || '').toUpperCase() === 'PLATFORM_MATRIX'
+  }
 
   const machineRisk: MachineRiskLevel = useMemo(() => toRiskLevel(task?.machineResult || ''), [task?.machineResult])
   const machineRiskCategories = useMemo(() => toMachineRiskCategories(machineFindings), [machineFindings])
@@ -150,6 +174,10 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   )
   const machineEntitlement = useMemo(
     () => entitlements.find((item) => item.feature === 'MACHINE_REVIEW'),
+    [entitlements]
+  )
+  const platformMachineEntitlement = useMemo(
+    () => entitlements.find((item) => item.feature === 'PLATFORM_MACHINE_REVIEW'),
     [entitlements]
   )
   const aiEntitlement = useMemo(
@@ -541,11 +569,19 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     try {
       setMachineFindingsLoading(true)
       const findingsResp = await apiGet<{ items: MachineReviewFinding[] }>(`/api/machine-review/findings?taskId=${currentTaskId}`)
-      setMachineFindings(findingsResp.items || [])
+      const allFindings = findingsResp.items || []
+      const platformItems = allFindings.filter((finding) => isPlatformFinding(finding))
+      const tenantItems = allFindings.filter((finding) => !isPlatformFinding(finding))
+      setMachineFindings(tenantItems)
+      setPlatformFindings(platformItems)
       setMachineFindingsErr('')
+      setPlatformFindingsErr('')
     } catch (error) {
       setMachineFindings([])
-      setMachineFindingsErr(getErrorMessage(error, '加载机审命中失败'))
+      setPlatformFindings([])
+      const message = getErrorMessage(error, '加载机审命中失败')
+      setMachineFindingsErr(message)
+      setPlatformFindingsErr(message)
     } finally {
       setMachineFindingsLoading(false)
     }
@@ -554,20 +590,29 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
       const jobsResp = await apiGet<{ items: MachineReviewJob[] }>(
         `/api/machine-review/jobs?taskId=${currentTaskId}&page=1&pageSize=1`
       )
-      setMachineJobs(jobsResp.items || [])
+      const allJobs = jobsResp.items || []
+      setPlatformMachineJobs(allJobs.filter((job) => isPlatformJob(job)))
+      setMachineJobs(allJobs.filter((job) => !isPlatformJob(job)))
     } catch (error) {
       setMachineJobs([])
+      setPlatformMachineJobs([])
       setMachineRunErr(getErrorMessage(error, '加载机审任务失败'))
     }
 
     try {
       setSignalsLoading(true)
       const refreshed = await apiGet<{ items: RiskSignal[] }>(`/api/signals?isbn=${encodeURIComponent(isbn)}&page=1&pageSize=200`)
-      setSignals(refreshed.items || [])
+      const allSignals = refreshed.items || []
+      setPlatformSignals(allSignals.filter((signal) => isPlatformSignal(signal)))
+      setSignals(allSignals.filter((signal) => !isPlatformSignal(signal)))
       setSignalsErr('')
+      setPlatformSignalsErr('')
     } catch (error) {
       setSignals([])
-      setSignalsErr(getErrorMessage(error, '加载风险信号失败'))
+      setPlatformSignals([])
+      const message = getErrorMessage(error, '加载风险信号失败')
+      setSignalsErr(message)
+      setPlatformSignalsErr(message)
     } finally {
       setSignalsLoading(false)
     }
@@ -633,6 +678,26 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     }
   }
 
+  async function runPlatformMachineReview() {
+    if (!task) return
+    setPlatformMachineRunning(true)
+    setPlatformMachineRunErr('')
+    try {
+      const text = [task.isbn, task.book?.title, task.book?.author, task.book?.publisher].filter(Boolean).join(' ')
+      await apiPost('/api/platform-machine-review/run', {
+        taskId: task.id,
+        segments: [{ source: 'TEXT', text }],
+        triggeredBy: 'manual',
+      })
+      await refreshMachineData(task.id, task.isbn)
+      if (reloadEntitlements) reloadEntitlements()
+    } catch (error) {
+      setPlatformMachineRunErr(getErrorMessage(error, '平台机审执行失败'))
+    } finally {
+      setPlatformMachineRunning(false)
+    }
+  }
+
   const hasMachineReview = machineFindings.length > 0 || Boolean(task?.machineResult) || Boolean(aiSummary)
   const effectiveQuota = machineEntitlement?.quota ?? machineConfig?.quota ?? 0
   const effectiveUsed = machineEntitlement?.usedCount ?? machineConfig?.usedCount ?? 0
@@ -641,6 +706,19 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   const canRunMachineReview = Boolean(effectiveEnabled) && remainingQuota > 0
   const platformToggleLabel = '获取平台数据'
   const machineReviewAt = machineJobs[0]?.finishedAt || machineJobs[0]?.startedAt || machineJobs[0]?.createdAt || ''
+  const platformMachineQuota = platformMachineEntitlement?.quota ?? 0
+  const platformMachineUsed = platformMachineEntitlement?.usedCount ?? 0
+  const platformMachineRemaining = platformMachineQuota > 0
+    ? Math.max(0, platformMachineQuota - platformMachineUsed)
+    : null
+  const platformMachineEnabled = platformMachineEntitlement?.enabled ?? false
+  const canRunPlatformMachineReview = Boolean(platformMachineEnabled)
+    && (platformMachineQuota === 0 || (platformMachineRemaining ?? 0) > 0)
+  const platformMachineReviewAt = platformMachineJobs[0]?.finishedAt
+    || platformMachineJobs[0]?.startedAt
+    || platformMachineJobs[0]?.createdAt
+    || ''
+  const hasPlatformMachineReview = platformSignals.length > 0 || platformFindings.length > 0
 
   function onBack() {
     nav(-1)
@@ -677,16 +755,23 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     history,
     historyErr,
     signals,
+    platformSignals,
     signalsErr,
+    platformSignalsErr,
     signalsLoading,
     machineFindings,
     machineFindingsErr,
     machineFindingsLoading,
+    platformFindings,
+    platformFindingsErr,
     machineCategoryFilter,
     machineConfig: effectiveMachineConfig,
     machineRunErr,
     machineRunning,
     machineJobs,
+    platformMachineRunErr,
+    platformMachineRunning,
+    platformMachineJobs,
     patternSnapshot,
     patternSnapshotErr,
     patternSnapshotStatus,
@@ -694,6 +779,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     aiSummary,
     aiEntitlement,
     machineReviewAt,
+    platformMachineReviewAt,
     handleEnabled,
     machineRisk,
     machineRiskCategories,
@@ -711,6 +797,10 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     hasMachineReview,
     remainingQuota,
     canRunMachineReview,
+    platformMachineEntitlement,
+    hasPlatformMachineReview,
+    canRunPlatformMachineReview,
+    platformMachineRemaining,
     platformToggleLabel,
     reuseMachineReview,
     submit,
@@ -720,6 +810,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     deleteAttachment,
     refreshMachineData,
     runMachineReview,
+    runPlatformMachineReview,
     setPlatformImageIndex,
     setHumanResult,
     setDecision,
