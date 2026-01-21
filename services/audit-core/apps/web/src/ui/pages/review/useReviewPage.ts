@@ -47,6 +47,84 @@ type ReviewEntitlementOptions = {
   reloadEntitlements?: () => void
 }
 
+type SummarySource = 'TENANT' | 'PLATFORM'
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value)
+
+const getString = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
+
+const buildSignalSummary = (signal: RiskSignal) => {
+  const evidence = isRecord(signal.evidence) ? signal.evidence : {}
+  const category = getString(evidence.category)
+  const tag = getString(evidence.tag)
+  const ruleName = getString(evidence.ruleName || evidence.patternName)
+  const term = getString(evidence.term || evidence.contextTerm || evidence.text)
+  const parts = [
+    tag ? `标签:${tag}` : '',
+    category ? `类别:${category}` : '',
+    ruleName ? `规则:${ruleName}` : '',
+    term ? `命中词:${term}` : '',
+  ].filter(Boolean)
+  return parts.join('，') || formatSignalText(signal)
+}
+
+const buildFindingSummary = (finding: MachineReviewFinding) => {
+  const context = parseMachineContext(finding.context)
+  const tag = context.tag ? `标签:${context.tag}` : ''
+  const ruleName = context.ruleName
+    ? `规则:${context.ruleName}`
+    : context.patternName
+      ? `Pattern:${context.patternName}`
+      : finding.category
+        ? `分类:${finding.category}`
+        : ''
+  const term = finding.term ? `命中词:${finding.term}` : ''
+  return [tag, ruleName, term].filter(Boolean).join('，') || finding.category || '未知命中'
+}
+
+const buildFindingEvidence = (finding: MachineReviewFinding) => {
+  const context = parseMachineContext(finding.context)
+  const offsetStart = finding.offsetStart
+  const offsetEnd = finding.offsetEnd
+  const fallbackTerm = finding.term || '-'
+  if (isNumber(offsetStart) && isNumber(offsetEnd) && offsetEnd > offsetStart) {
+    return `${fallbackTerm}@${offsetStart}-${offsetEnd}`
+  }
+  const highlights = Array.isArray(context.highlights) ? context.highlights : []
+  const first = highlights.find((item) => isNumber(item?.start) && isNumber(item?.end))
+  if (first) {
+    const term = first.term || fallbackTerm
+    return `${term}@${first.start}-${first.end}`
+  }
+  return `${fallbackTerm}@缺少定位`
+}
+
+const buildSummaryText = ({
+  sourceLabel,
+  signals,
+  findings,
+  level,
+}: {
+  sourceLabel: SummarySource
+  signals: RiskSignal[]
+  findings: MachineReviewFinding[]
+  level: string
+}) => {
+  const sourceName = sourceLabel === 'PLATFORM' ? '风险要素（平台）' : '敏感要素（租户）'
+  const topSignals = signals.slice(0, 3).map(buildSignalSummary).filter(Boolean)
+  const topFindings = findings.slice(0, 3).map(buildFindingSummary).filter(Boolean)
+  const evidences = findings.slice(0, 3).map(buildFindingEvidence).filter(Boolean)
+  const lines = [`${sourceName}建议风险等级：${level}`]
+  if (topSignals.length > 0) lines.push(`信号Top3：${topSignals.join('；')}`)
+  if (topFindings.length > 0) lines.push(`命中Top3：${topFindings.join('；')}`)
+  if (evidences.length > 0) lines.push(`证据摘录：${evidences.join('；')}`)
+  return lines.join('\n')
+}
+
 export function useReviewPage(taskId?: string, options?: ReviewEntitlementOptions) {
   const nav = useNavigate()
   const entitlements = options?.entitlements || []
@@ -545,7 +623,12 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     const humanCode = resolveHumanResultCode(level)
     if (humanCode) setHumanResult(humanCode)
     setDecision(resolveDecision(level))
-    setRemark(buildSummaryText({ sourceLabel: 'TENANT', signals: tenantSignals, findings: tenantFindings }))
+    setRemark(buildSummaryText({
+      sourceLabel: 'TENANT',
+      signals: tenantSignals,
+      findings: tenantFindings,
+      level,
+    }))
 
     const termMap = new Map<string, SensitiveTerm>()
     tenantFindings.forEach((finding) => {
@@ -567,7 +650,12 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     const humanCode = resolveHumanResultCode(level)
     if (humanCode) setHumanResult(humanCode)
     setDecision(resolveDecision(level))
-    setRemark(buildSummaryText({ sourceLabel: 'PLATFORM', signals: platformSignals, findings: platformFindings }))
+    setRemark(buildSummaryText({
+      sourceLabel: 'PLATFORM',
+      signals: platformSignals,
+      findings: platformFindings,
+      level,
+    }))
   }
 
   async function refreshMachineData(currentTaskId: number, isbn: string) {

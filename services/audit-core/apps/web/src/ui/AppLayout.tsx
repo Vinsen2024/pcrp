@@ -5,7 +5,7 @@ import { clearAuth, getStoredUser } from '../utils/auth'
 export function AppLayout() {
   const nav = useNavigate()
   const me = getStoredUser()
-  const buildTag = '2026-01-20-1720'
+  const buildSha = (import.meta as { env?: { VITE_BUILD_SHA?: string } })?.env?.VITE_BUILD_SHA || 'unknown'
   const apiBase = (import.meta as { env?: { VITE_API_BASE?: string } })?.env?.VITE_API_BASE || '/api'
   const diagInfo = useMemo(() => {
     if (typeof window === 'undefined') {
@@ -81,10 +81,27 @@ export function AppLayout() {
           lineHeight: 1.4,
         }}
       >
-        <div>Diagnostic Banner · BUILD_TAG={buildTag}</div>
+        <div>Diagnostic Banner · BUILD={buildSha}</div>
         <div>href: {diagInfo.href}</div>
         <div>origin: {diagInfo.origin}</div>
         <div>API_BASE: {apiBase}</div>
+      </div>
+      <div
+        className="small"
+        style={{
+          position: 'fixed',
+          right: 12,
+          bottom: 12,
+          zIndex: 20,
+          background: 'rgba(23, 43, 77, 0.85)',
+          color: '#fff',
+          padding: '4px 8px',
+          borderRadius: 8,
+          fontSize: 12,
+          letterSpacing: 0.2,
+        }}
+      >
+        Build: {buildSha}
       </div>
       <aside className="sidenav">
         <div className="brand">
