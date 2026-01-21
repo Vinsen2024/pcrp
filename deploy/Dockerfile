@@ -26,8 +26,13 @@ COPY services/audit-core/apps/server/prisma services/audit-core/apps/server/pris
 RUN npm --prefix services/audit-core/apps/web install --legacy-peer-deps
 RUN npm --prefix services/audit-core/apps/server install --legacy-peer-deps
 
-# Copy source
-COPY services/audit-core/apps/web services/audit-core/apps/web
+# Copy web source (explicitly list inputs to ensure cache invalidation)
+COPY services/audit-core/apps/web/index.html services/audit-core/apps/web/
+COPY services/audit-core/apps/web/tsconfig.json services/audit-core/apps/web/
+COPY services/audit-core/apps/web/vite.config.ts services/audit-core/apps/web/
+COPY services/audit-core/apps/web/src services/audit-core/apps/web/src
+
+# Copy server source + extensions
 COPY services/audit-core/apps/server services/audit-core/apps/server
 COPY services/extensions services/extensions
 

@@ -58,10 +58,10 @@ export function AdminSensitiveTermsPage() {
   function startEdit(item: SensitiveTermItem) {
     setEditingId(item.id)
     setForm({
-      term: item.term,
-      category: item.category,
-      version: item.version || '',
-      enabled: item.enabled,
+      term: item?.term ?? '',
+      category: item?.category ?? '',
+      version: item?.version || '',
+      enabled: item?.enabled ?? true,
     })
   }
 
@@ -106,7 +106,7 @@ export function AdminSensitiveTermsPage() {
   }
 
   async function remove(item: SensitiveTermItem) {
-    if (!confirm(`确认删除敏感词：${item.term}？`)) return
+    if (!confirm(`确认删除敏感词：${item?.term ?? '-'}？`)) return
     setErr('')
     setOk('')
     try {
@@ -270,7 +270,7 @@ export function AdminSensitiveTermsPage() {
                 {data.items.map((item) => (
                   <tr key={item.id}>
                     <td>{item.category}</td>
-                    <td>{item.term}</td>
+                    <td>{item?.term ?? '-'}</td>
                     <td>{item.version || '-'}</td>
                     <td>{item.enabled ? '启用' : '停用'}</td>
                     <td className="small">{String(item.updatedAt).slice(0, 19).replace('T', ' ')}</td>
