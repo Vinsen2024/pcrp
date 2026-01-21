@@ -1,6 +1,16 @@
 import React, { useEffect, useState } from 'react'
 import { apiGet, apiPost, apiPut } from '../../api/client'
-import type { AiConfig, MachineReviewConfig } from '../../types/dto'
+import type { AiConfig, EntitlementsResponse, MachineReviewConfig, TenantEntitlement } from '../../types/dto'
+
+type PlatformMachineReviewConfig = {
+  enabled: boolean
+  defaultSlop: number
+  publishedOnly: boolean
+  featureName: string
+  activeVersion?: string | null
+  lastPublishedAt?: string | null
+  lastDistributedAt?: string | null
+}
 
 const emptyAiConfig: AiConfig = {
   apiUrl: '',
@@ -24,8 +34,12 @@ export function ConfigCenterPage() {
   const [tab, setTab] = useState<'ai' | 'machine'>('ai')
   const [aiConfig, setAiConfig] = useState<AiConfig>(emptyAiConfig)
   const [machineConfig, setMachineConfig] = useState<MachineReviewConfig>(defaultMachineConfig)
+  const [platformConfig, setPlatformConfig] = useState<PlatformMachineReviewConfig | null>(null)
+  const [platformEntitlement, setPlatformEntitlement] = useState<TenantEntitlement | null>(null)
   const [loadingAi, setLoadingAi] = useState(true)
   const [loadingMachine, setLoadingMachine] = useState(true)
+  const [loadingPlatform, setLoadingPlatform] = useState(true)
+  const [loadingEntitlement, setLoadingEntitlement] = useState(true)
   const [savingAi, setSavingAi] = useState(false)
   const [savingMachine, setSavingMachine] = useState(false)
   const [err, setErr] = useState('')
@@ -66,6 +80,45 @@ export function ConfigCenterPage() {
       }
     }
     loadMachine()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadPlatformConfig() {
+      setLoadingPlatform(true)
+      try {
+        const resp = await apiGet<PlatformMachineReviewConfig>('/api/platform-machine-review/config')
+        if (!cancelled) setPlatformConfig(resp)
+      } catch {
+        if (!cancelled) setPlatformConfig(null)
+      } finally {
+        if (!cancelled) setLoadingPlatform(false)
+      }
+    }
+    loadPlatformConfig()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadEntitlements() {
+      setLoadingEntitlement(true)
+      try {
+        const resp = await apiGet<EntitlementsResponse>('/api/entitlements')
+        const match = resp.entitlements.find((item) => item.feature === 'PLATFORM_MACHINE_REVIEW') || null
+        if (!cancelled) setPlatformEntitlement(match)
+      } catch {
+        if (!cancelled) setPlatformEntitlement(null)
+      } finally {
+        if (!cancelled) setLoadingEntitlement(false)
+      }
+    }
+    loadEntitlements()
     return () => {
       cancelled = true
     }
@@ -254,6 +307,69 @@ export function ConfigCenterPage() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {tab === 'machine' && (
+        <div className="card">
+          <div className="sectionTitle">平台机审配置（Platform Machine Review）</div>
+          <div className="small" style={{ marginTop: 6 }}>
+            平台机审依赖平台风险要素矩阵与租户 entitlement 控制，结果不与租户机审合并。
+          </div>
+          {loadingPlatform && <div className="small" style={{ marginTop: 8 }}>加载中…</div>}
+          {!loadingPlatform && (
+            <div className="configGrid" style={{ marginTop: 12 }}>
+              {platformEntitlement && (
+                <>
+                  <div>
+                    <div className="small">租户开通</div>
+                    <input value={platformEntitlement.enabled ? '已开通' : '未开通'} readOnly />
+                  </div>
+                  <div>
+                    <div className="small">配额（quota）</div>
+                    <input value={platformEntitlement.quota} readOnly />
+                  </div>
+                  <div>
+                    <div className="small">已用（usedCount）</div>
+                    <input value={platformEntitlement.usedCount} readOnly />
+                  </div>
+                </>
+              )}
+              <div>
+                <div className="small">接口启用</div>
+                <input value={platformConfig ? (platformConfig.enabled ? '启用' : '停用') : '-'} readOnly />
+              </div>
+              <div>
+                <div className="small">默认 Slop</div>
+                <input value={platformConfig?.defaultSlop ?? '-'} readOnly />
+              </div>
+              <div>
+                <div className="small">仅使用已发布版本</div>
+                <input value={platformConfig ? (platformConfig.publishedOnly ? '是' : '否') : '-'} readOnly />
+              </div>
+              <div>
+                <div className="small">Entitlement Feature</div>
+                <input value={platformConfig?.featureName || 'PLATFORM_MACHINE_REVIEW'} readOnly />
+              </div>
+              <div>
+                <div className="small">当前规则版本</div>
+                <input value={platformConfig?.activeVersion || '-'} readOnly />
+              </div>
+              <div>
+                <div className="small">最近发布</div>
+                <input value={platformConfig?.lastPublishedAt ? new Date(platformConfig.lastPublishedAt).toLocaleString() : '-'} readOnly />
+              </div>
+              <div>
+                <div className="small">最近分发</div>
+                <input value={platformConfig?.lastDistributedAt ? new Date(platformConfig.lastDistributedAt).toLocaleString() : '-'} readOnly />
+              </div>
+              {!loadingEntitlement && !platformEntitlement && (
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <div className="small">租户配额信息仅在租户侧可见。</div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

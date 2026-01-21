@@ -163,7 +163,28 @@ router.get("/publishes", async (_req, res) => {
   const items = await prisma.platformSensitivePublish.findMany({
     orderBy: [{ createdAt: "desc" }],
   });
-  res.json({ items });
+  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const [publishCount, distributeCount, lastAssignment] = await Promise.all([
+    prisma.platformSensitivePublish.count({ where: { createdAt: { gte: since } } }),
+    prisma.platformSensitiveAssignment.count({ where: { createdAt: { gte: since } } }),
+    prisma.platformSensitiveAssignment.findFirst({ orderBy: [{ createdAt: "desc" }] }),
+  ]);
+  const lastPublish = items[0] || null;
+  res.json({
+    items,
+    stats: {
+      last7DaysPublishCount: publishCount,
+      last7DaysDistributeCount: distributeCount,
+      lastPublish: {
+        status: lastPublish ? "SUCCESS" : "FAILED",
+        at: lastPublish?.publishedAt ?? lastPublish?.createdAt ?? null,
+      },
+      lastDistribute: {
+        status: lastAssignment ? "SUCCESS" : "FAILED",
+        at: lastAssignment?.createdAt ?? null,
+      },
+    },
+  });
 });
 
 router.post("/publish", async (req, res) => {
