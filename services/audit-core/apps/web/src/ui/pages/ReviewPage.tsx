@@ -5,6 +5,7 @@ import { CoverPreviewModal } from './review/CoverPreviewModal'
 import { HumanReviewPanel } from './review/HumanReviewPanel'
 import { MachineReviewCard } from './review/MachineReviewCard'
 import { MachineReviewPanel } from './review/MachineReviewPanel'
+import { PlatformMachineReviewPanel } from './review/PlatformMachineReviewPanel'
 import { PlatformEnhancementCard } from './review/PlatformEnhancementCard'
 import { ReviewHistoryPanel } from './review/ReviewHistoryPanel'
 import { useReviewPage } from './review/useReviewPage'
@@ -139,6 +140,18 @@ export function ReviewPage() {
               aiEntitlement={review.aiEntitlement}
             />
           </FeatureGate>
+          <PlatformMachineReviewPanel
+            entitlement={review.platformMachineEntitlement}
+            entitlementLoading={entitlements.loading}
+            running={review.platformMachineRunning}
+            canRun={review.canRunPlatformMachineReview}
+            runErr={review.platformMachineRunErr}
+            onRun={review.runPlatformMachineReview}
+            signals={review.platformSignals}
+            findings={review.platformFindings}
+            findingsLoading={review.machineFindingsLoading}
+            signalsLoading={review.signalsLoading}
+          />
           <ReviewHistoryPanel history={review.history} historyErr={review.historyErr} />
         </div>
 
