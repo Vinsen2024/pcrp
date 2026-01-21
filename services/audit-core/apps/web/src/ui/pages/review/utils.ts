@@ -6,6 +6,9 @@ export const defaultAiPrompt =
 
 const isString = (value: unknown): value is string => typeof value === 'string'
 
+const isNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value)
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -35,6 +38,13 @@ export type MachineReviewContext = {
   excludeDistance?: number | null
 }
 
+type HighlightRange = { term: string; start: number; end: number }
+
+function normalizeHighlight(hit: HighlightRange, fallbackTerm: string) {
+  const term = isString(hit.term) ? hit.term : fallbackTerm
+  return { term, start: hit.start, end: hit.end }
+}
+
 export function parseMachineContext(raw?: string | null): MachineReviewContext {
   if (!raw) return { highlights: [] }
   try {
@@ -44,6 +54,34 @@ export function parseMachineContext(raw?: string | null): MachineReviewContext {
   } catch {
     return { highlights: [] }
   }
+}
+
+export function resolveFindingHighlights(
+  finding: MachineReviewFinding | null,
+  context?: MachineReviewContext | null
+) {
+  const fallbackTerm = typeof finding?.term === 'string' ? finding.term : '-'
+  const offsetStart = finding?.offsetStart
+  const offsetEnd = finding?.offsetEnd
+  if (isNumber(offsetStart) && isNumber(offsetEnd) && offsetEnd > offsetStart) {
+    return {
+      source: 'finding',
+      missingCoordinates: false,
+      highlights: [{ term: fallbackTerm, start: offsetStart, end: offsetEnd }],
+    }
+  }
+
+  const rawHighlights = Array.isArray(context?.highlights) ? context?.highlights : []
+  const firstHit = rawHighlights.find((hit) => hit && isNumber(hit.start) && isNumber(hit.end) && hit.end > hit.start)
+  if (firstHit) {
+    return {
+      source: 'context',
+      missingCoordinates: false,
+      highlights: [normalizeHighlight(firstHit, fallbackTerm)],
+    }
+  }
+
+  return { source: 'none', missingCoordinates: true, highlights: [] as HighlightRange[] }
 }
 
 export function getErrorMessage(error: unknown, fallback = '请求失败') {
