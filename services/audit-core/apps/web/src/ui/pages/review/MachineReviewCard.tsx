@@ -119,7 +119,7 @@ export function MachineReviewCard({
               <div key={finding.id} className="softPanel" style={{ marginTop: 8 }}>
                 <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                   <span className="badge">{finding.category}</span>
-                  <span className="pill">{finding.term}</span>
+                <span className="pill">{finding?.term ?? '-'}</span>
                   {finding.variant && <span className="small">变体：{finding.variant}</span>}
                   <span className="small">来源：{finding.source}</span>
                 </div>

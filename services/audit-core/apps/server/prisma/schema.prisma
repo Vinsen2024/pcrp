@@ -122,6 +122,63 @@ model SensitiveTerm {
   @@index([term])
 }
 
+model TenantTerm {
+  id        Int      @id @default(autoincrement())
+  tenantId  Int
+  text      String
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant  Tenant                  @relation(fields: [tenantId], references: [id])
+  groups  TenantTermGroupMember[]
+
+  @@index([tenantId])
+  @@index([text])
+}
+
+model TenantTermGroup {
+  id          Int      @id @default(autoincrement())
+  tenantId    Int
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant  Tenant                   @relation(fields: [tenantId], references: [id])
+  members TenantTermGroupMember[]
+
+  @@index([tenantId])
+}
+
+model TenantTermGroupMember {
+  groupId Int
+  termId  Int
+
+  group TenantTermGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  term  TenantTerm      @relation(fields: [termId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, termId])
+  @@index([termId])
+}
+
+model TenantPattern {
+  id         Int      @id @default(autoincrement())
+  tenantId   Int
+  name       String
+  tag        String
+  type       String
+  enabled    Boolean  @default(true)
+  score      Int
+  configJson String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+}
+
 model UserSensitiveGroup {
   id          Int      @id @default(autoincrement())
   tenantId    String
@@ -374,6 +431,9 @@ model Tenant {
 
   users        User[]
   entitlements TenantEntitlement[]
+  termGroups   TenantTermGroup[]
+  terms        TenantTerm[]
+  patterns     TenantPattern[]
 }
 
 model TenantEntitlement {
