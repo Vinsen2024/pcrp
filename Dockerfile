@@ -11,7 +11,8 @@ RUN npm ci
 COPY apps/web apps/web
 COPY apps/server apps/server
 
-RUN npm --prefix apps/web run build
+RUN VITE_BUILD_SHA="$(git rev-parse --short HEAD 2>/dev/null || date -u +%Y%m%d%H%M%S)" \
+  npm --prefix apps/web run build
 RUN npm --prefix apps/server run build || true
 
 # ===== Runtime stage =====
