@@ -21,6 +21,7 @@ const FEATURE_LABELS: Record<string, string> = {
   PLATFORM_MASTER_DATA: '平台主数据',
   DASHBOARD: '仪表盘',
   MACHINE_REVIEW: '机审',
+  PLATFORM_MACHINE_REVIEW: '平台机审',
 }
 
 const emptyTenantForm = {

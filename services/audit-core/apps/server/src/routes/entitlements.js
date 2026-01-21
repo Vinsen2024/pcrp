@@ -9,6 +9,7 @@ const DEFAULT_FEATURES = [
   "PLATFORM_MASTER_DATA",
   "DASHBOARD",
   "MACHINE_REVIEW",
+  "PLATFORM_MACHINE_REVIEW",
 ];
 
 function mergeEntitlements(items) {

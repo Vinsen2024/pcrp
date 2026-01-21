@@ -19,10 +19,13 @@ const getStringValue = (value: unknown): string | undefined => {
 }
 
 export type MachineReviewContext = {
+  origin?: string
+  ruleId?: number
+  ruleName?: string
+  score?: number | null
   patternId?: number
   patternName?: string
   tag?: string
-  score?: number
   segmentIndex?: number
   segmentSource?: string
   highlights?: Array<{ term: string; start: number; end: number }>
