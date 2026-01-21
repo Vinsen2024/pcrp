@@ -98,7 +98,6 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   const [machineJobs, setMachineJobs] = useState<MachineReviewJob[]>([])
   const [patternSnapshot, setPatternSnapshot] = useState<string | null>(null)
   const [patternSnapshotErr, setPatternSnapshotErr] = useState('')
-  const [patternSnapshotStatus, setPatternSnapshotStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
 
   const [aiErr, setAiErr] = useState('')
   const [aiSummary, setAiSummary] = useState('')
@@ -556,15 +555,12 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   }
 
   async function refreshPatternSnapshot() {
-    setPatternSnapshotStatus('loading')
     try {
       const resp = await apiGet<{ ok: boolean; data: { snapshot: string | null } }>('/api/patterns/snapshot')
       setPatternSnapshot(resp.data?.snapshot ?? null)
       setPatternSnapshotErr('')
-      setPatternSnapshotStatus('ready')
     } catch (error) {
       setPatternSnapshotErr(getErrorMessage(error))
-      setPatternSnapshotStatus('failed')
     }
   }
 
@@ -653,9 +649,6 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     machineRunErr,
     machineRunning,
     machineJobs,
-    patternSnapshot,
-    patternSnapshotErr,
-    patternSnapshotStatus,
     aiErr,
     aiSummary,
     aiEntitlement,
