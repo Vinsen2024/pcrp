@@ -9,6 +9,7 @@ type PlatformMachineReviewPanelProps = {
   canRun: boolean
   runErr: string
   onRun: () => void
+  onReuseMachineReview: () => void
   signals: RiskSignal[]
   findings: MachineReviewFinding[]
   findingsLoading: boolean
@@ -31,6 +32,7 @@ export function PlatformMachineReviewPanel({
   canRun,
   runErr,
   onRun,
+  onReuseMachineReview,
   signals,
   findings,
   findingsLoading,
@@ -57,7 +59,14 @@ export function PlatformMachineReviewPanel({
 
   return (
     <div className="card">
-      <div className="sectionTitle">平台机审信息</div>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="sectionTitle">平台机审信息</div>
+        {hasRun && (
+          <button className="ghostButton" onClick={onReuseMachineReview}>
+            复用为人工结果（可编辑）
+          </button>
+        )}
+      </div>
       {entitlementLoading && (
         <div className="small" style={{ marginTop: 8 }}>加载权限中…</div>
       )}
