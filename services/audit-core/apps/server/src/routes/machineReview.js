@@ -1,6 +1,11 @@
 import express from "express";
-import { prisma } from "../services/prisma.js";
 import { recordUsage } from "../services/metering.js";
+import {
+  computePatternsSnapshot,
+  loadTenantPatternData,
+  matchTenantPatterns,
+} from "../services/machineReviewPatterns.js";
+import { prisma } from "../services/prisma.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 const router = express.Router();
@@ -8,6 +13,15 @@ const router = express.Router();
 function toInt(v, def) {
   const n = Number(v);
   return Number.isFinite(n) ? n : def;
+}
+
+function safeParseJson(raw, fallback = null) {
+  if (!raw || typeof raw !== "string") return fallback;
+  try {
+    return JSON.parse(raw);
+  } catch (_error) {
+    return fallback;
+  }
 }
 
 const replacementMap = {
@@ -79,6 +93,7 @@ function buildMatrixPatterns(groups) {
   }
   return patterns;
 }
+
 
 async function loadUserMatrixGroups(tenantId) {
   if (!tenantId) return [];
@@ -164,7 +179,12 @@ router.get("/jobs", asyncHandler(async (req, res) => {
     take: pageSize,
   });
 
-  res.json({ page, pageSize, total, items: jobs });
+  const items = jobs.map((job) => ({
+    ...job,
+    summary: typeof job.summary === "string" ? safeParseJson(job.summary, job.summary) : job.summary,
+  }));
+
+  res.json({ page, pageSize, total, items });
 }));
 
 router.get("/findings", asyncHandler(async (req, res) => {
@@ -237,6 +257,36 @@ router.post("/findings/:id/feedback", asyncHandler(async (req, res) => {
   res.json({ ok: true, feedback });
 }));
 
+router.post("/test", asyncHandler(async (req, res) => {
+  const { segments, patternIds } = req.body || {};
+  if (!Array.isArray(segments) || segments.length === 0) {
+    return res.status(400).json({ error: "segments are required" });
+  }
+
+  const tenantId = req.user?.tenantId || null;
+  const tenantPatterns = await loadTenantPatternData(tenantId, patternIds);
+  if (!tenantPatterns.length) {
+    return res.json({ ok: true, data: { signals: [], findings: [] } });
+  }
+
+  const { findings, signalMap } = matchTenantPatterns({
+    segments,
+    tenantPatterns,
+  });
+
+  const signals = Array.from(signalMap.values()).map((item) => ({
+    dimension: "TENANT_PATTERN",
+    evidence: {
+      tag: item.tag,
+      scoreTotal: item.scoreTotal,
+      count: item.count,
+      sample: item.sample,
+    },
+  }));
+
+  res.json({ ok: true, data: { signals, findings } });
+}));
+
 router.post("/run", asyncHandler(async (req, res) => {
   const { taskId, segments, ruleVersion, model, triggeredBy } = req.body || {};
   if (!taskId || !Array.isArray(segments)) {
@@ -271,16 +321,20 @@ router.post("/run", asyncHandler(async (req, res) => {
     }
   }
 
-  const tenantId = String(req.user?.tenantCode || "");
+  const tenantId = req.user?.tenantId || null;
+  const tenantCode = String(req.user?.tenantCode || "");
   const matrixEnabled = String(process.env.FEATURE_SENSITIVE_MATRIX || "").toLowerCase() === "true";
   const requestedRuleVersion = ruleVersion ? String(ruleVersion) : null;
   let effectiveRuleVersion = requestedRuleVersion;
 
-  const matrixRules = matrixEnabled ? await resolveMatrixRules(tenantId) : null;
+  const matrixRules = matrixEnabled ? await resolveMatrixRules(tenantCode) : null;
   const matrixPatterns = matrixRules ? buildMatrixPatterns(matrixRules.groups) : [];
   if (matrixRules && !effectiveRuleVersion) {
     effectiveRuleVersion = matrixRules.version;
   }
+
+  const tenantPatterns = await loadTenantPatternData(tenantId);
+  const patternSnapshot = computePatternsSnapshot(tenantPatterns);
 
   const job = await prisma.machineReviewJob.create({
     data: {
@@ -307,10 +361,12 @@ router.post("/run", asyncHandler(async (req, res) => {
     const findings = [];
     const summary = { totalHits: 0, categories: {} };
 
-    for (const segment of segments) {
+    for (let index = 0; index < segments.length; index += 1) {
+      const segment = segments[index];
       const text = String(segment?.text || "");
       if (!text) continue;
       const source = String(segment?.source || "TEXT").toUpperCase();
+      const segmentIndex = index;
       if (useMatrix) {
         for (const item of matrixPatterns) {
           for (const regex of item.regexes) {
@@ -366,6 +422,23 @@ router.post("/run", asyncHandler(async (req, res) => {
           }
         }
       }
+
+      if (tenantPatterns.length > 0) {
+        const matched = matchTenantPatterns({
+          segments: [segment],
+          tenantPatterns,
+          jobId: job.id,
+          taskId: task.id,
+          baseIndex: index,
+        });
+        if (matched.findings.length > 0) {
+          findings.push(...matched.findings);
+          summary.totalHits += matched.summary.totalHits;
+          Object.entries(matched.summary.categories).forEach(([tag, count]) => {
+            summary.categories[tag] = (summary.categories[tag] || 0) + count;
+          });
+        }
+      }
     }
 
     if (findings.length > 0) {
@@ -388,15 +461,46 @@ router.post("/run", asyncHandler(async (req, res) => {
         },
         source: "machine",
       }));
-      await prisma.riskSignal.createMany({ data: signals });
+      if (signals.length > 0) {
+        await prisma.riskSignal.createMany({ data: signals });
+      }
+      if (tenantPatterns.length > 0) {
+        const matched = matchTenantPatterns({
+          segments,
+          tenantPatterns,
+        });
+        if (matched.signalMap.size > 0) {
+          const patternSignals = Array.from(matched.signalMap.values()).map((item) => ({
+            isbn: task.isbn,
+            recordId: null,
+            dimension: "TENANT_PATTERN",
+            evidence: {
+              tag: item.tag,
+              scoreTotal: item.scoreTotal,
+              count: item.count,
+              sample: item.sample,
+            },
+            source: "machine",
+          }));
+          await prisma.riskSignal.createMany({ data: patternSignals });
+        }
+      }
     }
+
+    const summaryPayload = {
+      ...summary,
+      context: {
+        patternSnapshot,
+        engineVersion: "tenant-pattern-v1",
+      },
+    };
 
     await prisma.machineReviewJob.update({
       where: { id: job.id },
       data: {
         status: "DONE",
         finishedAt: new Date(),
-        summary,
+        summary: JSON.stringify(summaryPayload),
       },
     });
 
@@ -418,7 +522,7 @@ router.post("/run", asyncHandler(async (req, res) => {
       usageId = await recordUsage({ req, serviceName: "MACHINE_REVIEW", mode: "run" });
     }
 
-    res.json({ ok: true, jobId: job.id, summary, machineResult, usageId });
+    res.json({ ok: true, jobId: job.id, summary: summaryPayload, machineResult, usageId });
   } catch (error) {
     await prisma.machineReviewJob.update({
       where: { id: job.id },
