@@ -1464,15 +1464,11 @@ function RiskFactorsBase({
     : ['content', 'subject', 'topic', 'config']
 
   const platformMenuItems = useMemo(
-    () => ([
+    () => [
       { key: 'overview', label: '资产概览' },
       { key: 'publish', label: '发布与分发' },
       { key: 'tester', label: '测试器' },
-      { key: 'content', label: platformTabLabels.content },
-      { key: 'subject', label: platformTabLabels.subject },
-      { key: 'topic', label: platformTabLabels.topic },
-      { key: 'config', label: platformTabLabels.config },
-    ] as Array<{ key: 'overview' | 'publish' | 'tester' | TabKey; label: string }>),
+    ],
     []
   )
 
@@ -1480,7 +1476,7 @@ function RiskFactorsBase({
     () => platformPublishes.find((item) => item.active),
     [platformPublishes]
   )
-  const showTabContent = scope !== 'platform' || availableTabs.includes(platformSection as TabKey)
+  const showTabContent = true
 
   useEffect(() => {
     if (activeTab && activeTab !== tab) {
@@ -2318,15 +2314,13 @@ function RiskFactorsBase({
         </div>
       )}
 
-      {scope === 'user' && (
-        <div className="tabs" style={{ marginTop: 12 }}>
-          {availableTabs.map((item) => (
-            <button key={item} className={`tab ${tab === item ? 'active' : ''}`} onClick={() => handleTabChange(item)}>
-              {currentTabLabels[item]}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="tabs" style={{ marginTop: 12 }}>
+        {availableTabs.map((item) => (
+          <button key={item} className={`tab ${tab === item ? 'active' : ''}`} onClick={() => handleTabChange(item)}>
+            {currentTabLabels[item]}
+          </button>
+        ))}
+      </div>
 
       {showTabContent && tab === 'subject' && (
         <div className="card">
