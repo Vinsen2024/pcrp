@@ -160,19 +160,10 @@ export function ReviewPage() {
             canRun={review.canRunPlatformMachineReview}
             runErr={review.platformMachineRunErr}
             onRun={review.runPlatformMachineReview}
-            onReuse={() => {
-              review.reusePlatformMachineReview()
-              focusHumanPanel()
-            }}
             signals={review.platformSignals}
-            signalsErr={review.platformSignalsErr}
             findings={review.platformFindings}
-            findingsErr={review.platformFindingsErr}
             findingsLoading={review.machineFindingsLoading}
             signalsLoading={review.signalsLoading}
-            segmentText={review.machineReviewText}
-            triggeredBy={review.platformMachineJobs[0]?.triggeredBy || null}
-            runAt={review.platformMachineReviewAt}
           />
           <ReviewHistoryPanel history={review.history} historyErr={review.historyErr} />
         </div>
