@@ -63,7 +63,7 @@ WORKDIR /app/services/audit-core/apps/server
 # Copy only what we need for installing prod deps
 COPY --from=builder /app/services/audit-core/apps/server/package*.json ./
 COPY --from=builder /app/services/audit-core/apps/server/prisma ./prisma
-RUN chmod +x ./prisma/init-db.sh
+RUN sed -i 's/\r$//' ./prisma/init-db.sh && chmod +x ./prisma/init-db.sh
 
 # IMPORTANT:
 # - do NOT run lifecycle scripts in runtime image
