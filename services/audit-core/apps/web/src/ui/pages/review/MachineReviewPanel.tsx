@@ -118,19 +118,13 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
   )
 
   const activeFindingContext = selectedFinding ? parseMachineContext(selectedFinding.context) : null
-  const highlights = selectedFinding
-    ? ((activeFindingContext?.highlights || [])
-      .filter((hit) => hit && typeof hit.term === 'string')
-      .length
-      ? activeFindingContext?.highlights || []
-      : (selectedFinding?.offsetStart != null && selectedFinding?.offsetEnd != null
-        ? [{
-            term: selectedFinding?.term ?? '-',
-            start: selectedFinding?.offsetStart ?? 0,
-            end: selectedFinding?.offsetEnd ?? (selectedFinding?.offsetStart ?? 0),
-          }]
-        : []))
-    : []
+  const highlights = (activeFindingContext?.highlights || [])
+    .filter((hit) => hit && typeof hit.term === 'string')
+    .length
+    ? activeFindingContext?.highlights || []
+    : (selectedFinding?.offsetStart !== null && selectedFinding?.offsetEnd !== null
+      ? [{ term: selectedFinding?.term ?? '-', start: selectedFinding.offsetStart ?? 0, end: selectedFinding.offsetEnd ?? 0 }]
+      : [])
   const parameterRows = useMemo(() => {
     if (!activeFindingContext) return []
     const rows: Array<{ label: string; value: string }> = []
