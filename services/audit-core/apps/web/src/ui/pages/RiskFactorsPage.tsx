@@ -3,7 +3,13 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import * as XLSX from 'xlsx'
 import { getStoredUser } from '../../utils/auth'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../api/client'
-import { parseMachineContext, resolveFindingHighlights } from './review/utils'
+import type { MachineReviewFinding, RiskSignal } from '../../types/dto'
+import {
+  parseMachineContext,
+  parsePlatformContext,
+  parsePlatformEvidence,
+  resolveFindingHighlights,
+} from './review/utils'
 
 const userSubjectFactors = [
   { name: '张某某', subjectType: '作者', role: '作者', riskLevel: '高', reasons: ['涉恐历史背景', '极端言论记录'] },
@@ -529,6 +535,345 @@ function BatchActions(props: { label: string; disabled?: boolean; onAction: (act
       <button disabled={props.disabled} onClick={() => props.onAction('导入')}>导入{props.label}</button>
       <button disabled={props.disabled} onClick={() => props.onAction('导出')}>导出{props.label}</button>
     </div>
+  )
+}
+
+function PlatformRiskTester() {
+  const [text, setText] = useState('ISBN: 978-7-302-00001-9 / 书名: 示例内容 / 作者: 张某 / 出版社: 某出版社')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [signals, setSignals] = useState<RiskSignal[]>([])
+  const [findings, setFindings] = useState<MachineReviewFinding[]>([])
+  const [selectedRule, setSelectedRule] = useState<string | null>(null)
+  const [selectedFindingIndex, setSelectedFindingIndex] = useState<number | null>(null)
+  const [activeVersion, setActiveVersion] = useState<string | null>(null)
+
+  const platformSignals = useMemo(
+    () => signals.filter((signal) => Boolean(parsePlatformEvidence(signal.evidence))),
+    [signals]
+  )
+  const platformFindings = useMemo(
+    () => findings.filter((finding) => Boolean(parsePlatformContext(finding.context))),
+    [findings]
+  )
+  const ruleOptions = useMemo(() => {
+    const options = new Set<string>()
+    platformSignals.forEach((signal) => {
+      const evidence = parsePlatformEvidence(signal.evidence)
+      const category = typeof evidence?.category === 'string' ? evidence.category : ''
+      const ruleName = typeof evidence?.ruleName === 'string' ? evidence.ruleName : ''
+      const key = category || ruleName
+      if (key) options.add(key)
+    })
+    return Array.from(options)
+  }, [platformSignals])
+  const filteredFindings = useMemo(() => {
+    if (!selectedRule) return platformFindings
+    return platformFindings.filter((finding) => finding.category === selectedRule)
+  }, [platformFindings, selectedRule])
+  const selectedFinding = selectedFindingIndex !== null ? filteredFindings[selectedFindingIndex] : null
+  const selectedContext = selectedFinding ? parsePlatformContext(selectedFinding.context) : null
+  const highlightResult = useMemo(
+    () => resolveFindingHighlights(selectedFinding, selectedContext),
+    [selectedFinding, selectedContext]
+  )
+
+  useEffect(() => {
+    setSelectedFindingIndex(null)
+  }, [selectedRule])
+
+  useEffect(() => {
+    let active = true
+    const loadVersion = async () => {
+      try {
+        const resp = await apiGet<{ items: PublishItem[] }>('/api/platform/sensitive-matrix/publishes')
+        if (!active) return
+        const activePublish = resp.items?.find((item) => item.active)
+        setActiveVersion(activePublish?.version || null)
+      } catch {
+        if (active) setActiveVersion(null)
+      }
+    }
+    loadVersion()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const runTest = async () => {
+    if (!text.trim()) {
+      setError('请先输入测试文本')
+      return
+    }
+    setError('')
+    setLoading(true)
+    try {
+      const resp = await apiPost<{ ok: boolean; data: { signals: RiskSignal[]; findings: MachineReviewFinding[] } }>(
+        '/api/platform-machine-review/test',
+        { segments: [{ source: 'TEXT', text }] }
+      )
+      setSignals(resp.data?.signals || [])
+      setFindings(resp.data?.findings || [])
+      setSelectedRule(null)
+      setSelectedFindingIndex(null)
+    } catch (e) {
+      setError(String((e as Error).message || e))
+      setSignals([])
+      setFindings([])
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="card" style={{ marginBottom: 16 }}>
+      <div className="sectionTitle">风险要素测试器</div>
+      <div className="small" style={{ marginBottom: 8 }}>
+        用于快速验证平台风险要素命中效果（仅影响平台规则，不与租户敏感要素混用）。
+      </div>
+      <div className="small" style={{ marginBottom: 8 }}>
+        本次测试规则版本：{activeVersion || '未获取到版本'}
+      </div>
+      {error && <div className="small" style={{ color: '#BF2600', marginBottom: 8 }}>{error}</div>}
+      <div style={{ display: 'grid', gap: 8 }}>
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={4}
+          placeholder="输入待测试文本"
+        />
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <button className="primary" onClick={runTest} disabled={loading || !text.trim()}>
+            {loading ? '测试中…' : '运行测试'}
+          </button>
+          <select
+            value={selectedRule ?? ''}
+            onChange={(e) => setSelectedRule(e.target.value || null)}
+            disabled={ruleOptions.length === 0}
+          >
+            <option value="">规则筛选（预留）</option>
+            {ruleOptions.map((rule) => (
+              <option key={rule} value={rule}>{rule}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div style={{ marginTop: 12, display: 'grid', gap: 12 }}>
+        <div className="card" style={{ background: '#F7F8FA' }}>
+          <div className="subTitle">Signals</div>
+          {loading && <div className="small">加载中…</div>}
+          {!loading && platformSignals.length === 0 && <div className="small">暂无命中信号。</div>}
+          {!loading && platformSignals.length > 0 && (
+            <div style={{ display: 'grid', gap: 6 }}>
+              {platformSignals.map((signal, index) => {
+                const evidence = parsePlatformEvidence(signal.evidence)
+                const category = typeof evidence?.category === 'string' ? evidence.category : signal.dimension
+                const active = selectedRule === category
+                return (
+                  <button
+                    key={`platform-signal-${index}-${category}`}
+                    className={active ? 'primary' : ''}
+                    onClick={() => setSelectedRule((prev) => (prev === category ? null : category))}
+                    style={{ textAlign: 'left' }}
+                  >
+                    {category}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+        <div className="card" style={{ background: '#F7F8FA' }}>
+          <div className="subTitle">Findings</div>
+          {loading && <div className="small">加载中…</div>}
+          {!loading && filteredFindings.length === 0 && (
+            <div className="small">{selectedRule ? '暂无匹配的平台命中' : '暂无命中结果。'}</div>
+          )}
+          {!loading && filteredFindings.length > 0 && (
+            <div style={{ display: 'grid', gap: 8 }}>
+              {filteredFindings.map((finding, index) => {
+                const context = parsePlatformContext(finding.context)
+                const ruleName = context?.ruleName || finding.category
+                const active = selectedFindingIndex === index
+                return (
+                  <button
+                    key={`platform-finding-${index}`}
+                    className={active ? 'primary' : ''}
+                    onClick={() => setSelectedFindingIndex(active ? null : index)}
+                    style={{ textAlign: 'left' }}
+                  >
+                    {ruleName} · {finding.term}{finding.variant ? ` / ${finding.variant}` : ''} · {finding.source}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {selectedFinding && (
+            <div style={{ marginTop: 8 }}>
+              <div className="small">{renderHighlightedText(text, highlightResult.highlights)}</div>
+              {highlightResult.missingCoordinates && (
+                <div className="small" style={{ color: '#8C8C8C', marginTop: 4 }}>
+                  缺少定位坐标，已降级为纯文本展示。
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function PlatformRiskOpsSection() {
+  const [groups, setGroups] = useState<MatrixGroup[]>([])
+  const [publishes, setPublishes] = useState<PublishItem[]>([])
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
+  const [publishVersion, setPublishVersion] = useState('')
+  const [publishNote, setPublishNote] = useState('')
+  const [tenantId, setTenantId] = useState('')
+  const [publishId, setPublishId] = useState<number | ''>('')
+  const [lastPublishStatus, setLastPublishStatus] = useState<{ ok: boolean; at: string } | null>(null)
+  const [lastDistributeStatus, setLastDistributeStatus] = useState<{ ok: boolean; at: string } | null>(null)
+
+  const loadData = async () => {
+    setLoading(true)
+    setErr('')
+    try {
+      const [groupResp, publishResp] = await Promise.all([
+        apiGet<{ items: MatrixGroup[] }>('/api/platform/sensitive-matrix/groups'),
+        apiGet<{ items: PublishItem[] }>('/api/platform/sensitive-matrix/publishes'),
+      ])
+      setGroups(groupResp.items || [])
+      setPublishes(publishResp.items || [])
+      setPublishId((prev) => prev || publishResp.items?.[0]?.id || '')
+    } catch (error) {
+      setErr(String((error as Error).message || error))
+      setGroups([])
+      setPublishes([])
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadData()
+  }, [])
+
+  const counts = useMemo(() => {
+    const anchorCount = groups.reduce((acc, item) => acc + (item.anchors?.length || 0), 0)
+    const contextCount = groups.reduce((acc, item) => acc + (item.contexts?.length || 0), 0)
+    const ruleCount = groups.filter((item) => item.rule && item.rule.enabled !== false).length
+    return {
+      groupCount: groups.length,
+      anchorCount,
+      contextCount,
+      ruleCount,
+    }
+  }, [groups])
+
+  const activePublish = publishes.find((item) => item.active)
+  const lastPublishedAt = activePublish?.publishedAt || activePublish?.createdAt || ''
+
+  const handlePublish = async () => {
+    setErr('')
+    try {
+      const resp = await apiPost<{ item: PublishItem }>('/api/platform/sensitive-matrix/publish', {
+        version: publishVersion.trim() || undefined,
+        note: publishNote.trim() || undefined,
+      })
+      setPublishVersion('')
+      setPublishNote('')
+      setLastPublishStatus({ ok: true, at: new Date().toISOString() })
+      setPublishes([resp.item, ...publishes.map((item) => ({ ...item, active: false }))])
+    } catch (error) {
+      setLastPublishStatus({ ok: false, at: new Date().toISOString() })
+      setErr(String((error as Error).message || error))
+    }
+  }
+
+  const handleDistribute = async () => {
+    if (!tenantId.trim()) {
+      setErr('请填写租户标识')
+      return
+    }
+    setErr('')
+    try {
+      await apiPost('/api/platform/sensitive-matrix/distribute', {
+        tenantId: tenantId.trim(),
+        publishId: publishId || undefined,
+      })
+      setTenantId('')
+      setLastDistributeStatus({ ok: true, at: new Date().toISOString() })
+    } catch (error) {
+      setLastDistributeStatus({ ok: false, at: new Date().toISOString() })
+      setErr(String((error as Error).message || error))
+    }
+  }
+
+  return (
+    <>
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="sectionTitle">资产概览</div>
+        {loading && <div className="small" style={{ marginTop: 6 }}>加载中…</div>}
+        {err && <div className="small" style={{ color: '#BF2600', marginTop: 6 }}>{err}</div>}
+        {!loading && !err && (
+          <div className="row" style={{ marginTop: 8, gap: 12, flexWrap: 'wrap' }}>
+            <span className="badge">矩阵组：{counts.groupCount}</span>
+            <span className="badge">Anchors：{counts.anchorCount}</span>
+            <span className="badge">Contexts：{counts.contextCount}</span>
+            <span className="badge">规则：{counts.ruleCount}</span>
+            <span className="badge">当前版本：{activePublish?.version || '-'}</span>
+            <span className="badge">最近发布：{lastPublishedAt ? new Date(lastPublishedAt).toLocaleString() : '-'}</span>
+            <span className="badge">
+              最近分发：{lastDistributeStatus?.at ? new Date(lastDistributeStatus.at).toLocaleString() : '-'}
+            </span>
+          </div>
+        )}
+      </div>
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="sectionTitle">发布与分发</div>
+        {err && <div className="small" style={{ color: '#BF2600', marginTop: 6 }}>{err}</div>}
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+          <input
+            placeholder="版本号（可选）"
+            value={publishVersion}
+            onChange={(e) => setPublishVersion(e.target.value)}
+          />
+          <input
+            placeholder="发布说明"
+            value={publishNote}
+            onChange={(e) => setPublishNote(e.target.value)}
+          />
+          <button className="primary" onClick={handlePublish} disabled={loading}>发布基线</button>
+          {lastPublishStatus && (
+            <span className="small">
+              {lastPublishStatus.ok ? '发布成功' : '发布失败'} · {new Date(lastPublishStatus.at).toLocaleString()}
+            </span>
+          )}
+        </div>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+          <input
+            placeholder="租户标识"
+            value={tenantId}
+            onChange={(e) => setTenantId(e.target.value)}
+          />
+          <select value={publishId} onChange={(e) => setPublishId(Number(e.target.value))}>
+            <option value="">选择发布版本</option>
+            {publishes.map((item) => (
+              <option key={item.id} value={item.id}>{item.version}{item.active ? '（当前）' : ''}</option>
+            ))}
+          </select>
+          <button onClick={handleDistribute} disabled={loading}>分发</button>
+          {lastDistributeStatus && (
+            <span className="small">
+              {lastDistributeStatus.ok ? '分发成功' : '分发失败'} · {new Date(lastDistributeStatus.at).toLocaleString()}
+            </span>
+          )}
+        </div>
+      </div>
+    </>
   )
 }
 
@@ -1770,6 +2115,9 @@ function RiskFactorsBase({
           ))}
         </ul>
       </div>
+
+      {scope === 'platform' && <PlatformRiskOpsSection />}
+      {scope === 'platform' && <PlatformRiskTester />}
 
       {!canManage && scope === 'user' ? (
         <div className="card" style={{ borderColor: '#FFBDAD', color: '#BF2600' }}>
