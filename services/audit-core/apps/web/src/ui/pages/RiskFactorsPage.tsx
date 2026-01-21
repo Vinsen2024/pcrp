@@ -401,12 +401,6 @@ const formatStatus = (status?: 'SUCCESS' | 'FAILED') => {
   if (status === 'FAILED') return '失败'
   return '-'
 }
-const formatTimestamp = (value?: string | null) => (value ? new Date(value).toLocaleString() : '-')
-const formatStatus = (status?: 'SUCCESS' | 'FAILED') => {
-  if (status === 'SUCCESS') return '成功'
-  if (status === 'FAILED') return '失败'
-  return '-'
-}
 
 const parseConfigJson = (raw: string) => {
   if (!raw) return {}
