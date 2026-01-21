@@ -385,7 +385,7 @@ const tabLabels: Record<TabKey, string> = {
 const platformTabLabels: Record<TabKey, string> = {
   subject: '敏感实体/知识库',
   content: '敏感词/模式',
-  topic: '主题/语义规则',
+  topic: '主体/语义规则',
   config: '平台策略配置',
   list: '名单管理',
   groups: '敏感词组',
