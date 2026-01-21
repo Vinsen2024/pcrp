@@ -27,6 +27,28 @@ function normalizeHighlights(highlights) {
   return highlights.filter(Boolean);
 }
 
+function isValidNumber(value) {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function resolveOffsets(offsetStart, offsetEnd, evidence) {
+  let start = offsetStart;
+  let end = offsetEnd;
+  if (!isValidNumber(start) || !isValidNumber(end)) {
+    const highlights = Array.isArray(evidence?.highlights) ? evidence.highlights : [];
+    const firstHit = highlights.find((hit) => (
+      hit && isValidNumber(hit.start) && isValidNumber(hit.end)
+    ));
+    if (firstHit) {
+      start = firstHit.start;
+      end = firstHit.end;
+    }
+  }
+  if (!isValidNumber(start)) start = 0;
+  if (!isValidNumber(end)) end = start;
+  return { offsetStart: start, offsetEnd: end };
+}
+
 function buildPatternEvidence({
   pattern,
   tag,
@@ -79,6 +101,7 @@ function buildPatternFinding({
   offsetEnd,
 }) {
   const safeTerm = typeof term === "string" && term ? term : "-";
+  const resolvedOffsets = resolveOffsets(offsetStart, offsetEnd, evidence);
   return {
     ...(jobId ? { jobId } : {}),
     ...(taskId ? { taskId } : {}),
@@ -90,8 +113,8 @@ function buildPatternFinding({
     chapter: segment?.chapter ? String(segment.chapter) : null,
     page: segment?.page ? String(segment.page) : null,
     paragraph: segment?.paragraph ? String(segment.paragraph) : null,
-    offsetStart,
-    offsetEnd,
+    offsetStart: resolvedOffsets.offsetStart,
+    offsetEnd: resolvedOffsets.offsetEnd,
   };
 }
 

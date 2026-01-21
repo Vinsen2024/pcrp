@@ -63,6 +63,7 @@ WORKDIR /app/services/audit-core/apps/server
 # Copy only what we need for installing prod deps
 COPY --from=builder /app/services/audit-core/apps/server/package*.json ./
 COPY --from=builder /app/services/audit-core/apps/server/prisma ./prisma
+RUN chmod +x ./prisma/init-db.sh
 
 # IMPORTANT:
 # - do NOT run lifecycle scripts in runtime image
@@ -84,5 +85,5 @@ COPY --from=builder /app/services/extensions /app/services/extensions
 EXPOSE 3000
 ENV WEB_DIST=/app/services/audit-core/apps/web/dist
 
-# Start server only (DB init / migrate / seed should be done explicitly or via compose command)
-CMD ["node", "src/index.js"]
+# Start server after DB init / migrate / seed
+CMD ["/bin/sh", "-c", "./prisma/init-db.sh && node src/index.js"]

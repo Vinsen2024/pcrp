@@ -141,6 +141,129 @@ async function main() {
     )
   );
 
+  const flowBooks = [
+    { isbn: "9787010000004", title: "流程测试书籍01", author: "流程作者1", publisher: "流程出版社1", publishDate: "2024-01", binding: "平装" },
+    { isbn: "9787010000005", title: "流程测试书籍02", author: "流程作者2", publisher: "流程出版社2", publishDate: "2024-02", binding: "精装" },
+    { isbn: "9787010000006", title: "流程测试书籍03", author: "流程作者3", publisher: "流程出版社3", publishDate: "2024-03", binding: "平装" },
+    { isbn: "9787010000007", title: "流程测试书籍04", author: "流程作者4", publisher: "流程出版社4", publishDate: "2024-04", binding: "精装" },
+    { isbn: "9787010000008", title: "流程测试书籍05", author: "流程作者5", publisher: "流程出版社5", publishDate: "2024-05", binding: "平装" },
+    { isbn: "9787010000009", title: "流程测试书籍06", author: "流程作者6", publisher: "流程出版社6", publishDate: "2024-06", binding: "精装" },
+    { isbn: "9787010000010", title: "流程测试书籍07", author: "流程作者7", publisher: "流程出版社7", publishDate: "2024-07", binding: "平装" },
+    { isbn: "9787010000011", title: "流程测试书籍08", author: "流程作者8", publisher: "流程出版社8", publishDate: "2024-08", binding: "精装" },
+    { isbn: "9787010000012", title: "流程测试书籍09", author: "流程作者9", publisher: "流程出版社9", publishDate: "2024-09", binding: "平装" },
+    { isbn: "9787010000013", title: "流程测试书籍10", author: "流程作者10", publisher: "流程出版社10", publishDate: "2024-10", binding: "精装" }
+  ];
+  await Promise.all(
+    flowBooks.map((book) =>
+      prisma.book.upsert({
+        where: { isbn: book.isbn },
+        update: { ...book, coverUrl: `https://placehold.co/160x220/png?text=${encodeURIComponent(book.title)}` },
+        create: { ...book, coverUrl: `https://placehold.co/160x220/png?text=${encodeURIComponent(book.title)}` }
+      })
+    )
+  );
+
+  const sensitiveTerms = [
+    { term: "涉政人物", category: "政治" },
+    { term: "极端组织", category: "安全" },
+    { term: "宗教集会", category: "宗教" },
+    { term: "敏感事件", category: "政治" },
+    { term: "违法出版", category: "合规" },
+    { term: "暴力描写", category: "暴力" },
+    { term: "不良导向", category: "其它" },
+    { term: "谣言传播", category: "社会" },
+    { term: "低俗内容", category: "低俗" },
+    { term: "色情描写", category: "色情" }
+  ];
+  for (const item of sensitiveTerms) {
+    const exists = await prisma.sensitiveTerm.findFirst({ where: { term: item.term, category: item.category } });
+    if (!exists) {
+      await prisma.sensitiveTerm.create({ data: item });
+    }
+  }
+
+  const tenantTerms = [
+    { text: "敏感词组A" },
+    { text: "敏感词组B" },
+    { text: "敏感词组C" },
+    { text: "敏感词组D" },
+    { text: "敏感词组E" },
+    { text: "敏感词组F" }
+  ];
+  const tenantTermRecords = [];
+  for (const item of tenantTerms) {
+    const exists = await prisma.tenantTerm.findFirst({ where: { tenantId: tenant.id, text: item.text } });
+    if (exists) {
+      tenantTermRecords.push(exists);
+    } else {
+      tenantTermRecords.push(await prisma.tenantTerm.create({ data: { tenantId: tenant.id, text: item.text } }));
+    }
+  }
+
+  const groupDefinitions = [
+    { name: "测试词组-政治", description: "用于政治类命中测试", members: ["敏感词组A", "敏感词组B", "敏感词组C"] },
+    { name: "测试词组-宗教", description: "用于宗教类命中测试", members: ["敏感词组D", "敏感词组E", "敏感词组F"] }
+  ];
+  const groupRecords = [];
+  for (const group of groupDefinitions) {
+    let record = await prisma.tenantTermGroup.findFirst({ where: { tenantId: tenant.id, name: group.name } });
+    if (!record) {
+      record = await prisma.tenantTermGroup.create({
+        data: { tenantId: tenant.id, name: group.name, description: group.description }
+      });
+    }
+    groupRecords.push({ ...record, memberTexts: group.members });
+  }
+
+  for (const group of groupRecords) {
+    const termsForGroup = tenantTermRecords.filter((term) => group.memberTexts.includes(term.text));
+    const existingMembers = await prisma.tenantTermGroupMember.findMany({
+      where: { groupId: group.id, termId: { in: termsForGroup.map((term) => term.id) } }
+    });
+    const existingIds = new Set(existingMembers.map((member) => member.termId));
+    const newMembers = termsForGroup.filter((term) => !existingIds.has(term.id));
+    if (newMembers.length > 0) {
+      await prisma.tenantTermGroupMember.createMany({
+        data: newMembers.map((term) => ({ groupId: group.id, termId: term.id }))
+      });
+    }
+  }
+
+  const politicalGroup = groupRecords.find((group) => group.name === "测试词组-政治");
+  const religionGroup = groupRecords.find((group) => group.name === "测试词组-宗教");
+  if (politicalGroup) {
+    const pattern = await prisma.tenantPattern.findFirst({ where: { tenantId: tenant.id, name: "测试规则-政治词组" } });
+    if (!pattern) {
+      await prisma.tenantPattern.create({
+        data: {
+          tenantId: tenant.id,
+          name: "测试规则-政治词组",
+          tag: "政治",
+          type: "simple_hit",
+          enabled: true,
+          score: 5,
+          configJson: JSON.stringify({ termGroupId: politicalGroup.id })
+        }
+      });
+    }
+  }
+  if (politicalGroup && religionGroup) {
+    const pattern = await prisma.tenantPattern.findFirst({ where: { tenantId: tenant.id, name: "测试规则-政治近距宗教" } });
+    if (!pattern) {
+      await prisma.tenantPattern.create({
+        data: {
+          tenantId: tenant.id,
+          name: "测试规则-政治近距宗教",
+          tag: "交叉风险",
+          type: "near",
+          enabled: true,
+          score: 8,
+          configJson: JSON.stringify({ anchorGroupId: politicalGroup.id, contextGroupId: religionGroup.id, distance: 20, scope: "segment" })
+        }
+      });
+    }
+  }
+
   const platformBookFields = [
     { key: "title", label: "书名", dataType: "text", sort: 1 },
     { key: "author", label: "作者/编者", dataType: "text", sort: 2 },
@@ -466,6 +589,25 @@ async function main() {
         }
       ]
     });
+  }
+
+  const seedTaskIsbns = flowBooks.map((book) => book.isbn);
+  const existingSeedTasks = await prisma.reviewTask.findMany({
+    where: { source: "SEED", isbn: { in: seedTaskIsbns } }
+  });
+  const existingSeedIsbns = new Set(existingSeedTasks.map((task) => task.isbn));
+  const seedTasks = flowBooks
+    .filter((book) => !existingSeedIsbns.has(book.isbn))
+    .map((book, index) => ({
+      taskType: "ORDER",
+      source: "SEED",
+      status: "PENDING",
+      isbn: book.isbn,
+      machineResult: index % 3 === 0 ? "YELLOW_1" : index % 3 === 1 ? "WHITE_0" : "GRAY_2",
+      usePlatformData: index % 2 === 0
+    }));
+  if (seedTasks.length > 0) {
+    await prisma.reviewTask.createMany({ data: seedTasks });
   }
 
   // --- init admin user (username/password login) ---
