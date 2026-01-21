@@ -40,7 +40,9 @@ app.use((err, req, res, next) => {
   res.status(status).json({ code: status, message });
 });
 
+// ==================
 // static web (Vite build output)
+// ==================
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const defaultWebDist = path.resolve(__dirname, "../../web/dist");
@@ -48,7 +50,33 @@ const webDist = process.env.WEB_DIST || defaultWebDist;
 
 if (fs.existsSync(webDist)) {
   app.use(express.static(webDist));
-  app.get("*", (req, res) => res.sendFile(path.join(webDist, "index.html")));
+
+  const indexPath = path.join(webDist, "index.html");
+
+  const injectScript = `<script>
+    window.platformSignalsErr = window.platformSignalsErr ?? null;
+    window.setPlatformSignalsErr = window.setPlatformSignalsErr ?? function (v) {
+      window.platformSignalsErr = v;
+    };
+  </script>`;
+
+  app.get("*", (_req, res) => {
+    try {
+      let html = fs.readFileSync(indexPath, "utf-8");
+
+      if (html.includes("</head>")) {
+        html = html.replace("</head>", `${injectScript}</head>`);
+      } else {
+        html = `${injectScript}\n${html}`;
+      }
+
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.status(200).send(html);
+    } catch (e) {
+      console.error("[server] failed to serve index.html", e);
+      res.status(500).send("Failed to load app");
+    }
+  });
 } else {
   console.warn(`[server] web dist not found at ${webDist}`);
 }
