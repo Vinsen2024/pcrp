@@ -11,6 +11,7 @@ type MachineReviewPanelProps = {
   onRunMachineReview: () => void
   patternSnapshot: string | null
   patternSnapshotErr: string
+  patternSnapshotStatus: 'idle' | 'loading' | 'ready' | 'failed'
   signals: RiskSignal[]
   signalsLoading: boolean
   signalsErr: string
@@ -170,11 +171,18 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
     })
   }, [props.findings, props.task?.id, selectedFinding])
 
+  const findingsLoaded = !props.findingsLoading
+  const patternSnapshotLoaded = props.patternSnapshotStatus !== 'loading'
+  const allowRenderFindings = findingsLoaded && patternSnapshotLoaded
+
   const diagnostics = useMemo(() => {
+    if (!allowRenderFindings) return []
     const issues: Array<{
       id: number | string
       issue: string
       term: string
+      finding: Record<string, unknown>
+      contextKeys: string[]
       highlights: Array<{ term?: string; start?: number; end?: number }>
       contextSnippet: string
     }> = []
@@ -198,6 +206,14 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
           id: finding.id ?? `idx-${index}`,
           issue: hasEmptyTerm ? 'empty term' : 'null highlight',
           term: typeof finding?.term === 'string' ? finding.term.slice(0, 200) : '-',
+          finding: {
+            id: finding.id,
+            category: finding.category,
+            term: typeof finding?.term === 'string' ? finding.term.slice(0, 200) : finding.term,
+            source: finding.source,
+            variant: finding.variant,
+          },
+          contextKeys: context ? Object.keys(context) : [],
           highlights: Array.isArray(rawHighlights)
             ? rawHighlights
               .filter(Boolean)
@@ -213,7 +229,7 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
       }
     })
     return issues
-  }, [props.findings])
+  }, [props.findings, allowRenderFindings])
 
   useEffect(() => {
     if (diagnostics.length === 0) return
@@ -222,12 +238,14 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
         taskId: props.task?.id ?? null,
         findingId: issue.id,
         issue: issue.issue,
-        term: issue.term,
+        finding: issue.finding,
+        contextKeys: issue.contextKeys,
         highlights: issue.highlights,
         contextSnippet: issue.contextSnippet,
       })
     })
   }, [diagnostics, props.task?.id])
+
 
   return (
     <div className="card">
@@ -248,6 +266,21 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
       </div>
       {props.patternSnapshotErr && (
         <div className="small" style={{ color: '#BF2600', marginBottom: 8 }}>{props.patternSnapshotErr}</div>
+      )}
+      {props.patternSnapshotStatus === 'failed' && (
+        <div
+          className="small"
+          style={{
+            color: '#7A4B00',
+            background: '#FFF4E5',
+            border: '1px solid #FFB020',
+            borderRadius: 8,
+            padding: '8px 10px',
+            marginBottom: 8,
+          }}
+        >
+          规则快照加载失败，已进入降级模式（不影响本次机审结果）
+        </div>
       )}
       {diagnostics.length > 0 && (
         <details
@@ -317,10 +350,13 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
       <div className="subTitle">Findings</div>
       {props.findingsLoading && <div className="small muted">正在加载 Findings...</div>}
       {props.findingsErr && <div className="small" style={{ color: '#BF2600' }}>{props.findingsErr}</div>}
-      {!props.findingsLoading && !props.findingsErr && findings.length === 0 && (
+      {allowRenderFindings && !props.findingsErr && findings.length === 0 && (
         <div className="small muted">暂无匹配的机审命中。</div>
       )}
-      {findings.length > 0 && (
+      {!allowRenderFindings && (
+        <div className="small muted">Findings 加载中...</div>
+      )}
+      {allowRenderFindings && findings.length > 0 && (
         <div style={{ display: 'grid', gap: 8 }}>
           {findings.map((finding) => {
             const context = parseMachineContext(finding.context)
