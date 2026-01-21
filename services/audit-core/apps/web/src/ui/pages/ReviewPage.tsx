@@ -160,6 +160,10 @@ export function ReviewPage() {
             canRun={review.canRunPlatformMachineReview}
             runErr={review.platformMachineRunErr}
             onRun={review.runPlatformMachineReview}
+            onReuseMachineReview={() => {
+              review.reusePlatformMachineReview()
+              focusHumanPanel()
+            }}
             signals={review.platformSignals}
             findings={review.platformFindings}
             findingsLoading={review.machineFindingsLoading}
