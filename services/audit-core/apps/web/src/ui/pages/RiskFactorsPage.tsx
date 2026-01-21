@@ -385,7 +385,7 @@ const tabLabels: Record<TabKey, string> = {
 const platformTabLabels: Record<TabKey, string> = {
   subject: '敏感实体/知识库',
   content: '敏感词/模式',
-  topic: '主题/语义规则',
+  topic: '主体/语义规则',
   config: '平台策略配置',
   list: '名单管理',
   groups: '敏感词组',
@@ -395,6 +395,12 @@ const platformTabLabels: Record<TabKey, string> = {
 const includesSearch = (value: string, keyword: string) => value.toLowerCase().includes(keyword.toLowerCase())
 const nowTimestamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ')
 const normalizeText = (value: string) => value.trim()
+const formatTimestamp = (value?: string | null) => (value ? new Date(value).toLocaleString() : '-')
+const formatStatus = (status?: 'SUCCESS' | 'FAILED') => {
+  if (status === 'SUCCESS') return '成功'
+  if (status === 'FAILED') return '失败'
+  return '-'
+}
 
 const parseConfigJson = (raw: string) => {
   if (!raw) return {}
@@ -550,13 +556,14 @@ function BatchActions(props: { label: string; disabled?: boolean; onAction: (act
   )
 }
 
-function PlatformRiskTester() {
+function PlatformRiskTester({ activeVersion }: { activeVersion?: string | null }) {
   const [text, setText] = useState('ISBN: 978-7-302-00001-9 / 书名: 示例内容 / 作者: 张某 / 出版社: 某出版社')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [signals, setSignals] = useState<RiskSignal[]>([])
   const [findings, setFindings] = useState<MachineReviewFinding[]>([])
   const [selectedRule, setSelectedRule] = useState<string | null>(null)
+  const [selectedGroup, setSelectedGroup] = useState<string | null>(null)
   const [selectedFindingIndex, setSelectedFindingIndex] = useState<number | null>(null)
 
   const platformSignals = useMemo(
@@ -567,21 +574,65 @@ function PlatformRiskTester() {
     () => findings.filter((finding) => Boolean(parsePlatformContext(finding.context))),
     [findings]
   )
-  const ruleOptions = useMemo(() => {
+  const resolveGroupName = (data: Record<string, unknown>) => {
+    const candidates = ['groupName', 'group', 'ruleGroup', 'patternGroup', 'termGroup']
+    const text = candidates.map((key) => (typeof data[key] === 'string' ? String(data[key]) : '')).find(Boolean)
+    if (text) return text
+    const numeric = data.termGroupId ?? data.groupId ?? data.anchorGroupId ?? data.contextGroupId
+    if (typeof numeric === 'number') return `Group#${numeric}`
+    return ''
+  }
+
+  const groupOptions = useMemo(() => {
     const options = new Set<string>()
     platformSignals.forEach((signal) => {
+      const evidence = parsePlatformEvidence(signal.evidence) || {}
+      const group = resolveGroupName(evidence)
+      if (group) options.add(group)
+    })
+    platformFindings.forEach((finding) => {
+      const context = parsePlatformContext(finding.context) || {}
+      const group = resolveGroupName(context as Record<string, unknown>)
+      if (group) options.add(group)
+    })
+    return Array.from(options)
+  }, [platformFindings, platformSignals])
+
+  const filteredSignals = useMemo(() => {
+    if (!selectedGroup) return platformSignals
+    return platformSignals.filter((signal) => {
+      const evidence = parsePlatformEvidence(signal.evidence) || {}
+      return resolveGroupName(evidence) === selectedGroup
+    })
+  }, [platformSignals, selectedGroup])
+
+  const ruleOptions = useMemo(() => {
+    const options = new Set<string>()
+    filteredSignals.forEach((signal) => {
       const evidence = parsePlatformEvidence(signal.evidence)
       const category = typeof evidence?.category === 'string' ? evidence.category : ''
       const ruleName = typeof evidence?.ruleName === 'string' ? evidence.ruleName : ''
       const key = category || ruleName
       if (key) options.add(key)
     })
+    platformFindings.forEach((finding) => {
+      const context = parsePlatformContext(finding.context)
+      const ruleName = typeof context?.ruleName === 'string' ? context.ruleName : ''
+      const key = ruleName || finding.category
+      if (key) options.add(key)
+    })
     return Array.from(options)
-  }, [platformSignals])
+  }, [filteredSignals, platformFindings])
   const filteredFindings = useMemo(() => {
-    if (!selectedRule) return platformFindings
-    return platformFindings.filter((finding) => finding.category === selectedRule)
-  }, [platformFindings, selectedRule])
+    const base = selectedGroup
+      ? platformFindings.filter((finding) => {
+        const context = parsePlatformContext(finding.context) || {}
+        return resolveGroupName(context as Record<string, unknown>) === selectedGroup
+      })
+      : platformFindings
+    if (!selectedRule) return base
+    return base.filter((finding) => finding.category === selectedRule)
+  }, [platformFindings, selectedGroup, selectedRule])
   const selectedFinding = selectedFindingIndex !== null ? filteredFindings[selectedFindingIndex] : null
   const selectedContext = selectedFinding ? parsePlatformContext(selectedFinding.context) : null
   const highlightResult = useMemo(
@@ -591,7 +642,7 @@ function PlatformRiskTester() {
 
   useEffect(() => {
     setSelectedFindingIndex(null)
-  }, [selectedRule])
+  }, [selectedRule, selectedGroup])
 
   const runTest = async () => {
     if (!text.trim()) {
@@ -624,6 +675,9 @@ function PlatformRiskTester() {
       <div className="small" style={{ marginBottom: 8 }}>
         用于快速验证平台风险要素命中效果（仅影响平台规则，不与租户敏感要素混用）。
       </div>
+      <div className="small" style={{ marginBottom: 8 }}>
+        平台规则版本：{activeVersion || '-'}
+      </div>
       {error && <div className="small" style={{ color: '#BF2600', marginBottom: 8 }}>{error}</div>}
       <div style={{ display: 'grid', gap: 8 }}>
         <textarea
@@ -636,6 +690,16 @@ function PlatformRiskTester() {
           <button className="primary" onClick={runTest} disabled={loading || !text.trim()}>
             {loading ? '测试中…' : '运行测试'}
           </button>
+          <select
+            value={selectedGroup ?? ''}
+            onChange={(e) => setSelectedGroup(e.target.value || null)}
+            disabled={groupOptions.length === 0}
+          >
+            <option value="">分组筛选（预留）</option>
+            {groupOptions.map((group) => (
+              <option key={group} value={group}>{group}</option>
+            ))}
+          </select>
           <select
             value={selectedRule ?? ''}
             onChange={(e) => setSelectedRule(e.target.value || null)}
@@ -652,10 +716,10 @@ function PlatformRiskTester() {
         <div className="card" style={{ background: '#F7F8FA' }}>
           <div className="subTitle">Signals</div>
           {loading && <div className="small">加载中…</div>}
-          {!loading && platformSignals.length === 0 && <div className="small">暂无命中信号。</div>}
-          {!loading && platformSignals.length > 0 && (
+          {!loading && filteredSignals.length === 0 && <div className="small">暂无命中信号。</div>}
+          {!loading && filteredSignals.length > 0 && (
             <div style={{ display: 'grid', gap: 6 }}>
-              {platformSignals.map((signal, index) => {
+              {filteredSignals.map((signal, index) => {
                 const evidence = parsePlatformEvidence(signal.evidence)
                 const category = typeof evidence?.category === 'string' ? evidence.category : signal.dimension
                 const active = selectedRule === category
@@ -708,6 +772,198 @@ function PlatformRiskTester() {
               )}
             </div>
           )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function PlatformAssetOverview({
+  loading,
+  error,
+  groups,
+  publishes,
+  stats,
+}: {
+  loading: boolean
+  error: string
+  groups: MatrixGroup[]
+  publishes: PublishItem[]
+  stats: PublishStats | null
+}) {
+  const groupCount = groups.length
+  const anchorCount = groups.reduce((acc, group) => acc + (group.anchors?.length ?? 0), 0)
+  const contextCount = groups.reduce((acc, group) => acc + (group.contexts?.length ?? 0), 0)
+  const ruleCount = groups.filter((group) => Boolean(group.rule)).length
+  const activePublish = publishes.find((item) => item.active)
+
+  return (
+    <div className="card">
+      <div className="sectionTitle">资产概览</div>
+      <div className="small" style={{ marginBottom: 8 }}>
+        风险要素（平台）资产数量与发布状态汇总。
+      </div>
+      {loading && <div className="small">加载中…</div>}
+      {!loading && error && <div className="small" style={{ color: '#BF2600' }}>{error}</div>}
+      {!loading && !error && (
+        <div className="configGrid" style={{ marginTop: 12 }}>
+          <div>
+            <div className="small">矩阵组</div>
+            <div style={{ marginTop: 8, fontWeight: 700 }}>{groupCount}</div>
+          </div>
+          <div>
+            <div className="small">Anchors</div>
+            <div style={{ marginTop: 8, fontWeight: 700 }}>{anchorCount}</div>
+          </div>
+          <div>
+            <div className="small">Contexts</div>
+            <div style={{ marginTop: 8, fontWeight: 700 }}>{contextCount}</div>
+          </div>
+          <div>
+            <div className="small">规则数</div>
+            <div style={{ marginTop: 8, fontWeight: 700 }}>{ruleCount}</div>
+          </div>
+          <div>
+            <div className="small">当前生效版本</div>
+            <div style={{ marginTop: 8 }}>{activePublish?.version || '-'}</div>
+          </div>
+          <div>
+            <div className="small">最近发布</div>
+            <div style={{ marginTop: 8 }}>
+              {formatStatus(stats?.lastPublish.status)} · {formatTimestamp(stats?.lastPublish.at)}
+            </div>
+          </div>
+          <div>
+            <div className="small">最近分发</div>
+            <div style={{ marginTop: 8 }}>
+              {formatStatus(stats?.lastDistribute.status)} · {formatTimestamp(stats?.lastDistribute.at)}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PlatformPublishPanel({
+  publishes,
+  stats,
+  onRefresh,
+  canManage,
+}: {
+  publishes: PublishItem[]
+  stats: PublishStats | null
+  onRefresh: () => Promise<void>
+  canManage: boolean
+}) {
+  const [publishVersion, setPublishVersion] = useState('')
+  const [publishNote, setPublishNote] = useState('')
+  const [tenantId, setTenantId] = useState('')
+  const [publishId, setPublishId] = useState<number | ''>('')
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+
+  const activePublish = publishes.find((item) => item.active)
+
+  const handlePublish = async () => {
+    setSubmitting(true)
+    setError('')
+    setMessage('')
+    try {
+      await apiPost('/api/platform/sensitive-matrix/publish', {
+        version: publishVersion.trim() || undefined,
+        note: publishNote.trim() || undefined,
+      })
+      setPublishVersion('')
+      setPublishNote('')
+      setMessage('已触发发布')
+      await onRefresh()
+    } catch (err) {
+      setError(String((err as Error).message || err))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleDistribute = async () => {
+    if (!tenantId.trim()) {
+      setError('请填写租户标识')
+      return
+    }
+    setSubmitting(true)
+    setError('')
+    setMessage('')
+    try {
+      await apiPost('/api/platform/sensitive-matrix/distribute', {
+        tenantId: tenantId.trim(),
+        publishId: publishId || undefined,
+      })
+      setTenantId('')
+      setMessage('已触发分发')
+      await onRefresh()
+    } catch (err) {
+      setError(String((err as Error).message || err))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="sectionTitle">发布与分发</div>
+      <div className="small" style={{ marginBottom: 8 }}>
+        平台基线发布/分发统一入口，展示最近执行结果。
+      </div>
+      {error && <div className="small" style={{ color: '#BF2600', marginBottom: 8 }}>{error}</div>}
+      {message && <div className="small" style={{ color: '#216E4E', marginBottom: 8 }}>{message}</div>}
+      <div className="card" style={{ background: '#F7F8FA', marginBottom: 12 }}>
+        <div className="subTitle">发布基线</div>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <input
+            placeholder="版本号（可选）"
+            value={publishVersion}
+            onChange={(e) => setPublishVersion(e.target.value)}
+            disabled={!canManage || submitting}
+          />
+          <input
+            placeholder="发布说明"
+            value={publishNote}
+            onChange={(e) => setPublishNote(e.target.value)}
+            disabled={!canManage || submitting}
+          />
+          <button onClick={handlePublish} disabled={!canManage || submitting}>发布</button>
+          <div className="small">
+            最近发布：{formatStatus(stats?.lastPublish.status)} · {formatTimestamp(stats?.lastPublish.at)}
+          </div>
+          {activePublish && <div className="small">当前生效版本：{activePublish.version}</div>}
+        </div>
+      </div>
+      <div className="card" style={{ background: '#F7F8FA' }}>
+        <div className="subTitle">分发到租户</div>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <input
+            placeholder="租户标识"
+            value={tenantId}
+            onChange={(e) => setTenantId(e.target.value)}
+            disabled={!canManage || submitting}
+          />
+          <select
+            value={publishId}
+            onChange={(e) => setPublishId(Number(e.target.value))}
+            disabled={!canManage || submitting}
+          >
+            <option value="">选择发布版本</option>
+            {publishes.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.version}{item.active ? '（当前）' : ''}
+              </option>
+            ))}
+          </select>
+          <button onClick={handleDistribute} disabled={!canManage || submitting}>分发</button>
+          <div className="small">
+            最近分发：{formatStatus(stats?.lastDistribute.status)} · {formatTimestamp(stats?.lastDistribute.at)}
+          </div>
         </div>
       </div>
     </div>
@@ -1187,6 +1443,14 @@ function RiskFactorsBase({
   const [rulePage, setRulePage] = useState(1)
   const [listPage, setListPage] = useState(1)
   const [bookPage, setBookPage] = useState(1)
+  const [platformGroups, setPlatformGroups] = useState<MatrixGroup[]>([])
+  const [platformPublishes, setPlatformPublishes] = useState<PublishItem[]>([])
+  const [platformPublishStats, setPlatformPublishStats] = useState<PublishStats | null>(null)
+  const [platformSummaryLoading, setPlatformSummaryLoading] = useState(false)
+  const [platformSummaryError, setPlatformSummaryError] = useState('')
+  const [platformSection, setPlatformSection] = useState<'overview' | 'publish' | 'tester' | TabKey>(
+    scope === 'platform' ? 'overview' : tab
+  )
 
   const subjectFactors = scope === 'user' ? userSubjectData : platformSubjectFactors
   const contentFactors = scope === 'user' ? userContentFactors : platformContentFactors
@@ -1199,11 +1463,54 @@ function RiskFactorsBase({
     ? ['content', 'subject', 'topic', 'groups', 'patterns', 'list', 'config']
     : ['content', 'subject', 'topic', 'config']
 
+  const platformMenuItems = useMemo(
+    () => ([
+      { key: 'overview', label: '资产概览' },
+      { key: 'publish', label: '发布与分发' },
+      { key: 'tester', label: '测试器' },
+      { key: 'content', label: platformTabLabels.content },
+      { key: 'subject', label: platformTabLabels.subject },
+      { key: 'topic', label: platformTabLabels.topic },
+      { key: 'config', label: platformTabLabels.config },
+    ] as Array<{ key: 'overview' | 'publish' | 'tester' | TabKey; label: string }>),
+    []
+  )
+
+  const activePublish = useMemo(
+    () => platformPublishes.find((item) => item.active),
+    [platformPublishes]
+  )
+  const showTabContent = scope !== 'platform' || availableTabs.includes(platformSection as TabKey)
+
   useEffect(() => {
     if (activeTab && activeTab !== tab) {
       setTab(activeTab)
     }
   }, [activeTab, tab])
+
+  const loadPlatformSummary = async () => {
+    if (scope !== 'platform') return
+    setPlatformSummaryLoading(true)
+    setPlatformSummaryError('')
+    try {
+      const [groupsResp, publishResp] = await Promise.all([
+        apiGet<{ items: MatrixGroup[] }>('/api/platform/sensitive-matrix/groups'),
+        apiGet<PublishSummaryResponse>('/api/platform/sensitive-matrix/publishes'),
+      ])
+      setPlatformGroups(groupsResp.items || [])
+      setPlatformPublishes(publishResp.items || [])
+      setPlatformPublishStats(publishResp.stats || null)
+    } catch (err) {
+      setPlatformSummaryError(String((err as Error).message || err))
+    } finally {
+      setPlatformSummaryLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (scope !== 'platform') return
+    loadPlatformSummary()
+  }, [scope])
 
   const handleTabChange = (next: TabKey) => {
     if (onTabChange) {
@@ -1211,6 +1518,13 @@ function RiskFactorsBase({
       return
     }
     setTab(next)
+  }
+
+  const handlePlatformSectionChange = (next: 'overview' | 'publish' | 'tester' | TabKey) => {
+    setPlatformSection(next)
+    if (availableTabs.includes(next as TabKey)) {
+      setTab(next as TabKey)
+    }
   }
 
   const filteredSubjects = useMemo(() => {
@@ -1953,15 +2267,58 @@ function RiskFactorsBase({
         </ul>
       </div>
 
-      {scope === 'platform' && <PlatformRiskTester />}
-
       {!canManage && scope === 'user' ? (
         <div className="card" style={{ borderColor: '#FFBDAD', color: '#BF2600' }}>
           当前账号为子账号，仅支持查看敏感要素与名单配置，无法新增或导入导出。
         </div>
       ) : null}
 
-      {scope === 'platform' ? (
+      {scope === 'platform' && (
+        <div className="row" style={{ marginTop: 12, gap: 16, alignItems: 'flex-start' }}>
+          <div className="card" style={{ minWidth: 200 }}>
+            <div className="sectionTitle">二级菜单</div>
+            <div className="small" style={{ marginTop: 6 }}>
+              风险要素（平台）管理入口。
+            </div>
+            <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
+              {platformMenuItems.map((item) => (
+                <button
+                  key={item.key}
+                  className={platformSection === item.key ? 'primary' : ''}
+                  onClick={() => handlePlatformSectionChange(item.key)}
+                  style={{ textAlign: 'left' }}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div style={{ flex: 1, display: 'grid', gap: 16 }}>
+            {platformSection === 'overview' && (
+              <PlatformAssetOverview
+                loading={platformSummaryLoading}
+                error={platformSummaryError}
+                groups={platformGroups}
+                publishes={platformPublishes}
+                stats={platformPublishStats}
+              />
+            )}
+            {platformSection === 'publish' && (
+              <PlatformPublishPanel
+                publishes={platformPublishes}
+                stats={platformPublishStats}
+                onRefresh={loadPlatformSummary}
+                canManage={canManage}
+              />
+            )}
+            {platformSection === 'tester' && (
+              <PlatformRiskTester activeVersion={activePublish?.version} />
+            )}
+          </div>
+        </div>
+      )}
+
+      {scope === 'user' && (
         <div className="tabs" style={{ marginTop: 12 }}>
           {availableTabs.map((item) => (
             <button key={item} className={`tab ${tab === item ? 'active' : ''}`} onClick={() => handleTabChange(item)}>
@@ -1969,9 +2326,9 @@ function RiskFactorsBase({
             </button>
           ))}
         </div>
-      ) : null}
+      )}
 
-      {tab === 'subject' && (
+      {showTabContent && tab === 'subject' && (
         <div className="card">
           <div className="sectionTitle">{scope === 'user' ? '主体要素' : '平台敏感实体/知识库'}</div>
           <div className="small" style={{ marginBottom: 8 }}>
@@ -2129,7 +2486,7 @@ function RiskFactorsBase({
         </div>
       )}
 
-      {tab === 'content' && (
+      {showTabContent && tab === 'content' && (
         <div>
           <SensitiveMatrixPanel scope={scope} canManage={canManage} />
           <div className="card">
@@ -2235,7 +2592,7 @@ function RiskFactorsBase({
         </div>
       )}
 
-      {tab === 'topic' && (
+      {showTabContent && tab === 'topic' && (
         <div className="card">
           <div className="sectionTitle">{scope === 'user' ? '主题要素' : '平台主题/语义规则'}</div>
           <div className="small" style={{ marginBottom: 8 }}>
@@ -2355,7 +2712,7 @@ function RiskFactorsBase({
         </div>
       )}
 
-      {tab === 'groups' && scope === 'user' && (
+      {showTabContent && tab === 'groups' && scope === 'user' && (
         <div className="card">
           <div className="sectionTitle">敏感词组（Groups）</div>
           <div className="small" style={{ marginBottom: 12 }}>
@@ -2468,7 +2825,7 @@ function RiskFactorsBase({
         </div>
       )}
 
-      {tab === 'patterns' && scope === 'user' && (
+      {showTabContent && tab === 'patterns' && scope === 'user' && (
         <div className="card">
           <div className="sectionTitle">模式规则（Patterns）</div>
           <div className="small" style={{ marginBottom: 12 }}>
@@ -2755,7 +3112,7 @@ function RiskFactorsBase({
         </div>
       ) : null}
 
-      {tab === 'list' && scope === 'user' && (
+      {showTabContent && tab === 'list' && scope === 'user' && (
         <div>
           <div className="card">
             <div className="sectionTitle">名单管理</div>
@@ -2970,7 +3327,7 @@ function RiskFactorsBase({
         </div>
       )}
 
-      {tab === 'config' && (
+      {showTabContent && tab === 'config' && (
         <div>
           <div className="card" style={{ marginBottom: 16 }}>
             <div className="sectionTitle">矩阵规则（V2）入口</div>
