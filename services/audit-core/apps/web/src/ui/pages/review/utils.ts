@@ -23,7 +23,6 @@ export type MachineReviewContext = {
   ruleId?: number
   ruleName?: string
   score?: number | null
-  slop?: number
   patternId?: number
   patternName?: string
   tag?: string

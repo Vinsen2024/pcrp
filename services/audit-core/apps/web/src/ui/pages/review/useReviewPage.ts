@@ -32,8 +32,6 @@ import {
   getPlatformFields,
   getPlatformImages,
   parseMachineContext,
-  parsePlatformContext,
-  parsePlatformEvidence,
   toMachineRiskCategories,
   toRiskLevel,
 } from './utils'
@@ -95,9 +93,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   const [machineFindingsErr, setMachineFindingsErr] = useState('')
   const [machineFindingsLoading, setMachineFindingsLoading] = useState(false)
   const [platformSignals, setPlatformSignals] = useState<RiskSignal[]>([])
-  const [platformSignalsErr, setPlatformSignalsErr] = useState('')
   const [platformFindings, setPlatformFindings] = useState<MachineReviewFinding[]>([])
-  const [platformFindingsErr, setPlatformFindingsErr] = useState('')
   const [platformMachineRunErr, setPlatformMachineRunErr] = useState('')
   const [platformMachineRunning, setPlatformMachineRunning] = useState(false)
   const [platformMachineJobs, setPlatformMachineJobs] = useState<MachineReviewJob[]>([])
@@ -115,90 +111,14 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
 
   const handleEnabled = decision === 'PASS_AFTER_HANDLE'
 
-  function resolveHumanResultCode(level: '高' | '中' | '低') {
-    const options = dicts.human_result || []
-    const matchers = {
-      高: ['高', 'HIGH', 'BLACK'],
-      中: ['中', 'MEDIUM', 'GRAY', 'YELLOW'],
-      低: ['低', 'LOW', 'WHITE'],
-    }
-    const candidates = matchers[level]
-    const found = options.find((item) =>
-      candidates.some((needle) =>
-        String(item.name || '').includes(needle) || String(item.code || '').includes(needle)
-      )
-    )
-    return found?.code || ''
-  }
-
-  function resolveDecision(level: '高' | '中' | '低') {
-    if (level === '高') return 'REJECT'
-    if (level === '中') return 'PASS_AFTER_HANDLE'
-    return 'PASS'
-  }
-
-  function buildEvidenceSnippet(findings: MachineReviewFinding[], sourceLabel: string) {
-    return findings.slice(0, 3).map((finding) => {
-      const context = sourceLabel === 'PLATFORM'
-        ? parsePlatformContext(finding.context)
-        : parseMachineContext(finding.context)
-      const highlights = Array.isArray(context?.highlights) ? context?.highlights : []
-      const fallback = (finding.offsetStart !== null && finding.offsetEnd !== null)
-        ? [{ term: finding.term, start: finding.offsetStart, end: finding.offsetEnd }]
-        : []
-      const ranges = highlights.length ? highlights : fallback
-      const rangeText = ranges.length
-        ? ranges.map((hit) => `${hit.term}@${hit.start}-${hit.end}`).join(', ')
-        : finding.term
-      const title = context?.ruleName || context?.patternName || finding.category || finding.term
-      return `${title}: ${rangeText}`
-    })
-  }
-
-  function buildSummaryText(params: {
-    sourceLabel: string
-    signals: RiskSignal[]
-    findings: MachineReviewFinding[]
-  }) {
-    const { sourceLabel, signals, findings } = params
-    const signalLines = signals.slice(0, 3).map((signal) => {
-      if (sourceLabel === 'PLATFORM') {
-        const evidence = parsePlatformEvidence(signal.evidence)
-        const category = typeof evidence?.category === 'string' ? evidence.category : signal.dimension
-        const term = typeof evidence?.term === 'string' ? evidence.term : ''
-        return `${category}${term ? ` · ${term}` : ''}`
-      }
-      const evidence = typeof signal.evidence === 'object' && signal.evidence ? signal.evidence as Record<string, unknown> : {}
-      const tag = typeof evidence.tag === 'string' ? evidence.tag : signal.dimension
-      const count = Number(evidence.count || 0)
-      const scoreTotal = Number(evidence.scoreTotal || 0)
-      return `${tag}${count ? ` · 命中 ${count}` : ''}${scoreTotal ? ` · 分数 ${scoreTotal}` : ''}`
-    })
-    const findingLines = findings.slice(0, 3).map((finding) => {
-      const context = sourceLabel === 'PLATFORM'
-        ? parsePlatformContext(finding.context)
-        : parseMachineContext(finding.context)
-      const ruleName = context?.ruleName || context?.patternName || finding.category
-      return `${ruleName} · ${finding.term}${finding.variant ? ` / ${finding.variant}` : ''}`
-    })
-    const evidenceLines = buildEvidenceSnippet(findings, sourceLabel)
-    return [
-      `【${sourceLabel === 'PLATFORM' ? '风险要素（平台）' : '敏感要素（租户）'}复用】`,
-      '原因摘要：',
-      ...(signalLines.length ? signalLines.map((line) => `- ${line}`) : ['- 暂无信号摘要']),
-      ...(findingLines.length ? ['命中摘要：', ...findingLines.map((line) => `- ${line}`)] : ['命中摘要：暂无']),
-      '证据：',
-      ...(evidenceLines.length ? evidenceLines.map((line) => `- ${line}`) : ['- 暂无证据']),
-    ].join('\n')
-  }
-
   const isPlatformSignal = (signal: RiskSignal) => {
-    if (signal.dimension !== 'SENSITIVE_MATRIX') return false
-    return Boolean(parsePlatformEvidence(signal.evidence))
+    const evidence = typeof signal.evidence === 'object' && signal.evidence ? signal.evidence as Record<string, unknown> : {}
+    return typeof evidence.origin === 'string' && evidence.origin.toUpperCase() === 'PLATFORM'
   }
 
   const isPlatformFinding = (finding: MachineReviewFinding) => {
-    return Boolean(parsePlatformContext(finding.context))
+    const context = parseMachineContext(finding.context)
+    return typeof context?.origin === 'string' && context.origin.toUpperCase() === 'PLATFORM'
   }
 
   const isPlatformJob = (job: MachineReviewJob) => {
@@ -664,9 +584,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     } catch (error) {
       setMachineFindings([])
       setPlatformFindings([])
-      const message = getErrorMessage(error, '加载机审命中失败')
-      setMachineFindingsErr(message)
-      setPlatformFindingsErr(message)
+      setMachineFindingsErr(getErrorMessage(error, '加载机审命中失败'))
     } finally {
       setMachineFindingsLoading(false)
     }
@@ -686,24 +604,16 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
 
     try {
       setSignalsLoading(true)
-      const [tenantResp, platformResp] = await Promise.all([
-        apiGet<{ items: RiskSignal[] }>(
-          `/api/signals?isbn=${encodeURIComponent(isbn)}&dimension=TENANT_PATTERN&page=1&pageSize=200`
-        ),
-        apiGet<{ items: RiskSignal[] }>(
-          `/api/signals?isbn=${encodeURIComponent(isbn)}&dimension=SENSITIVE_MATRIX&origin=PLATFORM&page=1&pageSize=200`
-        ),
-      ])
-      setSignals(tenantResp.items || [])
-      setPlatformSignals(platformResp.items || [])
+      const refreshed = await apiGet<{ items: RiskSignal[] }>(`/api/signals?isbn=${encodeURIComponent(isbn)}&page=1&pageSize=200`)
+      const allSignals = refreshed.items || []
+      setPlatformSignals(allSignals.filter((signal) => isPlatformSignal(signal)))
+      setSignals(allSignals.filter((signal) => !isPlatformSignal(signal)))
       setSignalsErr('')
       setPlatformSignalsErr('')
     } catch (error) {
       setSignals([])
       setPlatformSignals([])
-      const message = getErrorMessage(error, '加载风险信号失败')
-      setSignalsErr(message)
-      setPlatformSignalsErr(message)
+      setSignalsErr(getErrorMessage(error, '加载风险信号失败'))
     } finally {
       setSignalsLoading(false)
     }
@@ -854,7 +764,6 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     machineFindingsErr,
     machineFindingsLoading,
     platformFindings,
-    platformFindingsErr,
     machineCategoryFilter,
     machineConfig: effectiveMachineConfig,
     machineRunErr,

@@ -550,6 +550,30 @@ function BatchActions(props: { label: string; disabled?: boolean; onAction: (act
   )
 }
 
+function renderHighlightedText(text: string, highlights: Array<{ term: string; start: number; end: number }>) {
+  if (!highlights.length) return <span>{text}</span>
+  const sorted = [...highlights].sort((a, b) => a.start - b.start)
+  const parts: Array<{ text: string; highlight: boolean }> = []
+  let cursor = 0
+  sorted.forEach((hit) => {
+    if (hit.start > cursor) {
+      parts.push({ text: text.slice(cursor, hit.start), highlight: false })
+    }
+    parts.push({ text: text.slice(hit.start, hit.end), highlight: true })
+    cursor = Math.max(cursor, hit.end)
+  })
+  if (cursor < text.length) {
+    parts.push({ text: text.slice(cursor), highlight: false })
+  }
+  return (
+    <span>
+      {parts.map((part, index) => (
+        part.highlight ? <mark key={index}>{part.text}</mark> : <span key={index}>{part.text}</span>
+      ))}
+    </span>
+  )
+}
+
 function PlatformRiskTester() {
   const [text, setText] = useState('ISBN: 978-7-302-00001-9 / 书名: 示例内容 / 作者: 张某 / 出版社: 某出版社')
   const [loading, setLoading] = useState(false)
@@ -558,7 +582,6 @@ function PlatformRiskTester() {
   const [findings, setFindings] = useState<MachineReviewFinding[]>([])
   const [selectedRule, setSelectedRule] = useState<string | null>(null)
   const [selectedFindingIndex, setSelectedFindingIndex] = useState<number | null>(null)
-  const [activeVersion, setActiveVersion] = useState<string | null>(null)
 
   const platformSignals = useMemo(
     () => signals.filter((signal) => Boolean(parsePlatformEvidence(signal.evidence))),
@@ -594,24 +617,6 @@ function PlatformRiskTester() {
     setSelectedFindingIndex(null)
   }, [selectedRule])
 
-  useEffect(() => {
-    let active = true
-    const loadVersion = async () => {
-      try {
-        const resp = await apiGet<PublishSummaryResponse>('/api/platform/sensitive-matrix/publishes')
-        if (!active) return
-        const activePublish = resp.items?.find((item) => item.active)
-        setActiveVersion(activePublish?.version || null)
-      } catch {
-        if (active) setActiveVersion(null)
-      }
-    }
-    loadVersion()
-    return () => {
-      active = false
-    }
-  }, [])
-
   const runTest = async () => {
     if (!text.trim()) {
       setError('请先输入测试文本')
@@ -642,9 +647,6 @@ function PlatformRiskTester() {
       <div className="sectionTitle">风险要素测试器</div>
       <div className="small" style={{ marginBottom: 8 }}>
         用于快速验证平台风险要素命中效果（仅影响平台规则，不与租户敏感要素混用）。
-      </div>
-      <div className="small" style={{ marginBottom: 8 }}>
-        本次测试规则版本：{activeVersion || '未获取到版本'}
       </div>
       {error && <div className="small" style={{ color: '#BF2600', marginBottom: 8 }}>{error}</div>}
       <div style={{ display: 'grid', gap: 8 }}>
@@ -733,200 +735,6 @@ function PlatformRiskTester() {
         </div>
       </div>
     </div>
-  )
-}
-
-function PlatformRiskOpsSection() {
-  const [groups, setGroups] = useState<MatrixGroup[]>([])
-  const [publishes, setPublishes] = useState<PublishItem[]>([])
-  const [publishStats, setPublishStats] = useState<PublishStats | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [err, setErr] = useState('')
-  const [publishVersion, setPublishVersion] = useState('')
-  const [publishNote, setPublishNote] = useState('')
-  const [tenantId, setTenantId] = useState('')
-  const [publishId, setPublishId] = useState<number | ''>('')
-  const [lastPublishStatus, setLastPublishStatus] = useState<{ ok: boolean; at: string } | null>(null)
-  const [lastDistributeStatus, setLastDistributeStatus] = useState<{ ok: boolean; at: string } | null>(null)
-
-  const loadData = async () => {
-    setLoading(true)
-    setErr('')
-    try {
-      const [groupResp, publishResp] = await Promise.all([
-        apiGet<{ items: MatrixGroup[] }>('/api/platform/sensitive-matrix/groups'),
-        apiGet<PublishSummaryResponse>('/api/platform/sensitive-matrix/publishes'),
-      ])
-      setGroups(groupResp.items || [])
-      setPublishes(publishResp.items || [])
-      setPublishStats(publishResp.stats || null)
-      setPublishId((prev) => prev || publishResp.items?.[0]?.id || '')
-    } catch (error) {
-      setErr(String((error as Error).message || error))
-      setGroups([])
-      setPublishes([])
-      setPublishStats(null)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    loadData()
-  }, [])
-
-  const counts = useMemo(() => {
-    const anchorCount = groups.reduce((acc, item) => acc + (item.anchors?.length || 0), 0)
-    const contextCount = groups.reduce((acc, item) => acc + (item.contexts?.length || 0), 0)
-    const ruleCount = groups.filter((item) => item.rule && item.rule.enabled !== false).length
-    return {
-      groupCount: groups.length,
-      anchorCount,
-      contextCount,
-      ruleCount,
-    }
-  }, [groups])
-
-  const activePublish = publishes.find((item) => item.active)
-  const lastPublishedAt = publishStats?.lastPublish.at
-  const lastDistributedAt = publishStats?.lastDistribute.at
-  const publishStatusLabel = publishStats?.lastPublish.status === 'SUCCESS' ? '成功' : '失败'
-  const distributeStatusLabel = publishStats?.lastDistribute.status === 'SUCCESS' ? '成功' : '失败'
-
-  const handlePublish = async () => {
-    setErr('')
-    try {
-      const resp = await apiPost<{ item: PublishItem }>('/api/platform/sensitive-matrix/publish', {
-        version: publishVersion.trim() || undefined,
-        note: publishNote.trim() || undefined,
-      })
-      setPublishVersion('')
-      setPublishNote('')
-      setLastPublishStatus({ ok: true, at: new Date().toISOString() })
-      setPublishes([resp.item, ...publishes.map((item) => ({ ...item, active: false }))])
-      await loadData()
-    } catch (error) {
-      setLastPublishStatus({ ok: false, at: new Date().toISOString() })
-      setErr(String((error as Error).message || error))
-    }
-  }
-
-  const handleDistribute = async () => {
-    if (!tenantId.trim()) {
-      setErr('请填写租户标识')
-      return
-    }
-    setErr('')
-    try {
-      await apiPost('/api/platform/sensitive-matrix/distribute', {
-        tenantId: tenantId.trim(),
-        publishId: publishId || undefined,
-      })
-      setTenantId('')
-      setLastDistributeStatus({ ok: true, at: new Date().toISOString() })
-      await loadData()
-    } catch (error) {
-      setLastDistributeStatus({ ok: false, at: new Date().toISOString() })
-      setErr(String((error as Error).message || error))
-    }
-  }
-
-  return (
-    <>
-      <div className="card" style={{ marginBottom: 16 }}>
-        <div className="sectionTitle">资产概览</div>
-        {loading && <div className="small" style={{ marginTop: 6 }}>加载中…</div>}
-        {err && <div className="small" style={{ color: '#BF2600', marginTop: 6 }}>{err}</div>}
-        {!loading && !err && (
-          <>
-            <div className="row" style={{ marginTop: 8, gap: 12, flexWrap: 'wrap' }}>
-              <span className="badge">矩阵组：{counts.groupCount}</span>
-              <span className="badge">Anchors：{counts.anchorCount}</span>
-              <span className="badge">Contexts：{counts.contextCount}</span>
-              <span className="badge">规则：{counts.ruleCount}</span>
-              <span className="badge">当前版本：{activePublish?.version || '-'}</span>
-              <span className="badge">最近发布：{lastPublishedAt ? new Date(lastPublishedAt).toLocaleString() : '-'}</span>
-              <span className="badge">
-                最近分发：{lastDistributedAt ? new Date(lastDistributedAt).toLocaleString() : '-'}
-              </span>
-            </div>
-            <div style={{ marginTop: 16 }}>
-              <div className="subTitle">运营统计（最近 7 天）</div>
-              <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', marginTop: 10 }}>
-                <div className="card" style={{ background: '#F7F8FA' }}>
-                  <div className="small">Publish 次数</div>
-                  <div style={{ fontSize: 22, fontWeight: 700, marginTop: 6 }}>
-                    {publishStats?.last7DaysPublishCount ?? 0}
-                  </div>
-                </div>
-                <div className="card" style={{ background: '#F7F8FA' }}>
-                  <div className="small">Distribute 次数</div>
-                  <div style={{ fontSize: 22, fontWeight: 700, marginTop: 6 }}>
-                    {publishStats?.last7DaysDistributeCount ?? 0}
-                  </div>
-                </div>
-                <div className="card" style={{ background: '#F7F8FA' }}>
-                  <div className="small">最近发布状态</div>
-                  <div style={{ fontWeight: 700, marginTop: 6 }}>{publishStats ? publishStatusLabel : '-'}</div>
-                  <div className="small" style={{ marginTop: 4 }}>
-                    {lastPublishedAt ? new Date(lastPublishedAt).toLocaleString() : '-'}
-                  </div>
-                </div>
-                <div className="card" style={{ background: '#F7F8FA' }}>
-                  <div className="small">最近分发状态</div>
-                  <div style={{ fontWeight: 700, marginTop: 6 }}>{publishStats ? distributeStatusLabel : '-'}</div>
-                  <div className="small" style={{ marginTop: 4 }}>
-                    {lastDistributedAt ? new Date(lastDistributedAt).toLocaleString() : '-'}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
-
-      <div className="card" style={{ marginBottom: 16 }}>
-        <div className="sectionTitle">发布与分发</div>
-        {err && <div className="small" style={{ color: '#BF2600', marginTop: 6 }}>{err}</div>}
-        <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-          <input
-            placeholder="版本号（可选）"
-            value={publishVersion}
-            onChange={(e) => setPublishVersion(e.target.value)}
-          />
-          <input
-            placeholder="发布说明"
-            value={publishNote}
-            onChange={(e) => setPublishNote(e.target.value)}
-          />
-          <button className="primary" onClick={handlePublish} disabled={loading}>发布基线</button>
-          {lastPublishStatus && (
-            <span className="small">
-              {lastPublishStatus.ok ? '发布成功' : '发布失败'} · {new Date(lastPublishStatus.at).toLocaleString()}
-            </span>
-          )}
-        </div>
-        <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
-          <input
-            placeholder="租户标识"
-            value={tenantId}
-            onChange={(e) => setTenantId(e.target.value)}
-          />
-          <select value={publishId} onChange={(e) => setPublishId(Number(e.target.value))}>
-            <option value="">选择发布版本</option>
-            {publishes.map((item) => (
-              <option key={item.id} value={item.id}>{item.version}{item.active ? '（当前）' : ''}</option>
-            ))}
-          </select>
-          <button onClick={handleDistribute} disabled={loading}>分发</button>
-          {lastDistributeStatus && (
-            <span className="small">
-              {lastDistributeStatus.ok ? '分发成功' : '分发失败'} · {new Date(lastDistributeStatus.at).toLocaleString()}
-            </span>
-          )}
-        </div>
-      </div>
-    </>
   )
 }
 
@@ -2169,7 +1977,6 @@ function RiskFactorsBase({
         </ul>
       </div>
 
-      {scope === 'platform' && <PlatformRiskOpsSection />}
       {scope === 'platform' && <PlatformRiskTester />}
 
       {!canManage && scope === 'user' ? (

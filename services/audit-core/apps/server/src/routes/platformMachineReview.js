@@ -2,18 +2,11 @@ import express from "express";
 import { prisma } from "../services/prisma.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { requireEntitlement } from "../middleware/feature.js";
-import { requireRoleAny } from "../middleware/auth.js";
 import { recordUsage } from "../services/metering.js";
 
 const router = express.Router();
 
-const DEFAULT_CONFIG = {
-  enabled: true,
-  defaultSlop: 0,
-  publishedOnly: true,
-};
-
-let platformConfig = { ...DEFAULT_CONFIG };
+router.use(requireEntitlement("PLATFORM_MACHINE_REVIEW"));
 
 function toInt(value, fallback) {
   const n = Number(value);
@@ -131,7 +124,6 @@ function buildSignals({ findings, isbn }) {
       origin: "PLATFORM",
       term: finding.term,
       category: finding.category,
-      ruleName: finding.category,
       contextTerm: finding.variant,
       context: finding.context,
       chapter: finding.chapter,
@@ -162,48 +154,7 @@ async function loadPlatformMatrixGroups(tenantCode) {
   return { groups, version: publish.version };
 }
 
-router.get("/config", requireRoleAny(["ADMIN", "OPS"]), async (_req, res) => {
-  const activePublish = await prisma.platformSensitivePublish.findFirst({
-    where: { active: true },
-  });
-  const lastAssignment = await prisma.platformSensitiveAssignment.findFirst({
-    orderBy: [{ createdAt: "desc" }],
-  });
-  res.json({
-    ...platformConfig,
-    featureName: "PLATFORM_MACHINE_REVIEW",
-    activeVersion: activePublish?.version ?? null,
-    lastPublishedAt: activePublish?.publishedAt ?? activePublish?.createdAt ?? null,
-    lastDistributedAt: lastAssignment?.createdAt ?? null,
-  });
-});
-
-router.put("/config", requireRoleAny(["ADMIN", "OPS"]), async (req, res) => {
-  const { enabled, defaultSlop, publishedOnly } = req.body || {};
-  platformConfig = {
-    ...platformConfig,
-    enabled: typeof enabled === "boolean" ? enabled : platformConfig.enabled,
-    defaultSlop: Number.isFinite(Number(defaultSlop))
-      ? Number(defaultSlop)
-      : platformConfig.defaultSlop,
-    publishedOnly: typeof publishedOnly === "boolean" ? publishedOnly : platformConfig.publishedOnly,
-  };
-  const activePublish = await prisma.platformSensitivePublish.findFirst({
-    where: { active: true },
-  });
-  const lastAssignment = await prisma.platformSensitiveAssignment.findFirst({
-    orderBy: [{ createdAt: "desc" }],
-  });
-  res.json({
-    ...platformConfig,
-    featureName: "PLATFORM_MACHINE_REVIEW",
-    activeVersion: activePublish?.version ?? null,
-    lastPublishedAt: activePublish?.publishedAt ?? activePublish?.createdAt ?? null,
-    lastDistributedAt: lastAssignment?.createdAt ?? null,
-  });
-});
-
-router.post("/test", requireEntitlement("PLATFORM_MACHINE_REVIEW"), asyncHandler(async (req, res) => {
+router.post("/test", asyncHandler(async (req, res) => {
   const { segments } = req.body || {};
   const normalizedSegments = normalizeSegments(segments);
   if (normalizedSegments.length === 0) {
@@ -222,7 +173,7 @@ router.post("/test", requireEntitlement("PLATFORM_MACHINE_REVIEW"), asyncHandler
   res.json({ ok: true, data: { findings, signals } });
 }));
 
-router.post("/run", requireEntitlement("PLATFORM_MACHINE_REVIEW"), asyncHandler(async (req, res) => {
+router.post("/run", asyncHandler(async (req, res) => {
   const { taskId, segments, triggeredBy } = req.body || {};
   const normalizedSegments = normalizeSegments(segments);
   if (!taskId || normalizedSegments.length === 0) {
