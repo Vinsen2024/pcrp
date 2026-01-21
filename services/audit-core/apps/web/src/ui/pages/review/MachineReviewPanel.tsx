@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import type { MachineReviewFinding, MachineReviewJob, RiskSignal, TaskItem } from '../../../types/dto'
-import { parseMachineContext } from './utils'
+import { parseMachineContext, resolveFindingHighlights } from './utils'
 
 type MachineReviewPanelProps = {
   task: TaskItem | null
@@ -103,7 +103,8 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
   )
   const safeFindings = useMemo(() => (
     (props.findings ?? [])
-      .filter((finding) => finding && typeof finding === 'object')
+      .filter(Boolean)
+      .filter((finding) => typeof finding === 'object')
       .map((finding) => ({
         ...finding,
         term: String((finding as MachineReviewFinding).term ?? ''),
@@ -118,13 +119,10 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
   )
 
   const activeFindingContext = selectedFinding ? parseMachineContext(selectedFinding.context) : null
-  const highlights = (activeFindingContext?.highlights || [])
-    .filter((hit) => hit && typeof hit.term === 'string')
-    .length
-    ? activeFindingContext?.highlights || []
-    : (selectedFinding?.offsetStart !== null && selectedFinding?.offsetEnd !== null
-      ? [{ term: selectedFinding?.term ?? '-', start: selectedFinding.offsetStart ?? 0, end: selectedFinding.offsetEnd ?? 0 }]
-      : [])
+  const highlightResult = useMemo(
+    () => resolveFindingHighlights(selectedFinding, activeFindingContext),
+    [selectedFinding, activeFindingContext]
+  )
   const parameterRows = useMemo(() => {
     if (!activeFindingContext) return []
     const rows: Array<{ label: string; value: string }> = []
@@ -383,44 +381,58 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
         </div>
       )}
 
-      {selectedFinding && (
-        <div className="card" style={{ background: '#F7F8FA', marginTop: 12 }}>
-          <div className="subTitle">本次机审文本</div>
-                <div className="small" style={{ lineHeight: 1.6 }}>
-                  {renderHighlightedText(
-                    props.segmentText || '',
-                    highlights.filter((hit) => hit && typeof hit.term === 'string')
-                  )}
-                </div>
-          {activeFindingContext?.suppressed ? (
-            <div className="small" style={{ marginTop: 8, color: '#5E6C84' }}>
-              已排除：{activeFindingContext.suppressedReason || '未提供原因'}
+      <div className="card" style={{ background: '#F7F8FA', marginTop: 12 }}>
+        <div className="subTitle">本次机审文本</div>
+        {!selectedFinding && (
+          <div className="small muted">请选择一条 finding 查看详情。</div>
+        )}
+        {selectedFinding && (
+          <>
+            <div className="small" style={{ lineHeight: 1.6 }}>
+              {renderHighlightedText(
+                props.segmentText || '',
+                highlightResult.highlights
+              )}
             </div>
-          ) : null}
-          {parameterRows.length > 0 ? (
-            <div style={{ marginTop: 8 }}>
-              <div className="small muted">规则参数</div>
-              {parameterRows.map((row) => (
-                <div key={row.label} className="small">
-                  {row.label}：{row.value}
-                </div>
-              ))}
-            </div>
-          ) : null}
-          {activeFindingContext?.highlights?.length ? (
-            <div style={{ marginTop: 8 }}>
-              <div className="small muted">高亮详情</div>
-              {activeFindingContext.highlights
-                .filter((hit) => hit && typeof hit.term === 'string')
-                .map((hit, index) => (
-                  <div key={`${hit?.term ?? 'unknown'}-${index}`} className="small">
-                    {hit?.term ?? '-'} · {hit?.start ?? 0}-{hit?.end ?? 0}
+            {highlightResult.missingCoordinates && (
+              <div className="small" style={{ marginTop: 8, color: '#8C8C8C' }}>
+                缺少定位坐标，已降级为纯文本展示。
+              </div>
+            )}
+            {activeFindingContext?.suppressed ? (
+              <div className="small" style={{ marginTop: 8, color: '#5E6C84' }}>
+                已排除：{activeFindingContext.suppressedReason || '未提供原因'}
+              </div>
+            ) : null}
+            {parameterRows.length > 0 ? (
+              <div style={{ marginTop: 8 }}>
+                <div className="small muted">规则参数</div>
+                {parameterRows.map((row) => (
+                  <div key={row.label} className="small">
+                    {row.label}：{row.value}
                   </div>
                 ))}
-            </div>
-          ) : null}
-        </div>
-      )}
+              </div>
+            ) : null}
+            {activeFindingContext?.highlights?.length ? (
+              <div style={{ marginTop: 8 }}>
+                <div className="small muted">高亮详情</div>
+                {activeFindingContext.highlights
+                  .filter((hit) => hit && typeof hit.term === 'string')
+                  .map((hit, index) => {
+                    const start = typeof hit?.start === 'number' ? hit.start : '-'
+                    const end = typeof hit?.end === 'number' ? hit.end : '-'
+                    return (
+                      <div key={`${hit?.term ?? 'unknown'}-${index}`} className="small">
+                        {hit?.term ?? '-'} · {start}-{end}
+                      </div>
+                    )
+                  })}
+              </div>
+            ) : null}
+          </>
+        )}
+      </div>
     </div>
   )
 }

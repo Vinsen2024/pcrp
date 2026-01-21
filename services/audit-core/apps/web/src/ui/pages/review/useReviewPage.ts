@@ -327,7 +327,9 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
         .then((cfg) => {
           if (!cancelled) setMachineConfig(cfg)
         })
-        .catch(() => {})
+        .catch((error) => {
+          if (!cancelled) setMachineRunErr(getErrorMessage(error, '加载机审配置失败'))
+        })
 
       try {
         const snapshotResp = await apiGet<{ ok: boolean; data: { snapshot: string | null } }>('/api/patterns/snapshot')
@@ -536,22 +538,54 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   }
 
   async function refreshMachineData(currentTaskId: number, isbn: string) {
-    setMachineFindingsLoading(true)
-    const findingsResp = await apiGet<{ items: MachineReviewFinding[] }>(`/api/machine-review/findings?taskId=${currentTaskId}`)
-    setMachineFindings(findingsResp.items || [])
-    setMachineFindingsLoading(false)
-    const jobsResp = await apiGet<{ items: MachineReviewJob[] }>(
-      `/api/machine-review/jobs?taskId=${currentTaskId}&page=1&pageSize=1`
-    )
-    setMachineJobs(jobsResp.items || [])
-    setSignalsLoading(true)
-    const refreshed = await apiGet<{ items: RiskSignal[] }>(`/api/signals?isbn=${encodeURIComponent(isbn)}&page=1&pageSize=200`)
-    setSignals(refreshed.items || [])
-    setSignalsLoading(false)
-    const updatedTask = await apiGet<TaskItem>(`/api/tasks/${currentTaskId}`)
-    setTask(updatedTask)
-    const configResp = await apiGet<MachineReviewConfig>('/api/machine-review/config')
-    setMachineConfig(configResp)
+    try {
+      setMachineFindingsLoading(true)
+      const findingsResp = await apiGet<{ items: MachineReviewFinding[] }>(`/api/machine-review/findings?taskId=${currentTaskId}`)
+      setMachineFindings(findingsResp.items || [])
+      setMachineFindingsErr('')
+    } catch (error) {
+      setMachineFindings([])
+      setMachineFindingsErr(getErrorMessage(error, '加载机审命中失败'))
+    } finally {
+      setMachineFindingsLoading(false)
+    }
+
+    try {
+      const jobsResp = await apiGet<{ items: MachineReviewJob[] }>(
+        `/api/machine-review/jobs?taskId=${currentTaskId}&page=1&pageSize=1`
+      )
+      setMachineJobs(jobsResp.items || [])
+    } catch (error) {
+      setMachineJobs([])
+      setMachineRunErr(getErrorMessage(error, '加载机审任务失败'))
+    }
+
+    try {
+      setSignalsLoading(true)
+      const refreshed = await apiGet<{ items: RiskSignal[] }>(`/api/signals?isbn=${encodeURIComponent(isbn)}&page=1&pageSize=200`)
+      setSignals(refreshed.items || [])
+      setSignalsErr('')
+    } catch (error) {
+      setSignals([])
+      setSignalsErr(getErrorMessage(error, '加载风险信号失败'))
+    } finally {
+      setSignalsLoading(false)
+    }
+
+    try {
+      const updatedTask = await apiGet<TaskItem>(`/api/tasks/${currentTaskId}`)
+      setTask(updatedTask)
+    } catch (error) {
+      setErr(getErrorMessage(error, '刷新任务失败'))
+    }
+
+    try {
+      const configResp = await apiGet<MachineReviewConfig>('/api/machine-review/config')
+      setMachineConfig(configResp)
+    } catch (error) {
+      setMachineRunErr(getErrorMessage(error, '加载机审配置失败'))
+    }
+
     await refreshPatternSnapshot()
   }
 

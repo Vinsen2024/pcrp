@@ -3,7 +3,7 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import * as XLSX from 'xlsx'
 import { getStoredUser } from '../../utils/auth'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../api/client'
-import { parseMachineContext } from './review/utils'
+import { parseMachineContext, resolveFindingHighlights } from './review/utils'
 
 const userSubjectFactors = [
   { name: '张某某', subjectType: '作者', role: '作者', riskLevel: '高', reasons: ['涉恐历史背景', '极端言论记录'] },
@@ -2524,15 +2524,9 @@ function RiskFactorsBase({
                   <div className="small muted">暂无命中结果。</div>
                 ) : (
                   <div style={{ display: 'grid', gap: 8 }}>
-                    {patternTestFindings.map((finding, index) => {
+                    {patternTestFindings.filter(Boolean).map((finding, index) => {
                       const context = parseMachineContext(finding.context)
-                        const highlights = (context?.highlights || [])
-                          .filter(Boolean)
-                          .length
-                          ? context?.highlights || []
-                          : (finding.offsetStart !== null && finding.offsetEnd !== null
-                            ? [{ term: finding?.term ?? '-', start: finding.offsetStart ?? 0, end: finding.offsetEnd ?? 0 }]
-                            : [])
+                      const highlightResult = resolveFindingHighlights(finding, context)
                       return (
                         <div key={`${finding?.term ?? 'unknown'}-${index}`}>
                           <div className="small">
@@ -2559,8 +2553,13 @@ function RiskFactorsBase({
                             </div>
                           ) : null}
                         <div className="small muted">
-                          {renderHighlightedText(patternTestText, highlights.filter(Boolean))}
+                          {renderHighlightedText(patternTestText, highlightResult.highlights)}
                         </div>
+                        {highlightResult.missingCoordinates && (
+                          <div className="small" style={{ color: '#8C8C8C' }}>
+                            缺少定位坐标，已降级为纯文本展示。
+                          </div>
+                        )}
                         </div>
                       )
                     })}

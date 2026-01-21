@@ -88,6 +88,8 @@ async function jsonRequest<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await rawRequest(url, init)
   const payload = await parseResponseBody(res)
   const bodyCode = isRecord(payload) ? Number(payload.code) : NaN
+  const payloadOk = isRecord(payload) ? payload.ok : undefined
+  const payloadErrorCode = isRecord(payload) && isRecord(payload.error) ? Number(payload.error.code) : NaN
 
   if (res.status === 401 || res.status === 403) {
     handleAuthStatus(res.status, payload)
@@ -97,6 +99,15 @@ async function jsonRequest<T>(url: string, init?: RequestInit): Promise<T> {
   if (bodyCode === 401 || bodyCode === 403) {
     handleAuthStatus(bodyCode, payload)
     throw new Error(getPayloadMessage(payload, `HTTP ${bodyCode}`))
+  }
+
+  if (payloadOk === false) {
+    if (payloadErrorCode === 401 || payloadErrorCode === 403) {
+      handleAuthStatus(payloadErrorCode, isRecord(payload.error) ? payload.error : payload)
+    }
+    const message = getPayloadMessage(isRecord(payload.error) ? payload.error : payload, '请求失败')
+    notifyError(message)
+    throw new Error(message)
   }
 
   if (!res.ok) {
