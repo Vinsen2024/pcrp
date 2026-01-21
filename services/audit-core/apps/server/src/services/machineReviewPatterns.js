@@ -22,6 +22,11 @@ function findOccurrences(text, term) {
   return hits;
 }
 
+function normalizeHighlights(highlights) {
+  if (!Array.isArray(highlights)) return [];
+  return highlights.filter(Boolean);
+}
+
 function buildPatternEvidence({
   pattern,
   tag,
@@ -31,6 +36,14 @@ function buildPatternEvidence({
   highlights,
   suppressed,
   suppressedReason,
+  patternType,
+  termGroupId,
+  anchorGroupId,
+  contextGroupId,
+  distance,
+  scope,
+  excludeGroupId,
+  excludeDistance,
 }) {
   return {
     patternId: pattern.id,
@@ -39,9 +52,17 @@ function buildPatternEvidence({
     score,
     segmentIndex,
     segmentSource,
-    highlights,
+    highlights: normalizeHighlights(highlights),
     suppressed: Boolean(suppressed),
     suppressedReason: suppressedReason || null,
+    patternType,
+    termGroupId,
+    anchorGroupId,
+    contextGroupId,
+    distance,
+    scope,
+    excludeGroupId,
+    excludeDistance,
   };
 }
 
@@ -57,12 +78,13 @@ function buildPatternFinding({
   offsetStart,
   offsetEnd,
 }) {
+  const safeTerm = typeof term === "string" && term ? term : "-";
   return {
     ...(jobId ? { jobId } : {}),
     ...(taskId ? { taskId } : {}),
     source,
     category: tag,
-    term,
+    term: safeTerm,
     variant,
     context: JSON.stringify(evidence),
     chapter: segment?.chapter ? String(segment.chapter) : null,
@@ -84,6 +106,10 @@ function computePatternsSnapshot(patterns) {
   return latest ? new Date(latest).toISOString() : null;
 }
 
+function isSnapshotStale(currentSnapshot, jobSnapshot) {
+  return Boolean(currentSnapshot && jobSnapshot && currentSnapshot !== jobSnapshot);
+}
+
 function matchTenantPatterns({ segments, tenantPatterns, jobId, taskId, baseIndex = 0 }) {
   const findings = [];
   const summary = { totalHits: 0, categories: {} };
@@ -101,7 +127,8 @@ function matchTenantPatterns({ segments, tenantPatterns, jobId, taskId, baseInde
         const groupId = pattern.config?.termGroupId;
         const terms = groupId ? pattern.groupMap.get(groupId) || [] : [];
         for (const term of terms) {
-          const positions = findOccurrences(text, term);
+          const safeTerm = typeof term === "string" && term ? term : "-";
+          const positions = findOccurrences(text, safeTerm);
           for (const pos of positions) {
             const evidence = buildPatternEvidence({
               pattern,
@@ -109,14 +136,16 @@ function matchTenantPatterns({ segments, tenantPatterns, jobId, taskId, baseInde
               score: pattern.score,
               segmentIndex,
               segmentSource: source,
-              highlights: [{ term, start: pos.start, end: pos.end }],
+              highlights: [{ term: safeTerm, start: pos.start, end: pos.end }],
+              patternType: pattern.type,
+              termGroupId: groupId ?? null,
             });
             findings.push(buildPatternFinding({
               jobId,
               taskId,
               source,
               tag,
-              term,
+              term: safeTerm,
               variant: pattern.name,
               evidence,
               segment,
@@ -147,9 +176,11 @@ function matchTenantPatterns({ segments, tenantPatterns, jobId, taskId, baseInde
           findOccurrences(text, term).map((hit) => ({ ...hit, term }))
         ));
         for (const anchorTerm of anchorTerms) {
-          const anchorHits = findOccurrences(text, anchorTerm).map((hit) => ({ ...hit, term: anchorTerm }));
+          const safeAnchorTerm = typeof anchorTerm === "string" && anchorTerm ? anchorTerm : "-";
+          const anchorHits = findOccurrences(text, safeAnchorTerm).map((hit) => ({ ...hit, term: safeAnchorTerm }));
           for (const contextTerm of contextTerms) {
-            const contextHits = findOccurrences(text, contextTerm).map((hit) => ({ ...hit, term: contextTerm }));
+            const safeContextTerm = typeof contextTerm === "string" && contextTerm ? contextTerm : "-";
+            const contextHits = findOccurrences(text, safeContextTerm).map((hit) => ({ ...hit, term: safeContextTerm }));
             for (const anchorHit of anchorHits) {
               const suppressedMatch = excludeDistance > 0
                 ? excludeHits.find((excludeHit) => Math.abs(excludeHit.start - anchorHit.start) <= excludeDistance)
@@ -164,20 +195,27 @@ function matchTenantPatterns({ segments, tenantPatterns, jobId, taskId, baseInde
                   segmentIndex,
                   segmentSource: source,
                   highlights: [
-                    { term: anchorHit.term, start: anchorHit.start, end: anchorHit.end },
-                    { term: contextHit.term, start: contextHit.start, end: contextHit.end },
+                    { term: anchorHit.term || "-", start: anchorHit.start, end: anchorHit.end },
+                    { term: contextHit.term || "-", start: contextHit.start, end: contextHit.end },
                   ],
                   suppressed: Boolean(suppressedMatch),
                   suppressedReason: suppressedMatch
                     ? `命中排除词「${suppressedMatch.term}」，距离 ≤ ${excludeDistance}`
                     : null,
+                  patternType: pattern.type,
+                  anchorGroupId: anchorGroupId ?? null,
+                  contextGroupId: contextGroupId ?? null,
+                  distance,
+                  scope: pattern.config?.scope ?? null,
+                  excludeGroupId: excludeGroupId ?? null,
+                  excludeDistance,
                 });
                 findings.push(buildPatternFinding({
                   jobId,
                   taskId,
                   source,
                   tag,
-                  term: anchorHit.term,
+                  term: anchorHit.term || "-",
                   variant: contextHit.term,
                   evidence,
                   segment,
@@ -251,6 +289,7 @@ async function loadTenantPatternData(tenantId, patternIds) {
 
 export {
   computePatternsSnapshot,
+  isSnapshotStale,
   loadTenantPatternData,
   matchTenantPatterns,
 };

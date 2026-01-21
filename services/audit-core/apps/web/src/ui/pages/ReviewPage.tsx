@@ -100,6 +100,9 @@ export function ReviewPage() {
               canRunMachineReview={review.canRunMachineReview}
               machineRunErr={review.machineRunErr}
               onRunMachineReview={review.runMachineReview}
+              patternSnapshot={review.patternSnapshot}
+              patternSnapshotErr={review.patternSnapshotErr}
+              patternSnapshotStatus={review.patternSnapshotStatus}
               signals={review.signals}
               signalsLoading={review.signalsLoading}
               signalsErr={review.signalsErr}
