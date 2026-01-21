@@ -512,29 +512,30 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     }
   }
 
-  function getEvidenceValue(signal: RiskSignal, keys: string[]) {
-    const evidence = typeof signal.evidence === 'object' && signal.evidence ? signal.evidence as Record<string, unknown> : {}
-    for (const key of keys) {
-      const value = evidence[key]
-      if (typeof value === 'string' && value.trim()) return value.trim()
-    }
-    return ''
-  }
-
   function reuseMachineReview() {
     if (!task || !hasMachineReview) return
-    if (task.machineResult) setHumanResult(task.machineResult)
+    const tenantSignals = signals.filter((signal) => signal.dimension === 'TENANT_PATTERN')
+    const tenantFindings = machineFindings.filter((finding) => {
+      const context = parseMachineContext(finding.context)
+      return Boolean(context.patternId || context.tag || context.patternName)
+    })
 
-    if (machineRisk.level === '高') {
-      setDecision('REJECT')
-    } else if (machineRisk.level === '中') {
-      setDecision('PASS_AFTER_HANDLE')
-    } else if (machineRisk.level === '低') {
-      setDecision('PASS')
-    }
+    const totalCount = tenantSignals.reduce((acc, signal) => {
+      const evidence = typeof signal.evidence === 'object' && signal.evidence ? signal.evidence as Record<string, unknown> : {}
+      return acc + Number(evidence.count || 0)
+    }, 0)
+    const totalScore = tenantSignals.reduce((acc, signal) => {
+      const evidence = typeof signal.evidence === 'object' && signal.evidence ? signal.evidence as Record<string, unknown> : {}
+      return acc + Number(evidence.scoreTotal || 0)
+    }, 0)
+    const level: '高' | '中' | '低' = totalCount >= 3 || totalScore >= 180 ? '高' : totalCount >= 1 ? '中' : '低'
+    const humanCode = resolveHumanResultCode(level)
+    if (humanCode) setHumanResult(humanCode)
+    setDecision(resolveDecision(level))
+    setRemark(buildSummaryText({ sourceLabel: 'TENANT', signals: tenantSignals, findings: tenantFindings }))
 
     const termMap = new Map<string, SensitiveTerm>()
-    machineFindings.forEach((finding) => {
+    tenantFindings.forEach((finding) => {
       const term = String(finding?.term || '').trim()
       if (!term) return
       const context = finding.context || ''
@@ -542,24 +543,18 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
       if (!termMap.has(key)) termMap.set(key, { term, context })
     })
     setManualSensitiveTerms(Array.from(termMap.values()))
+    setManualSensitiveTopics([])
+    setManualSensitiveEntities([])
+  }
 
-    const topicMap = new Map<string, SensitiveTopic>()
-    sensitiveTopicSignals.forEach((signal) => {
-      const topic = getEvidenceValue(signal, ['topic', 'theme', 'name', 'term', 'text']) || formatSignalText(signal)
-      if (!topic) return
-      if (!topicMap.has(topic)) topicMap.set(topic, { topic })
-    })
-    setManualSensitiveTopics(Array.from(topicMap.values()))
-
-    const entityMap = new Map<string, SensitiveEntity>()
-    sensitiveEntitySignals.forEach((signal) => {
-      const type = getEvidenceValue(signal, ['type', 'entityType', 'role', 'category']) || '实体'
-      const value = getEvidenceValue(signal, ['value', 'name', 'text', 'term']) || formatSignalText(signal)
-      if (!value) return
-      const key = `${type}:${value}`
-      if (!entityMap.has(key)) entityMap.set(key, { type, value })
-    })
-    setManualSensitiveEntities(Array.from(entityMap.values()))
+  function reusePlatformMachineReview() {
+    if (!task || (platformSignals.length === 0 && platformFindings.length === 0)) return
+    const totalCount = platformSignals.length || platformFindings.length
+    const level: '高' | '中' | '低' = totalCount >= 3 ? '高' : totalCount >= 1 ? '中' : '低'
+    const humanCode = resolveHumanResultCode(level)
+    if (humanCode) setHumanResult(humanCode)
+    setDecision(resolveDecision(level))
+    setRemark(buildSummaryText({ sourceLabel: 'PLATFORM', signals: platformSignals, findings: platformFindings }))
   }
 
   async function refreshMachineData(currentTaskId: number, isbn: string) {
@@ -795,6 +790,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     platformMachineRemaining,
     platformToggleLabel,
     reuseMachineReview,
+    reusePlatformMachineReview,
     submit,
     togglePlatformEnhancement,
     uploadLocal,

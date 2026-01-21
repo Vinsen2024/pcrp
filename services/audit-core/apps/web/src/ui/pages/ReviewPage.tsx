@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { BookInfoCard } from './review/BookInfoCard'
 import { CoverPreviewModal } from './review/CoverPreviewModal'
@@ -20,9 +20,18 @@ export function ReviewPage() {
     reloadEntitlements: entitlements.reload,
   })
   const [previewImage, setPreviewImage] = useState<{ url: string; title: string } | null>(null)
+  const humanPanelRef = useRef<HTMLDivElement | null>(null)
   const coverUrl = review.task?.book?.coverUrl
   const openPreview = (url: string, title: string) => setPreviewImage({ url, title })
   const closePreview = () => setPreviewImage(null)
+  const focusHumanPanel = () => {
+    if (!humanPanelRef.current) return
+    humanPanelRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const focusable = humanPanelRef.current.querySelector('select, textarea, input')
+    if (focusable instanceof HTMLElement) {
+      focusable.focus()
+    }
+  }
   const coverNode = coverUrl ? (
     <img
       className="thumb"
@@ -101,6 +110,10 @@ export function ReviewPage() {
               canRunMachineReview={review.canRunMachineReview}
               machineRunErr={review.machineRunErr}
               onRunMachineReview={review.runMachineReview}
+              onReuseMachineReview={() => {
+                review.reuseMachineReview()
+                focusHumanPanel()
+              }}
               patternSnapshot={review.patternSnapshot}
               patternSnapshotErr={review.patternSnapshotErr}
               patternSnapshotStatus={review.patternSnapshotStatus}
@@ -157,7 +170,8 @@ export function ReviewPage() {
 
         <div className="reviewColumn">
           <div className="reviewSticky">
-            <HumanReviewPanel
+            <div ref={humanPanelRef}>
+              <HumanReviewPanel
               dicts={review.dicts}
               decision={review.decision}
               onDecisionChange={review.setDecision}
@@ -197,7 +211,8 @@ export function ReviewPage() {
               hasMachineReview={review.hasMachineReview}
               onReuseMachineReview={review.reuseMachineReview}
               onPreviewImage={openPreview}
-            />
+              />
+            </div>
           </div>
         </div>
       </div>

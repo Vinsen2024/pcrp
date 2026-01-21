@@ -9,6 +9,7 @@ type MachineReviewPanelProps = {
   canRunMachineReview: boolean
   machineRunErr: string
   onRunMachineReview: () => void
+  onReuseMachineReview: () => void
   patternSnapshot: string | null
   patternSnapshotErr: string
   patternSnapshotStatus: 'idle' | 'loading' | 'ready' | 'failed'
@@ -227,7 +228,10 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
 
   return (
     <div className="card">
-      <div className="sectionTitle">机审结果 <span className="badge">BUILD_TAG={buildTag}</span></div>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="sectionTitle">机审结果 <span className="badge">BUILD_TAG={buildTag}</span></div>
+        <button className="ghostButton" onClick={props.onReuseMachineReview}>复用为人工结果（可编辑）</button>
+      </div>
       {props.machineRunErr && (
         <div className="small" style={{ color: '#BF2600' }}>{props.machineRunErr}</div>
       )}
