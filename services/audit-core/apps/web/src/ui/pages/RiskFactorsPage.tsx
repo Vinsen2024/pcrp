@@ -360,6 +360,18 @@ type PublishItem = {
   publishedAt?: string | null
 }
 
+type PublishStats = {
+  last7DaysPublishCount: number
+  last7DaysDistributeCount: number
+  lastPublish: { status: 'SUCCESS' | 'FAILED'; at: string | null }
+  lastDistribute: { status: 'SUCCESS' | 'FAILED'; at: string | null }
+}
+
+type PublishSummaryResponse = {
+  items: PublishItem[]
+  stats?: PublishStats
+}
+
 const tabLabels: Record<TabKey, string> = {
   subject: '主体要素',
   content: '内容要素',
@@ -768,7 +780,7 @@ function SensitiveMatrixPanel({ scope, canManage }: { scope: Scope; canManage: b
   const loadPublishes = async () => {
     if (scope !== 'platform') return
     try {
-      const resp = await apiGet<{ items: PublishItem[] }>(`${apiBase}/publishes`)
+      const resp = await apiGet<PublishSummaryResponse>(`${apiBase}/publishes`)
       setPublishes(resp.items || [])
       setPublishId((prev) => {
         if (prev) return prev

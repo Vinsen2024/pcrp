@@ -248,6 +248,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
       if (!taskId) return
       setErr('')
       setSignalsErr('')
+      setPlatformSignalsErr('')
       setPlatformErr('')
       setHistoryErr('')
 
@@ -317,12 +318,24 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
 
       try {
         setSignalsLoading(true)
-        const signalResp = await apiGet<{ items: RiskSignal[] }>(
-          `/api/signals?isbn=${encodeURIComponent(t.isbn)}&page=1&pageSize=200`
-        )
-        if (!cancelled) setSignals(signalResp.items || [])
+        const [tenantResp, platformResp] = await Promise.all([
+          apiGet<{ items: RiskSignal[] }>(
+            `/api/signals?isbn=${encodeURIComponent(t.isbn)}&dimension=TENANT_PATTERN&page=1&pageSize=200`
+          ),
+          apiGet<{ items: RiskSignal[] }>(
+            `/api/signals?isbn=${encodeURIComponent(t.isbn)}&dimension=SENSITIVE_MATRIX&origin=PLATFORM&page=1&pageSize=200`
+          ),
+        ])
+        if (!cancelled) {
+          setSignals(tenantResp.items || [])
+          setPlatformSignals(platformResp.items || [])
+        }
       } catch (signalError) {
-        if (!cancelled) setSignalsErr(getErrorMessage(signalError, '加载风险信号失败'))
+        if (!cancelled) {
+          const message = getErrorMessage(signalError, '加载风险信号失败')
+          setSignalsErr(message)
+          setPlatformSignalsErr(message)
+        }
       } finally {
         if (!cancelled) setSignalsLoading(false)
       }

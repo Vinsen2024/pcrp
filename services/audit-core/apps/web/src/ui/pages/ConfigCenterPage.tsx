@@ -1,6 +1,16 @@
 import React, { useEffect, useState } from 'react'
 import { apiGet, apiPost, apiPut } from '../../api/client'
-import type { AiConfig, MachineReviewConfig } from '../../types/dto'
+import type { AiConfig, EntitlementsResponse, MachineReviewConfig, TenantEntitlement } from '../../types/dto'
+
+type PlatformMachineReviewConfig = {
+  enabled: boolean
+  defaultSlop: number
+  publishedOnly: boolean
+  featureName: string
+  activeVersion?: string | null
+  lastPublishedAt?: string | null
+  lastDistributedAt?: string | null
+}
 
 type PlatformMachineReviewConfig = {
   enabled: boolean
