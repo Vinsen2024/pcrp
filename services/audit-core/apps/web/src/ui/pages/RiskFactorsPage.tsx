@@ -550,30 +550,6 @@ function BatchActions(props: { label: string; disabled?: boolean; onAction: (act
   )
 }
 
-function renderHighlightedText(text: string, highlights: Array<{ term: string; start: number; end: number }>) {
-  if (!highlights.length) return <span>{text}</span>
-  const sorted = [...highlights].sort((a, b) => a.start - b.start)
-  const parts: Array<{ text: string; highlight: boolean }> = []
-  let cursor = 0
-  sorted.forEach((hit) => {
-    if (hit.start > cursor) {
-      parts.push({ text: text.slice(cursor, hit.start), highlight: false })
-    }
-    parts.push({ text: text.slice(hit.start, hit.end), highlight: true })
-    cursor = Math.max(cursor, hit.end)
-  })
-  if (cursor < text.length) {
-    parts.push({ text: text.slice(cursor), highlight: false })
-  }
-  return (
-    <span>
-      {parts.map((part, index) => (
-        part.highlight ? <mark key={index}>{part.text}</mark> : <span key={index}>{part.text}</span>
-      ))}
-    </span>
-  )
-}
-
 function PlatformRiskTester() {
   const [text, setText] = useState('ISBN: 978-7-302-00001-9 / 书名: 示例内容 / 作者: 张某 / 出版社: 某出版社')
   const [loading, setLoading] = useState(false)
