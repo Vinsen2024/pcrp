@@ -59,6 +59,31 @@ export function parseMachineContext(raw?: string | null): MachineReviewContext {
   }
 }
 
+function safeParseJson(raw: unknown) {
+  if (!raw) return null
+  if (typeof raw !== 'string') return raw
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
+export function parsePlatformEvidence(evidence: unknown) {
+  const parsed = safeParseJson(evidence)
+  const obj = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {}
+  const origin = typeof obj.origin === 'string' ? obj.origin.toUpperCase() : ''
+  if (origin !== 'PLATFORM') return null
+  return obj
+}
+
+export function parsePlatformContext(raw?: string | null) {
+  const parsed = parseMachineContext(raw)
+  const origin = typeof parsed.origin === 'string' ? parsed.origin.toUpperCase() : ''
+  if (origin !== 'PLATFORM') return null
+  return parsed
+}
+
 export function resolveFindingHighlights(
   finding: MachineReviewFinding | null,
   context?: MachineReviewContext | null

@@ -572,6 +572,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
       setMachineFindings(tenantItems)
       setPlatformFindings(platformItems)
       setMachineFindingsErr('')
+      setPlatformFindingsErr('')
     } catch (error) {
       setMachineFindings([])
       setPlatformFindings([])
@@ -600,6 +601,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
       setPlatformSignals(allSignals.filter((signal) => isPlatformSignal(signal)))
       setSignals(allSignals.filter((signal) => !isPlatformSignal(signal)))
       setSignalsErr('')
+      setPlatformSignalsErr('')
     } catch (error) {
       setSignals([])
       setPlatformSignals([])
@@ -748,6 +750,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     signals,
     platformSignals,
     signalsErr,
+    platformSignalsErr,
     signalsLoading,
     machineFindings,
     machineFindingsErr,
