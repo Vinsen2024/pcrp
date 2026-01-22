@@ -2,12 +2,12 @@
   "name": "import-review-system",
   "private": true,
   "workspaces": [
-    "services/audit-core/apps/server",
-    "services/audit-core/apps/web"
+    "services/audit-core/server",
+    "services/audit-core/web"
   ],
   "scripts": {
-    "dev:server": "npm run dev -w services/audit-core/apps/server",
-    "dev:web": "npm run dev -w services/audit-core/apps/web",
-    "build": "npm run build -w services/audit-core/apps/web && npm run build -w services/audit-core/apps/server"
+    "dev:server": "npm run dev -w services/audit-core/server",
+    "dev:web": "npm run dev -w services/audit-core/web",
+    "build": "npm run build -w services/audit-core/web && npm run build -w services/audit-core/server"
   }
 }
