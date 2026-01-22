@@ -6,8 +6,6 @@ import { recordUsage } from "../services/metering.js";
 
 const router = express.Router();
 
-router.use(requireEntitlement("PLATFORM_MACHINE_REVIEW"));
-
 function toInt(value, fallback) {
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
@@ -173,7 +171,7 @@ router.post("/test", asyncHandler(async (req, res) => {
   res.json({ ok: true, data: { findings, signals } });
 }));
 
-router.post("/run", asyncHandler(async (req, res) => {
+router.post("/run", requireEntitlement("PLATFORM_MACHINE_REVIEW"), asyncHandler(async (req, res) => {
   const { taskId, segments, triggeredBy } = req.body || {};
   const normalizedSegments = normalizeSegments(segments);
   if (!taskId || normalizedSegments.length === 0) {

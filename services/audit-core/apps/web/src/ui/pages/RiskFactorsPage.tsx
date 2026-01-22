@@ -798,49 +798,83 @@ function PlatformAssetOverview({
   const activePublish = publishes.find((item) => item.active)
 
   return (
-    <div className="card">
-      <div className="sectionTitle">资产概览</div>
-      <div className="small" style={{ marginBottom: 8 }}>
-        风险要素（平台）资产数量与发布状态汇总。
-      </div>
-      {loading && <div className="small">加载中…</div>}
-      {!loading && error && <div className="small" style={{ color: '#BF2600' }}>{error}</div>}
-      {!loading && !error && (
-        <div className="configGrid" style={{ marginTop: 12 }}>
-          <div>
-            <div className="small">矩阵组</div>
-            <div style={{ marginTop: 8, fontWeight: 700 }}>{groupCount}</div>
-          </div>
-          <div>
-            <div className="small">Anchors</div>
-            <div style={{ marginTop: 8, fontWeight: 700 }}>{anchorCount}</div>
-          </div>
-          <div>
-            <div className="small">Contexts</div>
-            <div style={{ marginTop: 8, fontWeight: 700 }}>{contextCount}</div>
-          </div>
-          <div>
-            <div className="small">规则数</div>
-            <div style={{ marginTop: 8, fontWeight: 700 }}>{ruleCount}</div>
-          </div>
-          <div>
-            <div className="small">当前生效版本</div>
-            <div style={{ marginTop: 8 }}>{activePublish?.version || '-'}</div>
-          </div>
-          <div>
-            <div className="small">最近发布</div>
-            <div style={{ marginTop: 8 }}>
-              {formatStatus(stats?.lastPublish.status)} · {formatTimestamp(stats?.lastPublish.at)}
-            </div>
-          </div>
-          <div>
-            <div className="small">最近分发</div>
-            <div style={{ marginTop: 8 }}>
-              {formatStatus(stats?.lastDistribute.status)} · {formatTimestamp(stats?.lastDistribute.at)}
-            </div>
-          </div>
+    <div style={{ display: 'grid', gap: 12 }}>
+      <div className="card">
+        <div className="sectionTitle">资产概览</div>
+        <div className="small" style={{ marginBottom: 8 }}>
+          风险要素（平台）资产数量与发布状态汇总。
         </div>
-      )}
+        {loading && <div className="small">加载中…</div>}
+        {!loading && error && <div className="small" style={{ color: '#BF2600' }}>{error}</div>}
+        {!loading && !error && (
+          <div className="configGrid" style={{ marginTop: 12 }}>
+            <div>
+              <div className="small">矩阵组</div>
+              <div style={{ marginTop: 8, fontWeight: 700 }}>{groupCount}</div>
+            </div>
+            <div>
+              <div className="small">Anchors</div>
+              <div style={{ marginTop: 8, fontWeight: 700 }}>{anchorCount}</div>
+            </div>
+            <div>
+              <div className="small">Contexts</div>
+              <div style={{ marginTop: 8, fontWeight: 700 }}>{contextCount}</div>
+            </div>
+            <div>
+              <div className="small">规则数</div>
+              <div style={{ marginTop: 8, fontWeight: 700 }}>{ruleCount}</div>
+            </div>
+            <div>
+              <div className="small">当前生效版本</div>
+              <div style={{ marginTop: 8 }}>{activePublish?.version || '-'}</div>
+            </div>
+            <div>
+              <div className="small">最近发布</div>
+              <div style={{ marginTop: 8 }}>
+                {formatStatus(stats?.lastPublish.status)} · {formatTimestamp(stats?.lastPublish.at)}
+              </div>
+            </div>
+            <div>
+              <div className="small">最近分发</div>
+              <div style={{ marginTop: 8 }}>
+                {formatStatus(stats?.lastDistribute.status)} · {formatTimestamp(stats?.lastDistribute.at)}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="card" style={{ background: '#EEF4FF', borderColor: '#B3CFFF' }}>
+        <div className="sectionTitle">运营统计（近 7 天）</div>
+        <div className="small" style={{ marginBottom: 8 }}>
+          统计来自平台发布与分发记录，便于跟踪运营节奏。
+        </div>
+        {loading && <div className="small">加载中…</div>}
+        {!loading && error && <div className="small" style={{ color: '#BF2600' }}>{error}</div>}
+        {!loading && !error && (
+          <div className="configGrid" style={{ marginTop: 12 }}>
+            <div>
+              <div className="small">最近 7 天 publish 次数</div>
+              <div style={{ marginTop: 8, fontWeight: 700, fontSize: 22 }}>{stats?.last7DaysPublishCount ?? 0}</div>
+            </div>
+            <div>
+              <div className="small">最近 7 天 distribute 次数</div>
+              <div style={{ marginTop: 8, fontWeight: 700, fontSize: 22 }}>{stats?.last7DaysDistributeCount ?? 0}</div>
+            </div>
+            <div>
+              <div className="small">最近一次 publish</div>
+              <div style={{ marginTop: 8 }}>
+                {formatStatus(stats?.lastPublish.status)} · {formatTimestamp(stats?.lastPublish.at)}
+              </div>
+            </div>
+            <div>
+              <div className="small">最近一次 distribute</div>
+              <div style={{ marginTop: 8 }}>
+                {formatStatus(stats?.lastDistribute.status)} · {formatTimestamp(stats?.lastDistribute.at)}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   )
 }

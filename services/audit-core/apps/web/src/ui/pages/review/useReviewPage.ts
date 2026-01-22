@@ -396,13 +396,22 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
 
       try {
         setSignalsLoading(true)
+        const tenantParams = new URLSearchParams({
+          isbn: t.isbn,
+          dimension: 'TENANT_PATTERN',
+          page: '1',
+          pageSize: '200',
+        })
+        const platformParams = new URLSearchParams({
+          isbn: t.isbn,
+          dimension: 'SENSITIVE_MATRIX',
+          origin: 'PLATFORM',
+          page: '1',
+          pageSize: '200',
+        })
         const [tenantResp, platformResp] = await Promise.all([
-          apiGet<{ items: RiskSignal[] }>(
-            `/api/signals?isbn=${encodeURIComponent(t.isbn)}&dimension=TENANT_PATTERN&page=1&pageSize=200`
-          ),
-          apiGet<{ items: RiskSignal[] }>(
-            `/api/signals?isbn=${encodeURIComponent(t.isbn)}&dimension=SENSITIVE_MATRIX&origin=PLATFORM&page=1&pageSize=200`
-          ),
+          apiGet<{ items: RiskSignal[] }>(`/api/signals?${tenantParams.toString()}`),
+          apiGet<{ items: RiskSignal[] }>(`/api/signals?${platformParams.toString()}`),
         ])
         if (!cancelled) {
           setSignals(tenantResp.items || [])
@@ -692,10 +701,25 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
 
     try {
       setSignalsLoading(true)
-      const refreshed = await apiGet<{ items: RiskSignal[] }>(`/api/signals?isbn=${encodeURIComponent(isbn)}&page=1&pageSize=200`)
-      const allSignals = refreshed.items || []
-      setPlatformSignals(allSignals.filter((signal) => isPlatformSignal(signal)))
-      setSignals(allSignals.filter((signal) => !isPlatformSignal(signal)))
+      const tenantParams = new URLSearchParams({
+        isbn,
+        dimension: 'TENANT_PATTERN',
+        page: '1',
+        pageSize: '200',
+      })
+      const platformParams = new URLSearchParams({
+        isbn,
+        dimension: 'SENSITIVE_MATRIX',
+        origin: 'PLATFORM',
+        page: '1',
+        pageSize: '200',
+      })
+      const [tenantResp, platformResp] = await Promise.all([
+        apiGet<{ items: RiskSignal[] }>(`/api/signals?${tenantParams.toString()}`),
+        apiGet<{ items: RiskSignal[] }>(`/api/signals?${platformParams.toString()}`),
+      ])
+      setSignals(tenantResp.items || [])
+      setPlatformSignals(platformResp.items || [])
       setSignalsErr('')
       setPlatformSignalsErr('')
     } catch (error) {
@@ -807,6 +831,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     || platformMachineJobs[0]?.startedAt
     || platformMachineJobs[0]?.createdAt
     || ''
+  const platformMachineRuleVersion = platformMachineJobs[0]?.ruleVersion ?? null
   const hasPlatformMachineReview = platformSignals.length > 0 || platformFindings.length > 0
 
   function onBack() {
@@ -868,6 +893,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     aiEntitlement,
     machineReviewAt,
     platformMachineReviewAt,
+    platformMachineRuleVersion,
     handleEnabled,
     machineRisk,
     machineRiskCategories,
