@@ -1,5 +1,5 @@
 import express from "express";
-import { prisma } from "../services/prisma.js";
+import { prisma } from "../../../server/src/services/prisma.js";
 
 const router = express.Router();
 

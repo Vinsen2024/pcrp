@@ -1,13 +1,13 @@
 import express from "express";
-import { prisma } from "../services/prisma.js";
-import { asyncHandler } from "../utils/asyncHandler.js";
-import { getMachineReviewConfig } from "../../../src/application/use-cases/machineReview/getMachineReviewConfig.js";
-import { updateMachineReviewConfig } from "../../../src/application/use-cases/machineReview/updateMachineReviewConfig.js";
-import { listMachineReviewJobs } from "../../../src/application/use-cases/machineReview/listMachineReviewJobs.js";
-import { listMachineReviewFindings } from "../../../src/application/use-cases/machineReview/listMachineReviewFindings.js";
-import { submitMachineReviewFeedback } from "../../../src/application/use-cases/machineReview/submitMachineReviewFeedback.js";
-import { testMachineReview } from "../../../src/application/use-cases/machineReview/testMachineReview.js";
-import { runMachineReview } from "../../../src/application/use-cases/machineReview/runMachineReview.js";
+import { prisma } from "../../../server/src/services/prisma.js";
+import { asyncHandler } from "../../../server/src/utils/asyncHandler.js";
+import { getMachineReviewConfig } from "../../../application/use-cases/machineReview/getMachineReviewConfig.js";
+import { updateMachineReviewConfig } from "../../../application/use-cases/machineReview/updateMachineReviewConfig.js";
+import { listMachineReviewJobs } from "../../../application/use-cases/machineReview/listMachineReviewJobs.js";
+import { listMachineReviewFindings } from "../../../application/use-cases/machineReview/listMachineReviewFindings.js";
+import { submitMachineReviewFeedback } from "../../../application/use-cases/machineReview/submitMachineReviewFeedback.js";
+import { testMachineReview } from "../../../application/use-cases/machineReview/testMachineReview.js";
+import { runMachineReview } from "../../../application/use-cases/machineReview/runMachineReview.js";
 
 const router = express.Router();
 

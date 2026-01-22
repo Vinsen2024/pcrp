@@ -1,6 +1,6 @@
 import express from "express";
-import { prisma } from "../services/prisma.js";
-import { asyncHandler } from "../utils/asyncHandler.js";
+import { prisma } from "../../../server/src/services/prisma.js";
+import { asyncHandler } from "../../../server/src/utils/asyncHandler.js";
 
 const router = express.Router();
 

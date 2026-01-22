@@ -1,6 +1,6 @@
 import express from "express";
-import { computePatternsSnapshot } from "../services/machineReviewPatterns.js";
-import { prisma } from "../services/prisma.js";
+import { computePatternsSnapshot } from "../../../server/src/services/machineReviewPatterns.js";
+import { prisma } from "../../../server/src/services/prisma.js";
 
 const router = express.Router();
 

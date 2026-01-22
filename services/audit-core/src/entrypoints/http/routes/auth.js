@@ -1,8 +1,8 @@
 import express from "express";
 import bcrypt from "bcryptjs";
-import { prisma } from "../services/prisma.js";
+import { prisma } from "../../../server/src/services/prisma.js";
 import { authMiddleware, signToken } from "../middleware/auth.js";
-import { asyncHandler } from "../utils/asyncHandler.js";
+import { asyncHandler } from "../../../server/src/utils/asyncHandler.js";
 
 const router = express.Router();
 

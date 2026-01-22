@@ -1,6 +1,6 @@
 import express from "express";
 import bcrypt from "bcryptjs";
-import { prisma } from "../services/prisma.js";
+import { prisma } from "../../../server/src/services/prisma.js";
 import { requireRoleAny } from "../middleware/auth.js";
 
 const router = express.Router();

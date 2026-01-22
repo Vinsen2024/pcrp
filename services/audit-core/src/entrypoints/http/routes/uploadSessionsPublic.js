@@ -1,9 +1,9 @@
 import express from "express";
 import multer from "multer";
-import { prisma } from "../services/prisma.js";
-import { broadcastToSession } from "../ws.js";
-import { storeBuffer } from "../services/storage.js";
-import { asyncHandler } from "../utils/asyncHandler.js";
+import { prisma } from "../../../server/src/services/prisma.js";
+import { broadcastToSession } from "../../ws/ws.js";
+import { storeBuffer } from "../../../server/src/services/storage.js";
+import { asyncHandler } from "../../../server/src/utils/asyncHandler.js";
 
 const router = express.Router();
 const upload = multer({ limits: { fileSize: 10 * 1024 * 1024 } }); // 10MB

@@ -1,13 +1,13 @@
 import express from "express";
-import { prisma } from "../services/prisma.js";
-import { asyncHandler } from "../utils/asyncHandler.js";
-import { listTasks } from "../../../src/application/use-cases/listTasks.js";
-import { getTask } from "../../../src/application/use-cases/getTask.js";
-import { listTaskAttachments } from "../../../src/application/use-cases/listTaskAttachments.js";
-import { deleteTaskAttachment } from "../../../src/application/use-cases/deleteTaskAttachment.js";
-import { lockTask } from "../../../src/application/use-cases/lockTask.js";
-import { unlockTask } from "../../../src/application/use-cases/unlockTask.js";
-import { submitTaskReview } from "../../../src/application/use-cases/submitTaskReview.js";
+import { prisma } from "../../../server/src/services/prisma.js";
+import { asyncHandler } from "../../../server/src/utils/asyncHandler.js";
+import { listTasks } from "../../../application/use-cases/listTasks.js";
+import { getTask } from "../../../application/use-cases/getTask.js";
+import { listTaskAttachments } from "../../../application/use-cases/listTaskAttachments.js";
+import { deleteTaskAttachment } from "../../../application/use-cases/deleteTaskAttachment.js";
+import { lockTask } from "../../../application/use-cases/lockTask.js";
+import { unlockTask } from "../../../application/use-cases/unlockTask.js";
+import { submitTaskReview } from "../../../application/use-cases/submitTaskReview.js";
 
 const router = express.Router();
 

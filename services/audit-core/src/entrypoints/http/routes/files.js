@@ -1,7 +1,7 @@
 import express from "express";
 import fs from "fs";
 import path from "path";
-import { getLocalFilePath } from "../services/storage.js";
+import { getLocalFilePath } from "../../../server/src/services/storage.js";
 
 const router = express.Router();
 

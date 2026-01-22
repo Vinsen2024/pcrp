@@ -1,7 +1,7 @@
 import express from "express";
 import multer from "multer";
 import * as XLSX from "xlsx";
-import { prisma } from "../services/prisma.js";
+import { prisma } from "../../../server/src/services/prisma.js";
 import { requireRoleAny } from "../middleware/auth.js";
 
 const router = express.Router();

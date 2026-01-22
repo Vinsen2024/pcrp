@@ -1,5 +1,5 @@
 import jwt from "jsonwebtoken";
-import { prisma } from "../services/prisma.js";
+import { prisma } from "../../../server/src/services/prisma.js";
 
 /**
  * JWT auth middleware.

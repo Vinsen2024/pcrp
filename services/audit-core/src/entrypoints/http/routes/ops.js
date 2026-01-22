@@ -1,5 +1,5 @@
 import express from "express";
-import { prisma } from "../services/prisma.js";
+import { prisma } from "../../../server/src/services/prisma.js";
 import { requireRoleAny } from "../middleware/auth.js";
 import { EXTENSIONS_REGISTRY } from "../extensions/index.js";
 

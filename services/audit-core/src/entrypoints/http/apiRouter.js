@@ -1,4 +1,4 @@
-import apiRouter from "../../../server/src/routes/index.js";
+import apiRouter from "./routes/index.js";
 
-// Temporary bridge: entrypoints re-export server routes without moving route files yet.
+// Temporary bridge: entrypoints re-export routes without moving router wiring yet.
 export default apiRouter;

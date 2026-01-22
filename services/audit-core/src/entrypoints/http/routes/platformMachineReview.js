@@ -1,8 +1,8 @@
 import express from "express";
-import { prisma } from "../services/prisma.js";
-import { asyncHandler } from "../utils/asyncHandler.js";
+import { prisma } from "../../../server/src/services/prisma.js";
+import { asyncHandler } from "../../../server/src/utils/asyncHandler.js";
 import { requireEntitlement } from "../middleware/feature.js";
-import { recordUsage } from "../services/metering.js";
+import { recordUsage } from "../../../server/src/services/metering.js";
 
 const router = express.Router();
 const BILLING_WINDOW_MS = 60 * 1000;

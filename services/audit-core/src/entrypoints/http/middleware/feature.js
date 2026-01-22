@@ -1,4 +1,4 @@
-import { prisma } from "../services/prisma.js";
+import { prisma } from "../../../server/src/services/prisma.js";
 
 const parseEnabled = () => {
   const raw = process.env.EXTENSIONS_ENABLED;
