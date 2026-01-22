@@ -8,10 +8,10 @@ services:
     environment:
       PORT: 3000
       PUBLIC_BASE_URL: "http://localhost:3000"
-      DATABASE_URL: "file:/app/services/audit-core/apps/server/prisma/data/dev.db"
+      DATABASE_URL: "file:/app/services/audit-core/server/prisma/data/dev.db"
       DB_RESET_ON_START: "true"
       JWT_SECRET: "change-me-to-a-long-random-string"
-      NODE_PATH: "/app/services/audit-core/apps/server/node_modules"
+      NODE_PATH: "/app/services/audit-core/server/node_modules"
     ports:
       - "3000:3000"
     healthcheck:
@@ -20,13 +20,13 @@ services:
       timeout: 5s
       retries: 10
     command: >
-      sh -c "mkdir -p /app/services/audit-core/apps/server/prisma/data
+      sh -c "mkdir -p /app/services/audit-core/server/prisma/data
       && mkdir -p /app/services/extensions
-      && ln -sfn /app/services/audit-core/apps/server/node_modules /app/services/extensions/node_modules
+      && ln -sfn /app/services/audit-core/server/node_modules /app/services/extensions/node_modules
       && ./prisma/init-db.sh
       && node src/index.js"
     volumes:
-      - sqlite_data:/app/services/audit-core/apps/server/prisma/data
+      - sqlite_data:/app/services/audit-core/server/prisma/data
 
 volumes:
   sqlite_data:
