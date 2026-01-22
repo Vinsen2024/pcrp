@@ -179,7 +179,6 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   const [machineFindingsLoading, setMachineFindingsLoading] = useState(false)
   const [platformSignals, setPlatformSignals] = useState<RiskSignal[]>([])
   const [platformFindings, setPlatformFindings] = useState<MachineReviewFinding[]>([])
-  const [platformFindingsErr, setPlatformFindingsErr] = useState('')
   const [platformActiveVersion, setPlatformActiveVersion] = useState<PlatformActiveVersion | null>(null)
   const [platformMachineRunErr, setPlatformMachineRunErr] = useState('')
   const [platformMachineRunning, setPlatformMachineRunning] = useState(false)

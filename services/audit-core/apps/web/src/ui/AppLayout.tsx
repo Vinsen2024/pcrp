@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { clearAuth, getStoredUser } from '../utils/auth'
 
@@ -13,6 +13,7 @@ export function AppLayout() {
     }
     return { href: window.location.href, origin: window.location.origin }
   }, [])
+  const [toasts, setToasts] = useState<Array<{ id: number; message: string; variant: 'success' | 'error' | 'info' }>>([])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -58,6 +59,24 @@ export function AppLayout() {
     return () => {
       window.removeEventListener('error', handleError)
       window.removeEventListener('unhandledrejection', handleRejection)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ message: string; variant?: 'success' | 'error' | 'info' }>).detail
+      if (!detail?.message) return
+      const id = Date.now()
+      const variant = detail.variant || 'info'
+      setToasts((prev) => [...prev, { id, message: detail.message, variant }])
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((toast) => toast.id !== id))
+      }, 3200)
+    }
+    window.addEventListener('app:toast', handler)
+    return () => {
+      window.removeEventListener('app:toast', handler)
     }
   }, [])
 
@@ -187,6 +206,13 @@ export function AppLayout() {
       <main className="main">
         <Outlet />
       </main>
+      <div className="toast-container">
+        {toasts.map((toast) => (
+          <div key={toast.id} className={`toast toast-${toast.variant}`}>
+            {toast.message}
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
