@@ -1,8 +1,9 @@
-export async function submitTaskReview({ prisma, req }) {
+export async function submitTaskReview({ deps, req }) {
+  const { taskRepo, recordRepo, decisionRepo, signalRepo, attachmentRepo, auditLogRepo } = deps;
   const taskId = Number(req.params.taskId);
   const userId = String(req.user.id);
 
-  const task = await prisma.reviewTask.findUnique({ where: { id: taskId } });
+  const task = await taskRepo.findTaskById({ id: taskId });
   if (!task) return { status: 404, error: "task not found" };
 
   if (task.lockedBy && task.lockedBy !== userId) {
@@ -34,7 +35,7 @@ export async function submitTaskReview({ prisma, req }) {
     return { status: 400, error: "sensitiveReason required for BLACK/GRAY" };
   }
 
-  const record = await prisma.reviewRecord.create({
+  const record = await recordRepo.createRecord({
     data: {
       taskId,
       isbn: task.isbn,
@@ -53,7 +54,7 @@ export async function submitTaskReview({ prisma, req }) {
   });
 
   // create canonical decision for this ISBN (2.0)
-  await prisma.reviewDecision.create({
+  await decisionRepo.createDecision({
     data: {
       isbn: task.isbn,
       decision,
@@ -126,26 +127,23 @@ export async function submitTaskReview({ prisma, req }) {
     }
   }
   if (signals.length) {
-    await prisma.riskSignal.createMany({ data: signals });
+    await signalRepo.createSignals({ data: signals });
   }
 
   // attach session files to record if provided
   if (uploadSessionId) {
-    const session = await prisma.uploadSession.findUnique({ where: { id: uploadSessionId } });
+    const session = await attachmentRepo.findUploadSessionById({ id: uploadSessionId });
     if (session && session.boundTaskId === taskId) {
-      await prisma.reviewAttachment.updateMany({
-        where: { uploadSessionId, recordId: null },
-        data: { recordId: record.id }
-      });
+      await attachmentRepo.attachSessionToRecord({ uploadSessionId, recordId: record.id });
     }
   }
 
-  await prisma.reviewTask.update({
-    where: { id: taskId },
+  await taskRepo.updateTask({
+    id: taskId,
     data: { status: "DONE", lockedBy: null, lockedAt: null, machineResult: machineResult || task.machineResult }
   });
 
-  await prisma.auditLog.create({
+  await auditLogRepo.createAuditLog({
     data: {
       entityType: "ReviewTask",
       entityId: taskId,

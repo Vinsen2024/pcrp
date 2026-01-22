@@ -1,23 +1,15 @@
-export async function deleteTaskAttachment({ prisma, req }) {
+export async function deleteTaskAttachment({ deps, req }) {
+  const { taskRepo, attachmentRepo, recordRepo } = deps;
   const taskId = Number(req.params.taskId);
   const attachmentId = Number(req.params.attachmentId);
-  const task = await prisma.reviewTask.findUnique({ where: { id: taskId } });
+  const task = await taskRepo.findTaskById({ id: taskId });
   if (!task) return { status: 404, error: "task not found" };
 
-  const attachment = await prisma.reviewAttachment.findUnique({ where: { id: attachmentId } });
+  const attachment = await attachmentRepo.findAttachmentById({ id: attachmentId });
   if (!attachment) return { status: 404, error: "attachment not found" };
 
-  const sessions = await prisma.uploadSession.findMany({
-    where: { boundTaskId: taskId },
-    select: { id: true }
-  });
-  const sessionIds = sessions.map((s) => s.id);
-
-  const records = await prisma.reviewRecord.findMany({
-    where: { taskId },
-    select: { id: true }
-  });
-  const recordIds = records.map((r) => r.id);
+  const sessionIds = await attachmentRepo.findUploadSessionIdsByTaskId({ taskId });
+  const recordIds = await recordRepo.findRecordIdsByTaskId({ taskId });
 
   const allowed =
     (attachment.uploadSessionId && sessionIds.includes(attachment.uploadSessionId)) ||
@@ -25,6 +17,6 @@ export async function deleteTaskAttachment({ prisma, req }) {
 
   if (!allowed) return { status: 403, error: "attachment not linked to task" };
 
-  await prisma.reviewAttachment.delete({ where: { id: attachmentId } });
+  await attachmentRepo.deleteAttachment({ id: attachmentId });
   return { ok: true };
 }

@@ -1,9 +1,10 @@
-export async function getTask({ prisma, req }) {
+export async function getTask({ deps, req }) {
+  const { taskRepo, bookRepo } = deps;
   const taskId = Number(req.params.taskId);
-  const task = await prisma.reviewTask.findUnique({ where: { id: taskId } });
+  const task = await taskRepo.findTaskById({ id: taskId });
   if (!task) return { status: 404, error: "task not found" };
 
-  const book = await prisma.book.findUnique({ where: { isbn: task.isbn } });
+  const book = await bookRepo.findBookByIsbn({ isbn: task.isbn });
   return {
     id: task.id,
     taskType: task.taskType,

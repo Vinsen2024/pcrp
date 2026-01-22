@@ -1,6 +1,7 @@
 import { toInt } from "../../shared/http/params.js";
 
-export async function listTasks({ prisma, req }) {
+export async function listTasks({ deps, req }) {
+  const { bookRepo, taskRepo, recordRepo } = deps;
   const taskType = (req.query.taskType || "").toString();
   const source = (req.query.source || "").toString();
   const status = (req.query.status || "").toString();
@@ -16,17 +17,8 @@ export async function listTasks({ prisma, req }) {
   // Book filters: we do a 2-step filter so we can search by title/author/publisher
   let isbnFilterList = null;
   if (title || author || publisher) {
-    const books = await prisma.book.findMany({
-      where: {
-        AND: [
-          title ? { title: { contains: title } } : {},
-          author ? { author: { contains: author } } : {},
-          publisher ? { publisher: { contains: publisher } } : {}
-        ]
-      },
-      select: { isbn: true }
-    });
-    isbnFilterList = books.map(b => b.isbn);
+    const isbns = await bookRepo.findIsbnsByBookSearch({ title, author, publisher });
+    isbnFilterList = isbns;
     if (isbnFilterList.length === 0) {
       return { page, pageSize, total: 0, items: [] };
     }
@@ -49,8 +41,8 @@ export async function listTasks({ prisma, req }) {
     ]
   };
 
-  const total = await prisma.reviewTask.count({ where });
-  const tasks = await prisma.reviewTask.findMany({
+  const total = await taskRepo.countTasks({ where });
+  const tasks = await taskRepo.findTasks({
     where,
     orderBy: [{ createdAt: "desc" }],
     skip: (page - 1) * pageSize,
@@ -58,15 +50,12 @@ export async function listTasks({ prisma, req }) {
   });
 
   const isbns = [...new Set(tasks.map(t => t.isbn))];
-  const books = await prisma.book.findMany({ where: { isbn: { in: isbns } } });
+  const books = await bookRepo.findBooksByIsbns({ isbns });
   const bookMap = new Map(books.map(b => [b.isbn, b]));
 
   // Attach book and latest record (if DONE)
   const taskIds = tasks.map(t => t.id);
-  const latestRecords = await prisma.reviewRecord.findMany({
-    where: { taskId: { in: taskIds } },
-    orderBy: [{ createdAt: "desc" }]
-  });
+  const latestRecords = await recordRepo.findLatestRecordsByTaskIds({ taskIds });
   const latestMap = new Map();
   for (const r of latestRecords) {
     if (!latestMap.has(r.taskId)) latestMap.set(r.taskId, r);
