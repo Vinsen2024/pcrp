@@ -1,4 +1,5 @@
-export async function submitMachineReviewFeedback({ prisma, req }) {
+export async function submitMachineReviewFeedback({ deps, req }) {
+  const { machineReviewFindingRepo, machineReviewFeedbackRepo } = deps;
   const findingId = Number(req.params.id);
   const userId = req.user.id;
   const { status, note } = req.body || {};
@@ -7,10 +8,10 @@ export async function submitMachineReviewFeedback({ prisma, req }) {
     return { status: 400, error: "invalid status" };
   }
 
-  const finding = await prisma.machineReviewFinding.findUnique({ where: { id: findingId } });
+  const finding = await machineReviewFindingRepo.findById({ id: findingId });
   if (!finding) return { status: 404, error: "finding not found" };
 
-  const feedback = await prisma.machineReviewFeedback.create({
+  const feedback = await machineReviewFeedbackRepo.create({
     data: {
       findingId,
       reviewer: userId,

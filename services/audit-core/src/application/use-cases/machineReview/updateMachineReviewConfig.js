@@ -1,10 +1,11 @@
 import { ensureConfig } from "./helpers.js";
 
-export async function updateMachineReviewConfig({ prisma, req }) {
-  const config = await ensureConfig(prisma);
+export async function updateMachineReviewConfig({ deps, req }) {
+  const { machineReviewConfigRepo } = deps;
+  const config = await ensureConfig(deps);
   const { enabled, autoRun, quota } = req.body || {};
-  const updated = await prisma.machineReviewConfig.update({
-    where: { id: config.id },
+  const updated = await machineReviewConfigRepo.updateById({
+    id: config.id,
     data: {
       enabled: typeof enabled === "boolean" ? enabled : config.enabled,
       autoRun: typeof autoRun === "boolean" ? autoRun : config.autoRun,

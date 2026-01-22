@@ -45,10 +45,16 @@ export async function resolveMatrixRules(prisma, tenantId) {
   return null;
 }
 
-export async function ensureConfig(prisma) {
-  const existing = await prisma.machineReviewConfig.findFirst();
+export async function ensureConfig(prismaOrDeps) {
+  const repo = prismaOrDeps?.machineReviewConfigRepo;
+  if (repo) {
+    const existing = await repo.findFirst();
+    if (existing) return existing;
+    return repo.createDefault();
+  }
+  const existing = await prismaOrDeps.machineReviewConfig.findFirst();
   if (existing) return existing;
-  return prisma.machineReviewConfig.create({
+  return prismaOrDeps.machineReviewConfig.create({
     data: { enabled: true, autoRun: true, quota: 0, usedCount: 0 }
   });
 }

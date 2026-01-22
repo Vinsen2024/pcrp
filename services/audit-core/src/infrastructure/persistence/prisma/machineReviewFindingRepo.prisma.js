@@ -1,0 +1,14 @@
+export function createMachineReviewFindingRepo(prisma) {
+  return {
+    async findManyWithFeedbacks({ where, orderBy }) {
+      return prisma.machineReviewFinding.findMany({
+        where,
+        orderBy,
+        include: { feedbacks: true }
+      });
+    },
+    async findById({ id }) {
+      return prisma.machineReviewFinding.findUnique({ where: { id } });
+    }
+  };
+}

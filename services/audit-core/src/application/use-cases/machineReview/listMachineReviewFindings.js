@@ -1,6 +1,7 @@
 import { toInt } from "../../../shared/http/params.js";
 
-export async function listMachineReviewFindings({ prisma, req }) {
+export async function listMachineReviewFindings({ deps, req }) {
+  const { machineReviewFindingRepo } = deps;
   const taskId = toInt(req.query.taskId, null);
   const jobId = toInt(req.query.jobId, null);
   if (!taskId && !jobId) {
@@ -8,10 +9,9 @@ export async function listMachineReviewFindings({ prisma, req }) {
   }
 
   const where = jobId ? { jobId } : { taskId };
-  const findings = await prisma.machineReviewFinding.findMany({
+  const findings = await machineReviewFindingRepo.findManyWithFeedbacks({
     where,
     orderBy: [{ createdAt: "desc" }],
-    include: { feedbacks: true },
   });
 
   const items = findings.map((f) => {
