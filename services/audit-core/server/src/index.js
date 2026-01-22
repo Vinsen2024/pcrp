@@ -5,9 +5,9 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import { createServer } from "http";
 
-import apiRouter from "./routes/index.js";
-import { initWs } from "./ws.js";
-import { mountExtensions } from "./extensions/index.js";
+import apiRouter from "../../src/entrypoints/http/apiRouter.js";
+import { initWs } from "../../src/entrypoints/ws/initWs.js";
+import { mountExtensions } from "../../src/entrypoints/http/extensionsRouter.js";
 
 const app = express();
 app.use(cors());
