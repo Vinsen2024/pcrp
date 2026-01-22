@@ -8,15 +8,15 @@
 
 | Tab | UI 文案/含义 | 组件文件 | 路由入口 | API 调用（抓取 fetch/axios/api client） |
 | --- | --- | --- | --- | --- |
-| 1) 敏感内容（敏感词） | 内容要素（敏感词） | `apps/web/src/ui/pages/RiskFactorsPage.tsx` | `/sensitive-elements`（`UserSensitiveElementsPage`） | **无**（本地数组 + UI 占位输入） |
-| 2) 敏感实体 | 主体要素 | `apps/web/src/ui/pages/RiskFactorsPage.tsx` | `/sensitive-elements`（`UserSensitiveElementsPage`） | **无**（本地数组 + UI 占位输入） |
-| 3) 敏感主题 | 主题要素 | `apps/web/src/ui/pages/RiskFactorsPage.tsx` | `/sensitive-elements`（`UserSensitiveElementsPage`） | **无**（本地数组 + UI 占位输入） |
-| 4) 名单管理 | 名单管理 | `apps/web/src/ui/pages/RiskFactorsPage.tsx` | `/sensitive-elements`（`UserSensitiveElementsPage`） | **无**（本地数组 + UI 占位输入） |
-| 5) 要素配置 | 要素配置（触发字段/风险规则） | `apps/web/src/ui/pages/RiskFactorsPage.tsx` | `/sensitive-elements`（`UserSensitiveElementsPage`） | **无**（本地数组 + UI 占位输入） |
+| 1) 敏感内容（敏感词） | 内容要素（敏感词） | `services/audit-core/apps/web/src/ui/pages/RiskFactorsPage.tsx` | `/sensitive-elements`（`UserSensitiveElementsPage`） | **无**（本地数组 + UI 占位输入） |
+| 2) 敏感实体 | 主体要素 | `services/audit-core/apps/web/src/ui/pages/RiskFactorsPage.tsx` | `/sensitive-elements`（`UserSensitiveElementsPage`） | **无**（本地数组 + UI 占位输入） |
+| 3) 敏感主题 | 主题要素 | `services/audit-core/apps/web/src/ui/pages/RiskFactorsPage.tsx` | `/sensitive-elements`（`UserSensitiveElementsPage`） | **无**（本地数组 + UI 占位输入） |
+| 4) 名单管理 | 名单管理 | `services/audit-core/apps/web/src/ui/pages/RiskFactorsPage.tsx` | `/sensitive-elements`（`UserSensitiveElementsPage`） | **无**（本地数组 + UI 占位输入） |
+| 5) 要素配置 | 要素配置（触发字段/风险规则） | `services/audit-core/apps/web/src/ui/pages/RiskFactorsPage.tsx` | `/sensitive-elements`（`UserSensitiveElementsPage`） | **无**（本地数组 + UI 占位输入） |
 
 补充：导航与路由入口
-- 菜单入口：`apps/web/src/ui/AppLayout.tsx` 中侧边栏“敏感要素管理”指向 `/sensitive-elements`。
-- 路由入口：`apps/web/src/router.tsx` 中 `<Route path="/sensitive-elements" element={<UserSensitiveElementsPage />} />`。
+- 菜单入口：`services/audit-core/apps/web/src/ui/AppLayout.tsx` 中侧边栏“敏感要素管理”指向 `/sensitive-elements`。
+- 路由入口：`services/audit-core/apps/web/src/router.tsx` 中 `<Route path="/sensitive-elements" element={<UserSensitiveElementsPage />} />`。
 
 ### 2) 后端相关 routes/controller/service/prisma
 
@@ -24,7 +24,7 @@
 
 | Tab | 后端 routes | controller/service | prisma 模型 |
 | --- | --- | --- | --- |
-| 1) 敏感内容（敏感词） | `apps/server/src/routes/sensitiveTerms.js`（挂载 `/api/sensitive-terms`） | `apps/server/src/services/prisma.js`（PrismaClient） | `SensitiveTerm`（`apps/server/prisma/schema.prisma`） |
+| 1) 敏感内容（敏感词） | `services/audit-core/apps/server/src/routes/sensitiveTerms.js`（挂载 `/api/sensitive-terms`） | `services/audit-core/apps/server/src/services/prisma.js`（PrismaClient） | `SensitiveTerm`（`services/audit-core/apps/server/prisma/schema.prisma`） |
 | 2) 敏感实体 | 无 | 无 | 无 |
 | 3) 敏感主题 | 无 | 无 | 无 |
 | 4) 名单管理 | 无 | 无 | 无 |

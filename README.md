@@ -59,7 +59,7 @@ docker run --name irs-mysql -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=import
 ```
 
 ### 2) 配置环境变量
-在 `apps/server` 下创建 `.env`：
+在 `services/audit-core/apps/server` 下创建 `.env`：
 ```env
 DATABASE_URL="mysql://root:root@localhost:3306/import_review"
 PUBLIC_BASE_URL="http://localhost:3000"
@@ -68,7 +68,7 @@ PUBLIC_BASE_URL="http://localhost:3000"
 ### 3) 安装依赖 & 迁移 & seed
 ```bash
 npm install
-cd apps/server
+cd services/audit-core/apps/server
 npx prisma generate
 npx prisma migrate dev
 node prisma/seed.js
@@ -77,11 +77,11 @@ node prisma/seed.js
 ### 4) 启动
 - 后端（含静态托管 web build）
 ```bash
-npm run dev -w apps/server
+npm run dev -w services/audit-core/apps/server
 ```
 - 前端（Vite dev + 代理 /api 和 /ws）
 ```bash
-npm run dev -w apps/web
+npm run dev -w services/audit-core/apps/web
 ```
 
 ---
@@ -100,6 +100,6 @@ npm run dev -w apps/web
 ---
 
 ## 目录结构
-- `apps/server`：Express API + WebSocket + Prisma(MySQL) + 上传会话
-- `apps/web`：React(Vite) Web + 手机上传页 `/m/upload`
+- `services/audit-core/apps/server`：Express API + WebSocket + Prisma(MySQL/SQLite) + 上传会话
+- `services/audit-core/apps/web`：React(Vite) Web + 手机上传页 `/m/upload`
 - `deploy`：Dockerfile 与本地 docker-compose
