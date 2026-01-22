@@ -49,6 +49,13 @@ type ReviewEntitlementOptions = {
 
 type SummarySource = 'TENANT' | 'PLATFORM'
 
+type PlatformActiveVersion = {
+  ruleVersion: string | null
+  version?: string | null
+  publishedAt?: string | null
+  distributedAt?: string | null
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -172,9 +179,11 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   const [machineFindingsLoading, setMachineFindingsLoading] = useState(false)
   const [platformSignals, setPlatformSignals] = useState<RiskSignal[]>([])
   const [platformFindings, setPlatformFindings] = useState<MachineReviewFinding[]>([])
+  const [platformActiveVersion, setPlatformActiveVersion] = useState<PlatformActiveVersion | null>(null)
   const [platformMachineRunErr, setPlatformMachineRunErr] = useState('')
   const [platformMachineRunning, setPlatformMachineRunning] = useState(false)
   const [platformMachineJobs, setPlatformMachineJobs] = useState<MachineReviewJob[]>([])
+  const [platformMachineChargeMsg, setPlatformMachineChargeMsg] = useState('')
   const [machineCategoryFilter, setMachineCategoryFilter] = useState('')
   const [machineConfig, setMachineConfig] = useState<MachineReviewConfig | null>(null)
   const [machineRunErr, setMachineRunErr] = useState('')
@@ -425,6 +434,15 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
         }
       } finally {
         if (!cancelled) setSignalsLoading(false)
+      }
+
+      try {
+        const resp = await apiGet<{ activeVersion: PlatformActiveVersion | null }>(
+          '/api/platform/sensitive-matrix/active-version'
+        )
+        if (!cancelled) setPlatformActiveVersion(resp.activeVersion ?? null)
+      } catch {
+        if (!cancelled) setPlatformActiveVersion(null)
       }
 
       try {
@@ -731,6 +749,15 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     }
 
     try {
+      const resp = await apiGet<{ activeVersion: PlatformActiveVersion | null }>(
+        '/api/platform/sensitive-matrix/active-version'
+      )
+      setPlatformActiveVersion(resp.activeVersion ?? null)
+    } catch {
+      setPlatformActiveVersion(null)
+    }
+
+    try {
       const updatedTask = await apiGet<TaskItem>(`/api/tasks/${currentTaskId}`)
       setTask(updatedTask)
     } catch (error) {
@@ -795,13 +822,17 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     if (!task) return
     setPlatformMachineRunning(true)
     setPlatformMachineRunErr('')
+    setPlatformMachineChargeMsg('')
     try {
       const text = [task.isbn, task.book?.title, task.book?.author, task.book?.publisher].filter(Boolean).join(' ')
-      await apiPost('/api/platform-machine-review/run', {
+      const resp = await apiPost<{ charged?: boolean }>('/api/platform-machine-review/run', {
         taskId: task.id,
         segments: [{ source: 'TEXT', text }],
         triggeredBy: 'manual',
       })
+      if (typeof resp?.charged === 'boolean') {
+        setPlatformMachineChargeMsg(resp.charged ? '本次已计费' : '本次未计费（重复触发已合并）')
+      }
       await refreshMachineData(task.id, task.isbn)
       if (reloadEntitlements) reloadEntitlements()
     } catch (error) {
@@ -885,6 +916,8 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     platformMachineRunErr,
     platformMachineRunning,
     platformMachineJobs,
+    platformMachineChargeMsg,
+    platformActiveVersion,
     patternSnapshot,
     patternSnapshotErr,
     patternSnapshotStatus,

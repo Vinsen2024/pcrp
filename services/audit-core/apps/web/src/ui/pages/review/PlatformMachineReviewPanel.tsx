@@ -2,6 +2,13 @@ import React, { useMemo, useState } from 'react'
 import type { MachineReviewFinding, RiskSignal, TenantEntitlement } from '../../../types/dto'
 import { parseMachineContext } from './utils'
 
+type PlatformActiveVersion = {
+  ruleVersion: string | null
+  version?: string | null
+  publishedAt?: string | null
+  distributedAt?: string | null
+}
+
 type PlatformMachineReviewPanelProps = {
   entitlement?: TenantEntitlement
   entitlementLoading: boolean
@@ -16,6 +23,8 @@ type PlatformMachineReviewPanelProps = {
   signalsLoading: boolean
   reviewAt?: string | null
   ruleVersion?: string | null
+  activeVersion?: PlatformActiveVersion | null
+  chargeMsg?: string
 }
 
 function formatSignal(signal: RiskSignal) {
@@ -41,12 +50,15 @@ export function PlatformMachineReviewPanel({
   signalsLoading,
   reviewAt,
   ruleVersion,
+  activeVersion,
+  chargeMsg,
 }: PlatformMachineReviewPanelProps) {
   const enabled = entitlement?.enabled === true
   const quota = entitlement?.quota ?? 0
   const usedCount = entitlement?.usedCount ?? 0
   const hasRun = signals.length > 0 || findings.length > 0
   const remainingQuota = quota > 0 ? Math.max(0, quota - usedCount) : null
+  const isStale = Boolean(activeVersion?.ruleVersion && ruleVersion && activeVersion.ruleVersion !== ruleVersion)
   const [exportOpen, setExportOpen] = useState(false)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
   const findingRows = useMemo(() => (
@@ -145,6 +157,7 @@ export function PlatformMachineReviewPanel({
               剩余额度：{remainingQuota} / {quota}
             </div>
           )}
+          {chargeMsg && <div className="small" style={{ marginTop: 6, color: '#1e6630' }}>{chargeMsg}</div>}
           {runErr && <div className="small" style={{ marginTop: 6, color: '#c00' }}>{runErr}</div>}
           <div style={{ marginTop: 8 }}>
             <button className="primary" disabled={!canRun || running} onClick={onRun}>
@@ -158,11 +171,29 @@ export function PlatformMachineReviewPanel({
       )}
       {!entitlementLoading && enabled && hasRun && (
         <>
+          {isStale && (
+            <div className="card" style={{ marginTop: 8, background: '#FFF4E5', borderColor: '#FFD591' }}>
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                <div className="small" style={{ color: '#8C3F00' }}>
+                  平台规则已更新，当前结果可能过期。
+                </div>
+                <button
+                  className="primary"
+                  type="button"
+                  disabled={!canRun || running}
+                  onClick={onRun}
+                >
+                  一键重跑
+                </button>
+              </div>
+            </div>
+          )}
           <div className="small" style={{ marginTop: 8 }}>
             平台机审信号：{signals.length} 条 / 命中：{findings.length} 条
             {reviewAt && <span> · 运行时间：{new Date(reviewAt).toLocaleString()}</span>}
             {ruleVersion && <span> · 规则版本：{ruleVersion}</span>}
           </div>
+          {chargeMsg && <div className="small" style={{ marginTop: 6, color: '#1e6630' }}>{chargeMsg}</div>}
           {runErr && <div className="small" style={{ marginTop: 6, color: '#c00' }}>{runErr}</div>}
           <div style={{ marginTop: 8 }}>
             <div className="subTitle">Signals</div>
