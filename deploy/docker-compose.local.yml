@@ -1,32 +1,49 @@
 services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: import_review
+    ports:
+      - "3306:3306"
+    command: ["--default-authentication-plugin=mysql_native_password"]
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   app:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-      target: runner
     restart: unless-stopped
     environment:
       PORT: 3000
       PUBLIC_BASE_URL: "http://localhost:3000"
-      DATABASE_URL: "file:/app/services/audit-core/server/prisma/data/dev.db"
-      DB_RESET_ON_START: "true"
+      DATABASE_URL: "mysql://root:root@mysql:3306/import_review"
       JWT_SECRET: "change-me-to-a-long-random-string"
-      NODE_PATH: "/app/services/audit-core/server/node_modules"
+      # COS_* 不填时默认使用本地文件存储(/tmp)
     ports:
       - "3000:3000"
+    depends_on:
+      mysql:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/healthz"]
       interval: 10s
       timeout: 5s
       retries: 10
     command: >
-      sh -c "mkdir -p /app/services/audit-core/server/prisma/data
-      && mkdir -p /app/services/extensions
-      && ln -sfn /app/services/audit-core/server/node_modules /app/services/extensions/node_modules
-      && ./prisma/init-db.sh
-      && node src/index.js"
-    volumes:
-      - sqlite_data:/app/services/audit-core/server/prisma/data
+      sh -c "
+      ln -sfn /app/services/extensions /app/extensions &&
+      npx prisma generate &&
+      npx prisma db push &&
+      node prisma/seed.js &&
+      node src/index.js
+      "
 
 volumes:
-  sqlite_data:
+  mysql_data:
