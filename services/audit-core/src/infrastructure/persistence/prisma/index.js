@@ -1,6 +1,7 @@
 import { createAttachmentRepo } from "./attachmentRepo.prisma.js";
 import { createAuditLogRepo } from "./auditLogRepo.prisma.js";
 import { createBookRepo } from "./bookRepo.prisma.js";
+import { createDictRepo } from "./dictRepo.prisma.js";
 import { createDecisionRepo } from "./decisionRepo.prisma.js";
 import { createMachineReviewConfigRepo } from "./machineReviewConfigRepo.prisma.js";
 import { createMachineReviewFeedbackRepo } from "./machineReviewFeedbackRepo.prisma.js";
@@ -14,17 +15,24 @@ import { createRiskSignalRepo } from "./riskSignalRepo.prisma.js";
 import { createSensitiveTermRepo } from "./sensitiveTermRepo.prisma.js";
 import { createSignalRepo } from "./signalRepo.prisma.js";
 import { createTaskRepo } from "./taskRepo.prisma.js";
+import { createTenantPatternRepo } from "./tenantPatternRepo.prisma.js";
+import { createTenantTermGroupRepo } from "./tenantTermGroupRepo.prisma.js";
+import { createTenantTermRepo } from "./tenantTermRepo.prisma.js";
 import { createTenantEntitlementRepo } from "./tenantEntitlementRepo.prisma.js";
 import { createUserMatrixRepo } from "./userMatrixRepo.prisma.js";
 
 export function createPrismaRepos(prisma) {
   const bookRepo = createBookRepo(prisma);
+  const dictRepo = createDictRepo(prisma);
   const taskRepo = createTaskRepo(prisma);
   const recordRepo = createRecordRepo(prisma);
   const attachmentRepo = createAttachmentRepo(prisma);
   const decisionRepo = createDecisionRepo(prisma);
   const signalRepo = createSignalRepo(prisma);
   const auditLogRepo = createAuditLogRepo(prisma);
+  const tenantPatternRepo = createTenantPatternRepo(prisma);
+  const tenantTermRepo = createTenantTermRepo(prisma);
+  const tenantTermGroupRepo = createTenantTermGroupRepo(prisma);
   const machineReviewConfigRepo = createMachineReviewConfigRepo(prisma);
   const machineReviewJobRepo = createMachineReviewJobRepo(prisma);
   const machineReviewFindingRepo = createMachineReviewFindingRepo(prisma);
@@ -39,12 +47,16 @@ export function createPrismaRepos(prisma) {
 
   return {
     bookRepo,
+    dictRepo,
     taskRepo,
     recordRepo,
     attachmentRepo,
     decisionRepo,
     signalRepo,
     auditLogRepo,
+    tenantPatternRepo,
+    tenantTermRepo,
+    tenantTermGroupRepo,
     machineReviewConfigRepo,
     machineReviewJobRepo,
     machineReviewFindingRepo,

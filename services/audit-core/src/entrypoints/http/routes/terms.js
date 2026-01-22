@@ -1,53 +1,31 @@
 import express from "express";
-import { prisma } from "../../../server/src/services/prisma.js";
+import { prisma } from "../../../infrastructure/persistence/prisma/client.js";
+import { createPrismaRepos } from "../../../infrastructure/persistence/prisma/index.js";
+import { listTenantTerms } from "../../../application/use-cases/terms/listTenantTerms.js";
+import { createTenantTerm } from "../../../application/use-cases/terms/createTenantTerm.js";
 
 const router = express.Router();
-
-function getTenantId(req) {
-  return req.user?.tenantId;
-}
 
 function sendOk(res, data) {
   return res.json({ ok: true, data });
 }
 
-function sendError(res, status, message, code) {
-  return res.status(status).json({ ok: false, error: { message, code } });
+function sendError(res, status, error) {
+  return res.status(status).json({ ok: false, error });
 }
 
 router.get("/", async (req, res) => {
-  const tenantId = getTenantId(req);
-  if (!tenantId) return sendError(res, 401, "Unauthorized", "UNAUTHORIZED");
-
-  const query = String(req.query.query || "").trim();
-  const items = await prisma.tenantTerm.findMany({
-    where: {
-      tenantId,
-      text: query ? { contains: query } : undefined,
-    },
-    orderBy: { updatedAt: "desc" },
-    select: { id: true, text: true },
-  });
-
-  return sendOk(res, { items });
+  const deps = createPrismaRepos(prisma);
+  const payload = await listTenantTerms({ deps, req });
+  if (payload?.error) return sendError(res, payload.status, payload.error);
+  return sendOk(res, payload.data);
 });
 
 router.post("/", async (req, res) => {
-  const tenantId = getTenantId(req);
-  if (!tenantId) return sendError(res, 401, "Unauthorized", "UNAUTHORIZED");
-
-  const { text } = req.body || {};
-  if (!text) return sendError(res, 400, "text is required", "VALIDATION_ERROR");
-
-  const item = await prisma.tenantTerm.create({
-    data: {
-      tenantId,
-      text: String(text).trim(),
-    },
-    select: { id: true, text: true },
-  });
-
-  return sendOk(res, item);
+  const deps = createPrismaRepos(prisma);
+  const payload = await createTenantTerm({ deps, req });
+  if (payload?.error) return sendError(res, payload.status, payload.error);
+  return sendOk(res, payload.data);
 });
 
 export default router;
