@@ -19,35 +19,38 @@ function normalizeQueryValues(raw) {
 }
 
 function parseEvidenceOrigin(evidence) {
-  if (!evidence) return null;
+  if (!evidence) return { origin: null, parseError: false };
   let parsed = null;
+  let parseError = false;
   if (typeof evidence === "string") {
     try {
       parsed = JSON.parse(evidence);
     } catch {
       parsed = null;
+      parseError = true;
     }
   } else if (typeof evidence === "object") {
     parsed = evidence;
   }
-  if (!parsed || typeof parsed !== "object") return null;
+  if (!parsed || typeof parsed !== "object") return { origin: null, parseError };
   const origin = typeof parsed.origin === "string" ? parsed.origin : null;
-  if (origin) return origin.toUpperCase();
+  if (origin) return { origin: origin.toUpperCase(), parseError };
   const nested = parsed.context;
   if (typeof nested === "string") {
     try {
       const nestedParsed = JSON.parse(nested);
       if (nestedParsed && typeof nestedParsed.origin === "string") {
-        return nestedParsed.origin.toUpperCase();
+        return { origin: nestedParsed.origin.toUpperCase(), parseError };
       }
+      return { origin: null, parseError };
     } catch {
-      return null;
+      return { origin: null, parseError: true };
     }
   }
   if (nested && typeof nested === "object" && typeof nested.origin === "string") {
-    return nested.origin.toUpperCase();
+    return { origin: nested.origin.toUpperCase(), parseError };
   }
-  return null;
+  return { origin: null, parseError };
 }
 
 // GET /api/signals
@@ -60,6 +63,7 @@ router.get("/", asyncHandler(async (req, res) => {
   const dimensions = normalizeQueryValues(req.query.dimension).map((value) => value.toUpperCase());
   const sources = normalizeQueryValues(req.query.source).map((value) => value.toLowerCase());
   const origin = req.query.origin ? String(req.query.origin).trim().toUpperCase() : "";
+  const debug = String(req.query.debug || "") === "1";
 
   const where = {
     ...(isbn ? { isbn: { contains: isbn } } : {}),
@@ -70,12 +74,19 @@ router.get("/", asyncHandler(async (req, res) => {
 
   let items = [];
   let total = 0;
+  let skippedDueToParseError = 0;
   if (origin) {
     const allItems = await prisma.riskSignal.findMany({
       where,
       orderBy: [{ createdAt: "desc" }],
     });
-    const filtered = allItems.filter((item) => parseEvidenceOrigin(item.evidence) === origin);
+    const filtered = allItems.filter((item) => {
+      const parsed = parseEvidenceOrigin(item.evidence);
+      if (parsed.parseError) {
+        skippedDueToParseError += 1;
+      }
+      return parsed.origin === origin;
+    });
     total = filtered.length;
     items = filtered.slice((page - 1) * pageSize, page * pageSize);
   } else {
@@ -88,7 +99,13 @@ router.get("/", asyncHandler(async (req, res) => {
     });
   }
 
-  res.json({ page, pageSize, total, items });
+  res.json({
+    page,
+    pageSize,
+    total,
+    items,
+    ...(origin && debug ? { skippedDueToParseError } : {}),
+  });
 }));
 
 export default router;

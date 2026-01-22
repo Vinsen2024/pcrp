@@ -372,6 +372,18 @@ type PublishSummaryResponse = {
   stats?: PublishStats
 }
 
+type PublishRecord = {
+  id: string
+  type: 'PUBLISH' | 'DISTRIBUTE'
+  status: 'SUCCESS' | 'FAILED'
+  version?: string | null
+  note?: string | null
+  tenantId?: string | null
+  operator?: string | null
+  createdAt: string
+  occurredAt: string
+}
+
 const tabLabels: Record<TabKey, string> = {
   subject: '主体要素',
   content: '内容要素',
@@ -784,63 +796,203 @@ function PlatformAssetOverview({
   groups,
   publishes,
   stats,
+  records,
 }: {
   loading: boolean
   error: string
   groups: MatrixGroup[]
   publishes: PublishItem[]
   stats: PublishStats | null
+  records: PublishRecord[]
 }) {
   const groupCount = groups.length
   const anchorCount = groups.reduce((acc, group) => acc + (group.anchors?.length ?? 0), 0)
   const contextCount = groups.reduce((acc, group) => acc + (group.contexts?.length ?? 0), 0)
   const ruleCount = groups.filter((group) => Boolean(group.rule)).length
   const activePublish = publishes.find((item) => item.active)
+  const [selectedRecord, setSelectedRecord] = useState<PublishRecord | null>(null)
+  const [copyMsg, setCopyMsg] = useState('')
+  const latestRecordItems = records.slice(0, 12)
+
+  const handleCopyVersion = async (version?: string | null) => {
+    if (!version) return
+    try {
+      await navigator.clipboard.writeText(version)
+      setCopyMsg('已复制版本号')
+    } catch {
+      setCopyMsg('复制失败')
+    }
+  }
+
+  const recordTypeLabel = (type: PublishRecord['type']) => (type === 'PUBLISH' ? '发布' : '分发')
 
   return (
-    <div className="card">
-      <div className="sectionTitle">资产概览</div>
-      <div className="small" style={{ marginBottom: 8 }}>
-        风险要素（平台）资产数量与发布状态汇总。
-      </div>
-      {loading && <div className="small">加载中…</div>}
-      {!loading && error && <div className="small" style={{ color: '#BF2600' }}>{error}</div>}
-      {!loading && !error && (
-        <div className="configGrid" style={{ marginTop: 12 }}>
-          <div>
-            <div className="small">矩阵组</div>
-            <div style={{ marginTop: 8, fontWeight: 700 }}>{groupCount}</div>
-          </div>
-          <div>
-            <div className="small">Anchors</div>
-            <div style={{ marginTop: 8, fontWeight: 700 }}>{anchorCount}</div>
-          </div>
-          <div>
-            <div className="small">Contexts</div>
-            <div style={{ marginTop: 8, fontWeight: 700 }}>{contextCount}</div>
-          </div>
-          <div>
-            <div className="small">规则数</div>
-            <div style={{ marginTop: 8, fontWeight: 700 }}>{ruleCount}</div>
-          </div>
-          <div>
-            <div className="small">当前生效版本</div>
-            <div style={{ marginTop: 8 }}>{activePublish?.version || '-'}</div>
-          </div>
-          <div>
-            <div className="small">最近发布</div>
-            <div style={{ marginTop: 8 }}>
-              {formatStatus(stats?.lastPublish.status)} · {formatTimestamp(stats?.lastPublish.at)}
+    <div style={{ display: 'grid', gap: 12 }}>
+      {selectedRecord && (
+        <div className="modalMask" onMouseDown={() => setSelectedRecord(null)}>
+          <div
+            className="card"
+            style={{ width: 380, marginLeft: 'auto', height: '100%', borderRadius: 0 }}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+              <div className="sectionTitle">记录详情</div>
+              <button type="button" onClick={() => setSelectedRecord(null)}>关闭</button>
             </div>
-          </div>
-          <div>
-            <div className="small">最近分发</div>
-            <div style={{ marginTop: 8 }}>
-              {formatStatus(stats?.lastDistribute.status)} · {formatTimestamp(stats?.lastDistribute.at)}
+            <div className="small" style={{ marginTop: 8 }}>
+              类型：{recordTypeLabel(selectedRecord.type)} · 状态：{formatStatus(selectedRecord.status)}
+            </div>
+            <div className="small" style={{ marginTop: 6 }}>
+              时间：{formatTimestamp(selectedRecord.occurredAt)}
+            </div>
+            <div className="small" style={{ marginTop: 6 }}>
+              版本：{selectedRecord.version || '-'}
+            </div>
+            {selectedRecord.tenantId && (
+              <div className="small" style={{ marginTop: 6 }}>
+                租户：{selectedRecord.tenantId}
+              </div>
+            )}
+            <div className="small" style={{ marginTop: 6 }}>
+              备注：{selectedRecord.note || selectedRecord.operator || '-'}
+            </div>
+            <div className="card" style={{ marginTop: 12, background: '#F7F8FA' }}>
+              <div className="subTitle">版本摘要（当前规则）</div>
+              <div className="small" style={{ marginTop: 6 }}>
+                矩阵组：{groupCount} · Anchors：{anchorCount} · Contexts：{contextCount} · 规则数：{ruleCount}
+              </div>
+            </div>
+            <div className="row" style={{ justifyContent: 'space-between', marginTop: 12, alignItems: 'center' }}>
+              {copyMsg && <div className="small">{copyMsg}</div>}
+              <button className="primary" type="button" onClick={() => handleCopyVersion(selectedRecord.version)}>
+                复制版本号
+              </button>
             </div>
           </div>
         </div>
       )}
+      <div className="card">
+        <div className="sectionTitle">资产概览</div>
+        <div className="small" style={{ marginBottom: 8 }}>
+          风险要素（平台）资产数量与发布状态汇总。
+        </div>
+        {loading && <div className="small">加载中…</div>}
+        {!loading && error && <div className="small" style={{ color: '#BF2600' }}>{error}</div>}
+        {!loading && !error && (
+          <div className="configGrid" style={{ marginTop: 12 }}>
+            <div>
+              <div className="small">矩阵组</div>
+              <div style={{ marginTop: 8, fontWeight: 700 }}>{groupCount}</div>
+            </div>
+            <div>
+              <div className="small">Anchors</div>
+              <div style={{ marginTop: 8, fontWeight: 700 }}>{anchorCount}</div>
+            </div>
+            <div>
+              <div className="small">Contexts</div>
+              <div style={{ marginTop: 8, fontWeight: 700 }}>{contextCount}</div>
+            </div>
+            <div>
+              <div className="small">规则数</div>
+              <div style={{ marginTop: 8, fontWeight: 700 }}>{ruleCount}</div>
+            </div>
+            <div>
+              <div className="small">当前生效版本</div>
+              <div style={{ marginTop: 8 }}>{activePublish?.version || '-'}</div>
+            </div>
+            <div>
+              <div className="small">最近发布</div>
+              <div style={{ marginTop: 8 }}>
+                {formatStatus(stats?.lastPublish.status)} · {formatTimestamp(stats?.lastPublish.at)}
+              </div>
+            </div>
+            <div>
+              <div className="small">最近分发</div>
+              <div style={{ marginTop: 8 }}>
+                {formatStatus(stats?.lastDistribute.status)} · {formatTimestamp(stats?.lastDistribute.at)}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="card" style={{ background: '#EEF4FF', borderColor: '#B3CFFF' }}>
+        <div className="sectionTitle">运营统计（近 7 天）</div>
+        <div className="small" style={{ marginBottom: 8 }}>
+          统计来自平台发布与分发记录，便于跟踪运营节奏。
+        </div>
+        {loading && <div className="small">加载中…</div>}
+        {!loading && error && <div className="small" style={{ color: '#BF2600' }}>{error}</div>}
+        {!loading && !error && (
+          <div className="configGrid" style={{ marginTop: 12 }}>
+            <div>
+              <div className="small">最近 7 天 publish 次数</div>
+              <div style={{ marginTop: 8, fontWeight: 700, fontSize: 22 }}>{stats?.last7DaysPublishCount ?? 0}</div>
+            </div>
+            <div>
+              <div className="small">最近 7 天 distribute 次数</div>
+              <div style={{ marginTop: 8, fontWeight: 700, fontSize: 22 }}>{stats?.last7DaysDistributeCount ?? 0}</div>
+            </div>
+            <div>
+              <div className="small">最近一次 publish</div>
+              <div style={{ marginTop: 8 }}>
+                {formatStatus(stats?.lastPublish.status)} · {formatTimestamp(stats?.lastPublish.at)}
+              </div>
+            </div>
+            <div>
+              <div className="small">最近一次 distribute</div>
+              <div style={{ marginTop: 8 }}>
+                {formatStatus(stats?.lastDistribute.status)} · {formatTimestamp(stats?.lastDistribute.at)}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="card" style={{ borderColor: '#D6E4FF' }}>
+        <div className="sectionTitle">发布 / 分发记录</div>
+        <div className="small" style={{ marginBottom: 8 }}>
+          最近记录（{latestRecordItems.length} 条），点击查看版本详情。
+        </div>
+        {loading && <div className="small">加载中…</div>}
+        {!loading && error && <div className="small" style={{ color: '#BF2600' }}>{error}</div>}
+        {!loading && !error && (
+          <div style={{ overflowX: 'auto' }}>
+            <table className="table" style={{ margin: 0 }}>
+              <thead>
+                <tr>
+                  <th style={{ textAlign: 'left' }}>类型</th>
+                  <th style={{ textAlign: 'left' }}>时间</th>
+                  <th style={{ textAlign: 'left' }}>状态</th>
+                  <th style={{ textAlign: 'left' }}>版本号</th>
+                  <th style={{ textAlign: 'left' }}>备注/操作者</th>
+                </tr>
+              </thead>
+              <tbody>
+                {latestRecordItems.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="small">暂无发布/分发记录</td>
+                  </tr>
+                )}
+                {latestRecordItems.map((record) => (
+                  <tr key={record.id}>
+                    <td>{recordTypeLabel(record.type)}</td>
+                    <td>{formatTimestamp(record.occurredAt)}</td>
+                    <td>{formatStatus(record.status)}</td>
+                    <td>
+                      <button className="ghostButton" onClick={() => {
+                        setCopyMsg('')
+                        setSelectedRecord(record)
+                      }}>
+                        {record.version || '-'}
+                      </button>
+                    </td>
+                    <td>{record.note || record.operator || record.tenantId || '-'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -1446,6 +1598,7 @@ function RiskFactorsBase({
   const [platformGroups, setPlatformGroups] = useState<MatrixGroup[]>([])
   const [platformPublishes, setPlatformPublishes] = useState<PublishItem[]>([])
   const [platformPublishStats, setPlatformPublishStats] = useState<PublishStats | null>(null)
+  const [platformPublishRecords, setPlatformPublishRecords] = useState<PublishRecord[]>([])
   const [platformSummaryLoading, setPlatformSummaryLoading] = useState(false)
   const [platformSummaryError, setPlatformSummaryError] = useState('')
   const [platformSection, setPlatformSection] = useState<'overview' | 'publish' | 'tester' | TabKey>(
@@ -1489,13 +1642,15 @@ function RiskFactorsBase({
     setPlatformSummaryLoading(true)
     setPlatformSummaryError('')
     try {
-      const [groupsResp, publishResp] = await Promise.all([
+      const [groupsResp, publishResp, recordsResp] = await Promise.all([
         apiGet<{ items: MatrixGroup[] }>('/api/platform/sensitive-matrix/groups'),
         apiGet<PublishSummaryResponse>('/api/platform/sensitive-matrix/publishes'),
+        apiGet<{ items: PublishRecord[] }>('/api/platform/sensitive-matrix/records?limit=20'),
       ])
       setPlatformGroups(groupsResp.items || [])
       setPlatformPublishes(publishResp.items || [])
       setPlatformPublishStats(publishResp.stats || null)
+      setPlatformPublishRecords(recordsResp.items || [])
     } catch (err) {
       setPlatformSummaryError(String((err as Error).message || err))
     } finally {
@@ -2297,6 +2452,7 @@ function RiskFactorsBase({
                 groups={platformGroups}
                 publishes={platformPublishes}
                 stats={platformPublishStats}
+                records={platformPublishRecords}
               />
             )}
             {platformSection === 'publish' && (

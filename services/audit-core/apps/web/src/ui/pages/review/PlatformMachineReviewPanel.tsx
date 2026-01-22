@@ -1,6 +1,13 @@
-import React, { useMemo } from 'react'
+import React, { useMemo, useState } from 'react'
 import type { MachineReviewFinding, RiskSignal, TenantEntitlement } from '../../../types/dto'
 import { parseMachineContext } from './utils'
+
+type PlatformActiveVersion = {
+  ruleVersion: string | null
+  version?: string | null
+  publishedAt?: string | null
+  distributedAt?: string | null
+}
 
 type PlatformMachineReviewPanelProps = {
   entitlement?: TenantEntitlement
@@ -14,6 +21,10 @@ type PlatformMachineReviewPanelProps = {
   findings: MachineReviewFinding[]
   findingsLoading: boolean
   signalsLoading: boolean
+  reviewAt?: string | null
+  ruleVersion?: string | null
+  activeVersion?: PlatformActiveVersion | null
+  chargeMsg?: string
 }
 
 function formatSignal(signal: RiskSignal) {
@@ -37,12 +48,19 @@ export function PlatformMachineReviewPanel({
   findings,
   findingsLoading,
   signalsLoading,
+  reviewAt,
+  ruleVersion,
+  activeVersion,
+  chargeMsg,
 }: PlatformMachineReviewPanelProps) {
   const enabled = entitlement?.enabled === true
   const quota = entitlement?.quota ?? 0
   const usedCount = entitlement?.usedCount ?? 0
   const hasRun = signals.length > 0 || findings.length > 0
   const remainingQuota = quota > 0 ? Math.max(0, quota - usedCount) : null
+  const isStale = Boolean(activeVersion?.ruleVersion && ruleVersion && activeVersion.ruleVersion !== ruleVersion)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
   const findingRows = useMemo(() => (
     findings.map((finding) => {
       const context = parseMachineContext(finding.context)
@@ -56,15 +74,71 @@ export function PlatformMachineReviewPanel({
       }
     })
   ), [findings])
+  const filteredSignals = useMemo(
+    () => signals.filter((signal) => signal.dimension === 'SENSITIVE_MATRIX'),
+    [signals]
+  )
+  const filteredFindings = useMemo(
+    () => findings.filter((finding) => {
+      const context = parseMachineContext(finding.context)
+      return typeof context?.origin === 'string' && context.origin.toUpperCase() === 'PLATFORM'
+    }),
+    [findings]
+  )
+  const exportPayload = useMemo(() => ({
+    runAt: reviewAt || null,
+    ruleVersion: ruleVersion || null,
+    signals: filteredSignals,
+    findings: filteredFindings,
+  }), [filteredFindings, filteredSignals, reviewAt, ruleVersion])
+  const exportJson = useMemo(() => JSON.stringify(exportPayload, null, 2), [exportPayload])
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(exportJson)
+      setCopyStatus('copied')
+    } catch {
+      setCopyStatus('failed')
+    }
+  }
 
   return (
     <div className="card">
+      {exportOpen && (
+        <div className="modalMask" onMouseDown={() => setExportOpen(false)}>
+          <div className="modal" style={{ width: 'min(820px, 100%)' }} onMouseDown={(e) => e.stopPropagation()}>
+            <div className="modalHeader">
+              <div className="sectionTitle">平台机审证据摘要</div>
+              <button type="button" onClick={() => setExportOpen(false)}>关闭</button>
+            </div>
+            <div className="small" style={{ marginTop: 6 }}>包含平台 SENSITIVE_MATRIX 信号与平台命中摘要。</div>
+            <textarea
+              readOnly
+              value={exportJson}
+              style={{ width: '100%', minHeight: 240, marginTop: 12, fontFamily: 'monospace' }}
+            />
+            <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12, gap: 8 }}>
+              {copyStatus === 'copied' && <div className="small" style={{ color: '#1e6630' }}>已复制</div>}
+              {copyStatus === 'failed' && <div className="small" style={{ color: '#c00' }}>复制失败</div>}
+              <button className="primary" type="button" onClick={handleCopy}>复制 JSON</button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <div className="sectionTitle">平台机审信息</div>
         {hasRun && (
-          <button className="ghostButton" onClick={onReuseMachineReview}>
-            复用为人工结果（可编辑）
-          </button>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="ghostButton" onClick={() => {
+              setCopyStatus('idle')
+              setExportOpen(true)
+            }}>
+              导出证据摘要
+            </button>
+            <button className="ghostButton" onClick={onReuseMachineReview}>
+              复用为人工结果（可编辑）
+            </button>
+          </div>
         )}
       </div>
       {entitlementLoading && (
@@ -83,6 +157,7 @@ export function PlatformMachineReviewPanel({
               剩余额度：{remainingQuota} / {quota}
             </div>
           )}
+          {chargeMsg && <div className="small" style={{ marginTop: 6, color: '#1e6630' }}>{chargeMsg}</div>}
           {runErr && <div className="small" style={{ marginTop: 6, color: '#c00' }}>{runErr}</div>}
           <div style={{ marginTop: 8 }}>
             <button className="primary" disabled={!canRun || running} onClick={onRun}>
@@ -96,9 +171,29 @@ export function PlatformMachineReviewPanel({
       )}
       {!entitlementLoading && enabled && hasRun && (
         <>
+          {isStale && (
+            <div className="card" style={{ marginTop: 8, background: '#FFF4E5', borderColor: '#FFD591' }}>
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                <div className="small" style={{ color: '#8C3F00' }}>
+                  平台规则已更新，当前结果可能过期。
+                </div>
+                <button
+                  className="primary"
+                  type="button"
+                  disabled={!canRun || running}
+                  onClick={onRun}
+                >
+                  一键重跑
+                </button>
+              </div>
+            </div>
+          )}
           <div className="small" style={{ marginTop: 8 }}>
             平台机审信号：{signals.length} 条 / 命中：{findings.length} 条
+            {reviewAt && <span> · 运行时间：{new Date(reviewAt).toLocaleString()}</span>}
+            {ruleVersion && <span> · 规则版本：{ruleVersion}</span>}
           </div>
+          {chargeMsg && <div className="small" style={{ marginTop: 6, color: '#1e6630' }}>{chargeMsg}</div>}
           {runErr && <div className="small" style={{ marginTop: 6, color: '#c00' }}>{runErr}</div>}
           <div style={{ marginTop: 8 }}>
             <div className="subTitle">Signals</div>

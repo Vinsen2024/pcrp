@@ -536,6 +536,26 @@ async function main() {
       ]
     });
 
+    const existingPublishes = await prisma.platformSensitivePublish.count();
+    if (existingPublishes === 0) {
+      const baseTime = Date.now() - 6 * 24 * 60 * 60 * 1000;
+      const publishItems = Array.from({ length: 5 }).map((_, index) => ({
+        version: `seed-platform-v${index + 1}`,
+        note: `测试发布记录 ${index + 1}`,
+        active: index === 4,
+        publishedAt: new Date(baseTime + index * 12 * 60 * 60 * 1000),
+      }));
+      await prisma.platformSensitivePublish.createMany({ data: publishItems });
+      const publishes = await prisma.platformSensitivePublish.findMany({
+        orderBy: [{ createdAt: "asc" }],
+      });
+      const assignmentData = publishes.slice(0, 5).map((publish, index) => ({
+        tenantId: `seed-tenant-${index + 1}`,
+        publishId: publish.id,
+      }));
+      await prisma.platformSensitiveAssignment.createMany({ data: assignmentData });
+    }
+
     await prisma.riskSignal.create({
       data: {
         isbn: sampleTaskWithMachine.isbn,
