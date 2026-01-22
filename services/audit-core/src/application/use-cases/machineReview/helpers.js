@@ -7,54 +7,37 @@ export function safeParseJson(raw, fallback = null) {
   }
 }
 
-export async function loadUserMatrixGroups(prisma, tenantId) {
+export async function loadUserMatrixGroups(deps, tenantId) {
   if (!tenantId) return [];
-  return prisma.userSensitiveGroup.findMany({
-    where: { tenantId, enabled: true },
-    include: { anchors: true, contexts: true, rule: true },
-  });
+  return deps.userMatrixRepo.listEnabledUserGroups({ tenantId });
 }
 
-export async function loadPlatformMatrixGroups(prisma, tenantId) {
+export async function loadPlatformMatrixGroups(deps, tenantId) {
   const assignment = tenantId
-    ? await prisma.platformSensitiveAssignment.findFirst({
-        where: { tenantId },
-        include: { publish: true },
-      })
+    ? await deps.platformMatrixRepo.findAssignmentWithPublish({ tenantId })
     : null;
   const publish = assignment?.publish
-    || await prisma.platformSensitivePublish.findFirst({ where: { active: true } });
+    || await deps.platformMatrixRepo.findActivePublish();
   if (!publish) return { groups: [], version: null };
 
-  const groups = await prisma.platformSensitiveGroup.findMany({
-    where: { enabled: true },
-    include: { anchors: true, contexts: true, rule: true },
-  });
+  const groups = await deps.platformMatrixRepo.listEnabledGroupsWithAnchorsContextsRules();
   return { groups, version: publish.version };
 }
 
-export async function resolveMatrixRules(prisma, tenantId) {
-  const userGroups = await loadUserMatrixGroups(prisma, tenantId);
+export async function resolveMatrixRules(deps, tenantId) {
+  const userGroups = await loadUserMatrixGroups(deps, tenantId);
   if (userGroups.length > 0) {
     return { scope: "user", version: `user-${tenantId}`, groups: userGroups };
   }
-  const platform = await loadPlatformMatrixGroups(prisma, tenantId);
+  const platform = await loadPlatformMatrixGroups(deps, tenantId);
   if (platform.groups.length > 0) {
     return { scope: "platform", version: platform.version, groups: platform.groups };
   }
   return null;
 }
 
-export async function ensureConfig(prismaOrDeps) {
-  const repo = prismaOrDeps?.machineReviewConfigRepo;
-  if (repo) {
-    const existing = await repo.findFirst();
-    if (existing) return existing;
-    return repo.createDefault();
-  }
-  const existing = await prismaOrDeps.machineReviewConfig.findFirst();
+export async function ensureConfig(deps) {
+  const existing = await deps.machineReviewConfigRepo.findFirst();
   if (existing) return existing;
-  return prismaOrDeps.machineReviewConfig.create({
-    data: { enabled: true, autoRun: true, quota: 0, usedCount: 0 }
-  });
+  return deps.machineReviewConfigRepo.createDefault();
 }

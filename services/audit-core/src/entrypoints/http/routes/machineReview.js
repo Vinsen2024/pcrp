@@ -2,6 +2,7 @@ import express from "express";
 import { prisma } from "../../../server/src/services/prisma.js";
 import { asyncHandler } from "../../../server/src/utils/asyncHandler.js";
 import { createPrismaRepos } from "../../../infrastructure/persistence/prisma/index.js";
+import { createMeteringService } from "../../../infrastructure/metering/meteringService.js";
 import { getMachineReviewConfig } from "../../../application/use-cases/machineReview/getMachineReviewConfig.js";
 import { updateMachineReviewConfig } from "../../../application/use-cases/machineReview/updateMachineReviewConfig.js";
 import { listMachineReviewJobs } from "../../../application/use-cases/machineReview/listMachineReviewJobs.js";
@@ -45,13 +46,15 @@ router.post("/findings/:id/feedback", asyncHandler(async (req, res) => {
 }));
 
 router.post("/test", asyncHandler(async (req, res) => {
-  const payload = await testMachineReview({ prisma, req });
+  const deps = { ...createPrismaRepos(prisma), meteringService: createMeteringService() };
+  const payload = await testMachineReview({ deps, req });
   if (payload?.error) return res.status(payload.status).json({ error: payload.error });
   return res.json(payload);
 }));
 
 router.post("/run", asyncHandler(async (req, res) => {
-  const payload = await runMachineReview({ prisma, req });
+  const deps = { ...createPrismaRepos(prisma), meteringService: createMeteringService() };
+  const payload = await runMachineReview({ deps, req });
   if (payload?.error) return res.status(payload.status).json({ error: payload.error });
   return res.json(payload);
 }));

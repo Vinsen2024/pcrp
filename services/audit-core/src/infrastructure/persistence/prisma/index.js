@@ -6,9 +6,16 @@ import { createMachineReviewConfigRepo } from "./machineReviewConfigRepo.prisma.
 import { createMachineReviewFeedbackRepo } from "./machineReviewFeedbackRepo.prisma.js";
 import { createMachineReviewFindingRepo } from "./machineReviewFindingRepo.prisma.js";
 import { createMachineReviewJobRepo } from "./machineReviewJobRepo.prisma.js";
+import { createMachineReviewFindingWriteRepo } from "./machineReviewFindingWriteRepo.prisma.js";
+import { createMachineReviewJobWriteRepo } from "./machineReviewJobWriteRepo.prisma.js";
+import { createPlatformMatrixRepo } from "./platformMatrixRepo.prisma.js";
 import { createRecordRepo } from "./recordRepo.prisma.js";
+import { createRiskSignalRepo } from "./riskSignalRepo.prisma.js";
+import { createSensitiveTermRepo } from "./sensitiveTermRepo.prisma.js";
 import { createSignalRepo } from "./signalRepo.prisma.js";
 import { createTaskRepo } from "./taskRepo.prisma.js";
+import { createTenantEntitlementRepo } from "./tenantEntitlementRepo.prisma.js";
+import { createUserMatrixRepo } from "./userMatrixRepo.prisma.js";
 
 export function createPrismaRepos(prisma) {
   const bookRepo = createBookRepo(prisma);
@@ -22,6 +29,13 @@ export function createPrismaRepos(prisma) {
   const machineReviewJobRepo = createMachineReviewJobRepo(prisma);
   const machineReviewFindingRepo = createMachineReviewFindingRepo(prisma);
   const machineReviewFeedbackRepo = createMachineReviewFeedbackRepo(prisma);
+  const machineReviewJobWriteRepo = createMachineReviewJobWriteRepo(prisma);
+  const machineReviewFindingWriteRepo = createMachineReviewFindingWriteRepo(prisma);
+  const tenantEntitlementRepo = createTenantEntitlementRepo(prisma);
+  const sensitiveTermRepo = createSensitiveTermRepo(prisma);
+  const riskSignalRepo = createRiskSignalRepo(prisma);
+  const platformMatrixRepo = createPlatformMatrixRepo(prisma);
+  const userMatrixRepo = createUserMatrixRepo(prisma);
 
   return {
     bookRepo,
@@ -34,6 +48,13 @@ export function createPrismaRepos(prisma) {
     machineReviewConfigRepo,
     machineReviewJobRepo,
     machineReviewFindingRepo,
-    machineReviewFeedbackRepo
+    machineReviewFeedbackRepo,
+    machineReviewJobWriteRepo,
+    machineReviewFindingWriteRepo,
+    tenantEntitlementRepo,
+    sensitiveTermRepo,
+    riskSignalRepo,
+    platformMatrixRepo,
+    userMatrixRepo
   };
 }

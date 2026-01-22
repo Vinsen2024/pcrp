@@ -1,4 +1,3 @@
-import { recordUsage } from "../../../server/src/services/metering.js";
 import {
   computePatternsSnapshot,
   loadTenantPatternData,
@@ -12,20 +11,19 @@ import {
 } from "../../../domain/machineReview/rules.js";
 import { ensureConfig, resolveMatrixRules } from "./helpers.js";
 
-export async function runMachineReview({ prisma, req }) {
+export async function runMachineReview({ deps, req }) {
   const { taskId, segments, ruleVersion, model, triggeredBy } = req.body || {};
   if (!taskId || !Array.isArray(segments)) {
     return { status: 400, error: "taskId and segments are required" };
   }
 
-  const task = await prisma.reviewTask.findUnique({ where: { id: Number(taskId) } });
+  const task = await deps.taskRepo.findTaskById({ id: Number(taskId) });
   if (!task) return { status: 404, error: "task not found" };
 
   const entitlement = req.user?.tenantId
-    ? await prisma.tenantEntitlement.findUnique({
-        where: {
-          tenantId_feature: { tenantId: req.user.tenantId, feature: "MACHINE_REVIEW" },
-        },
+    ? await deps.tenantEntitlementRepo.findByTenantAndFeature({
+        tenantId: req.user.tenantId,
+        feature: "MACHINE_REVIEW",
       })
     : null;
 
@@ -37,7 +35,7 @@ export async function runMachineReview({ prisma, req }) {
       return { status: 403, error: "machine review quota exceeded" };
     }
   } else {
-    const config = await ensureConfig(prisma);
+    const config = await ensureConfig(deps);
     if (!config.enabled) {
       return { status: 403, error: "machine review disabled" };
     }
@@ -52,7 +50,7 @@ export async function runMachineReview({ prisma, req }) {
   const requestedRuleVersion = ruleVersion ? String(ruleVersion) : null;
   let effectiveRuleVersion = requestedRuleVersion;
 
-  const matrixRules = matrixEnabled ? await resolveMatrixRules(prisma, tenantCode) : null;
+  const matrixRules = matrixEnabled ? await resolveMatrixRules(deps, tenantCode) : null;
   const matrixPatterns = matrixRules ? buildMatrixPatterns(matrixRules.groups) : [];
   if (matrixRules && !effectiveRuleVersion) {
     effectiveRuleVersion = matrixRules.version;
@@ -61,7 +59,7 @@ export async function runMachineReview({ prisma, req }) {
   const tenantPatterns = await loadTenantPatternData(tenantId);
   const patternSnapshot = computePatternsSnapshot(tenantPatterns);
 
-  const job = await prisma.machineReviewJob.create({
+  const job = await deps.machineReviewJobWriteRepo.createJob({
     data: {
       taskId: task.id,
       status: "RUNNING",
@@ -74,7 +72,7 @@ export async function runMachineReview({ prisma, req }) {
 
   try {
     const useMatrix = matrixEnabled && matrixPatterns.length > 0;
-    const terms = useMatrix ? [] : await prisma.sensitiveTerm.findMany({ where: { enabled: true } });
+    const terms = useMatrix ? [] : await deps.sensitiveTermRepo.listEnabledTerms();
     const compiled = useMatrix
       ? []
       : terms.map((t) => ({
@@ -168,7 +166,7 @@ export async function runMachineReview({ prisma, req }) {
     }
 
     if (findings.length > 0) {
-      await prisma.machineReviewFinding.createMany({ data: findings });
+      await deps.machineReviewFindingWriteRepo.createManyFindings({ data: findings });
 
       const signals = findings.map((f) => ({
         isbn: task.isbn,
@@ -188,7 +186,7 @@ export async function runMachineReview({ prisma, req }) {
         source: "machine",
       }));
       if (signals.length > 0) {
-        await prisma.riskSignal.createMany({ data: signals });
+        await deps.riskSignalRepo.createManySignals({ data: signals });
       }
       if (tenantPatterns.length > 0) {
         const matched = matchTenantPatterns({
@@ -208,7 +206,7 @@ export async function runMachineReview({ prisma, req }) {
             },
             source: "machine",
           }));
-          await prisma.riskSignal.createMany({ data: patternSignals });
+          await deps.riskSignalRepo.createManySignals({ data: patternSignals });
         }
       }
     }
@@ -221,8 +219,8 @@ export async function runMachineReview({ prisma, req }) {
       },
     };
 
-    await prisma.machineReviewJob.update({
-      where: { id: job.id },
+    await deps.machineReviewJobWriteRepo.updateJob({
+      id: job.id,
       data: {
         status: "DONE",
         finishedAt: new Date(),
@@ -231,27 +229,35 @@ export async function runMachineReview({ prisma, req }) {
     });
 
     const machineResult = normalizeMachineResult(summary.totalHits || 0);
-    await prisma.reviewTask.update({
-      where: { id: task.id },
+    await deps.taskRepo.updateTask({
+      id: task.id,
       data: { machineResult },
     });
 
     let usageId = null;
     if (entitlement) {
-      usageId = await recordUsage({ req, serviceName: "MACHINE_REVIEW", mode: "run" });
+      usageId = await deps.meteringService.recordUsage({
+        req,
+        serviceName: "MACHINE_REVIEW",
+        mode: "run",
+      });
     } else {
-      const config = await ensureConfig(prisma);
-      await prisma.machineReviewConfig.update({
-        where: { id: config.id },
+      const config = await ensureConfig(deps);
+      await deps.machineReviewConfigRepo.updateById({
+        id: config.id,
         data: { usedCount: config.usedCount + 1 },
       });
-      usageId = await recordUsage({ req, serviceName: "MACHINE_REVIEW", mode: "run" });
+      usageId = await deps.meteringService.recordUsage({
+        req,
+        serviceName: "MACHINE_REVIEW",
+        mode: "run",
+      });
     }
 
     return { ok: true, jobId: job.id, summary: summaryPayload, machineResult, usageId };
   } catch (error) {
-    await prisma.machineReviewJob.update({
-      where: { id: job.id },
+    await deps.machineReviewJobWriteRepo.updateJob({
+      id: job.id,
       data: {
         status: "FAILED",
         finishedAt: new Date(),
@@ -259,8 +265,8 @@ export async function runMachineReview({ prisma, req }) {
       },
     });
 
-    await prisma.reviewTask.update({
-      where: { id: task.id },
+    await deps.taskRepo.updateTask({
+      id: task.id,
       data: { machineResult: "GRAY_2" },
     });
 

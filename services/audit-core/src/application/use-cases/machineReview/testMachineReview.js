@@ -1,10 +1,9 @@
 import {
-  computePatternsSnapshot,
   loadTenantPatternData,
   matchTenantPatterns,
 } from "../../../server/src/services/machineReviewPatterns.js";
 
-export async function testMachineReview({ req }) {
+export async function testMachineReview({ deps, req }) {
   const { segments, patternIds } = req.body || {};
   if (!Array.isArray(segments) || segments.length === 0) {
     return { status: 400, error: "segments are required" };
@@ -31,5 +30,6 @@ export async function testMachineReview({ req }) {
     },
   }));
 
+  void deps;
   return { ok: true, data: { signals, findings } };
 }
