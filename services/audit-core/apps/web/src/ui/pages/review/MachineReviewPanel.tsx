@@ -74,11 +74,23 @@ function parseJobSummary(summary: unknown) {
   return null
 }
 
+function resolveFindingSourceLabel(source?: string) {
+  const normalized = String(source || '').toUpperCase()
+  if (normalized.includes('PLATFORM') || normalized.includes('SYSTEM') || normalized.includes('ENHANCE')) {
+    return '系统增强'
+  }
+  return '用户规则'
+}
+
 export function MachineReviewPanel(props: MachineReviewPanelProps) {
   const buildTag = '2026-01-20-1720'
   console.warn(`BUILD_TAG=${buildTag}`)
   const [selectedTag, setSelectedTag] = useState<string | null>(null)
   const [selectedFinding, setSelectedFinding] = useState<MachineReviewFinding | null>(null)
+  const toast = (message: string, variant: 'success' | 'error' | 'info' = 'info') => {
+    window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }))
+  }
+  const isRunning = props.machineRunning
 
   const latestJob = props.machineJobs[0] || null
   const machineStatus = latestJob ? latestJob.status : props.machineRunning ? 'RUNNING' : 'NOT_RUN'
@@ -154,6 +166,19 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
     }
     return rows
   }, [activeFindingContext])
+  const copyEvidence = async () => {
+    if (!selectedFinding) return
+    const term = selectedFinding.term || '-'
+    const sourceLabel = resolveFindingSourceLabel(selectedFinding.source)
+    const contextText = props.segmentText || ''
+    const payload = `命中词：${term}\n来源：${sourceLabel}\n上下文：${contextText}`
+    try {
+      await navigator.clipboard.writeText(payload)
+      toast('证据已复制到剪贴板', 'success')
+    } catch {
+      toast('复制失败，请手动复制', 'error')
+    }
+  }
 
   useEffect(() => {
     if (!import.meta?.env?.DEV) return
@@ -228,53 +253,28 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
 
   return (
     <div className="card">
-      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="card-header">
         <div className="sectionTitle">机审结果 <span className="badge">BUILD_TAG={buildTag}</span></div>
-        <button className="ghostButton" onClick={props.onReuseMachineReview}>复用为人工结果（可编辑）</button>
+        <button className="btn btn-ghost" onClick={props.onReuseMachineReview}>复用为人工结果（可编辑）</button>
       </div>
+
       {props.machineRunErr && (
-        <div className="small" style={{ color: '#BF2600' }}>{props.machineRunErr}</div>
+        <div className="alert alert-error">{props.machineRunErr}</div>
       )}
-      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-        <div className="small">
-          状态：{machineStatus === 'NOT_RUN' ? '尚未运行' : machineStatus}
-          {latestJob ? ` · 触发人 ${latestJob.triggeredBy}` : ''}
-        </div>
-        {machineStatus === 'NOT_RUN' && (
-          <button onClick={props.onRunMachineReview} disabled={!props.canRunMachineReview || props.machineRunning}>
-            运行机审
-          </button>
-        )}
-      </div>
       {props.patternSnapshotErr && (
-        <div className="small" style={{ color: '#BF2600', marginBottom: 8 }}>{props.patternSnapshotErr}</div>
+        <div className="alert alert-warning">{props.patternSnapshotErr}</div>
       )}
       {props.patternSnapshotStatus === 'failed' && (
-        <div
-          className="small"
-          style={{
-            color: '#7A4B00',
-            background: '#FFF4E5',
-            border: '1px solid #FFB020',
-            borderRadius: 8,
-            padding: '8px 10px',
-            marginBottom: 8,
-          }}
-        >
-          规则快照加载失败，已进入降级模式（不影响本次机审结果）
-        </div>
+        <div className="alert alert-warning">规则快照加载失败，已进入降级模式（不影响本次机审结果）</div>
       )}
       {diagnostics.length > 0 && (
-        <details
-          className="softPanel"
-          style={{ background: '#FFF3F0', border: '1px solid #FFBDAD', marginBottom: 12 }}
-        >
-          <summary className="small" style={{ color: '#BF2600', fontWeight: 600 }}>
+        <details className="softPanel" style={{ marginBottom: 12 }}>
+          <summary className="small" style={{ fontWeight: 600 }}>
             检测到异常 finding/highlight，已自动跳过 {diagnostics.length} 条（点开查看）
           </summary>
           <div style={{ marginTop: 8, display: 'grid', gap: 6 }}>
             {diagnostics.map((issue) => (
-              <div key={`${issue.id}`} className="small" style={{ color: '#5E6C84' }}>
+              <div key={`${issue.id}`} className="small muted">
                 id: {issue.id} · {issue.issue}
               </div>
             ))}
@@ -282,160 +282,170 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
         </details>
       )}
       {isSnapshotStale && (
-        <div
-          className="row"
-          style={{
-            background: '#FFF4E5',
-            border: '1px solid #FFB020',
-            borderRadius: 8,
-            padding: '10px 12px',
-            marginBottom: 12,
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          <div className="small" style={{ color: '#B54708', fontWeight: 600 }}>
-            ⚠️ 规则已更新，结果可能过期
-          </div>
+        <div className="alert alert-warning" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>⚠️ 规则已更新，结果可能过期</span>
           <button
-            className="primary"
+            className={`btn btn-primary ${isRunning ? 'is-loading' : ''}`}
             onClick={props.onRunMachineReview}
-            disabled={!props.canRunMachineReview || props.machineRunning}
+            disabled={!props.canRunMachineReview || isRunning}
           >
             按最新规则重跑
           </button>
         </div>
       )}
 
-      {props.signalsLoading && <div className="small muted">正在加载 Signals...</div>}
-      {props.signalsErr && <div className="small" style={{ color: '#BF2600' }}>{props.signalsErr}</div>}
-      {!props.signalsLoading && !props.signalsErr && sortedSignals.length === 0 && (
-        <div className="small muted">暂无 Tenant Pattern 信号。</div>
-      )}
-      {sortedSignals.length > 0 && (
-        <div style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
-          {sortedSignals.map((signal) => (
-            <button
-              key={signal.tag}
-              className={`tab ${selectedTag === signal.tag ? 'active' : ''}`}
-              onClick={() => setSelectedTag((prev) => (prev === signal.tag ? null : signal.tag))}
-              style={{ textAlign: 'left' }}
-            >
-              <div style={{ fontWeight: 600 }}>{signal.tag}</div>
-              <div className="small muted">累计分数 {signal.scoreTotal} · 命中 {signal.count}</div>
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="subTitle">Findings</div>
-      {props.findingsLoading && <div className="small muted">正在加载 Findings...</div>}
-      {props.findingsErr && <div className="small" style={{ color: '#BF2600' }}>{props.findingsErr}</div>}
-      {allowRenderFindings && !props.findingsErr && findings.length === 0 && (
-        <div className="small muted">暂无匹配的机审命中。</div>
-      )}
-      {!allowRenderFindings && (
-        <div className="small muted">Findings 加载中...</div>
-      )}
-      {allowRenderFindings && findings.length > 0 && (
-        <div style={{ display: 'grid', gap: 8 }}>
-          {findings.map((finding) => {
-            const context = parseMachineContext(finding.context)
-            const score = context?.score ?? '-'
-            const patternName = context?.patternName ?? finding.variant ?? '-'
-            return (
-              <button
-                key={finding?.id ?? `finding-${finding?.term ?? 'unknown'}`}
-                className={`tab ${selectedFinding?.id === finding.id ? 'active' : ''}`}
-                onClick={() => setSelectedFinding(finding)}
-                style={{ textAlign: 'left' }}
-              >
-                <div style={{ fontWeight: 600 }}>{finding.category}</div>
-                <div className="small muted">Pattern：{patternName}</div>
-                <div className="small muted">
-                  Term：{finding?.term ?? '-'} · Score：{score}
-                  {context?.suppressed ? (
-                    <span
-                      style={{
-                        marginLeft: 8,
-                        padding: '2px 6px',
-                        borderRadius: 999,
-                        background: '#EBECF0',
-                        color: '#5E6C84',
-                        fontSize: 12,
-                        fontWeight: 600,
-                      }}
-                    >
-                      已排除
-                    </span>
-                  ) : null}
-                </div>
-                {context?.suppressed && context?.suppressedReason ? (
-                  <details style={{ marginTop: 6 }}>
-                    <summary className="small muted">查看排除原因</summary>
-                    <div className="small" style={{ marginTop: 4, color: '#5E6C84' }}>
-                      {context.suppressedReason}
-                    </div>
-                  </details>
-                ) : null}
-              </button>
-            )
-          })}
-        </div>
-      )}
-
-      <div className="card" style={{ background: '#F7F8FA', marginTop: 12 }}>
-        <div className="subTitle">本次机审文本</div>
-        {!selectedFinding && (
-          <div className="small muted">请选择一条 finding 查看详情。</div>
-        )}
-        {selectedFinding && (
-          <>
-            <div className="small" style={{ lineHeight: 1.6 }}>
-              {renderHighlightedText(
-                props.segmentText || '',
-                highlightResult.highlights
+      <div className="machine-review-layout">
+        <aside className="machine-review-panel">
+          <div>
+            <div className="small muted">任务状态</div>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <div className="small">
+                {machineStatus === 'NOT_RUN' ? '尚未运行' : machineStatus}
+                {latestJob ? ` · 触发人 ${latestJob.triggeredBy}` : ''}
+              </div>
+              {machineStatus === 'NOT_RUN' && (
+                <button className={`btn btn-secondary ${isRunning ? 'is-loading' : ''}`} onClick={props.onRunMachineReview} disabled={!props.canRunMachineReview || isRunning}>
+                  运行机审
+                </button>
               )}
             </div>
-            {highlightResult.missingCoordinates && (
-              <div className="small" style={{ marginTop: 8, color: '#8C8C8C' }}>
-                缺少定位坐标，已降级为纯文本展示。
-              </div>
+          </div>
+
+          <div>
+            <div className="subTitle">筛选标签</div>
+            {props.signalsLoading && <div className="small muted">正在加载信号...</div>}
+            {props.signalsErr && <div className="alert alert-error">{props.signalsErr}</div>}
+            {!props.signalsLoading && !props.signalsErr && sortedSignals.length === 0 && (
+              <div className="small muted">暂无信号</div>
             )}
-            {activeFindingContext?.suppressed ? (
-              <div className="small" style={{ marginTop: 8, color: '#5E6C84' }}>
-                已排除：{activeFindingContext.suppressedReason || '未提供原因'}
-              </div>
-            ) : null}
-            {parameterRows.length > 0 ? (
-              <div style={{ marginTop: 8 }}>
-                <div className="small muted">规则参数</div>
-                {parameterRows.map((row) => (
-                  <div key={row.label} className="small">
-                    {row.label}：{row.value}
-                  </div>
+            {sortedSignals.length > 0 && (
+              <div style={{ display: 'grid', gap: 8 }}>
+                {sortedSignals.map((signal) => (
+                  <button
+                    key={signal.tag}
+                    className={`tab ${selectedTag === signal.tag ? 'active' : ''}`}
+                    onClick={() => setSelectedTag((prev) => (prev === signal.tag ? null : signal.tag))}
+                    style={{ textAlign: 'left' }}
+                  >
+                    <div style={{ fontWeight: 600 }}>{signal.tag}</div>
+                    <div className="small muted">累计分数 {signal.scoreTotal} · 命中 {signal.count}</div>
+                  </button>
                 ))}
               </div>
-            ) : null}
-            {activeFindingContext?.highlights?.length ? (
-              <div style={{ marginTop: 8 }}>
-                <div className="small muted">高亮详情</div>
-                {activeFindingContext.highlights
-                  .filter((hit) => hit && typeof hit.term === 'string')
-                  .map((hit, index) => {
-                    const start = typeof hit?.start === 'number' ? hit.start : '-'
-                    const end = typeof hit?.end === 'number' ? hit.end : '-'
-                    return (
-                      <div key={`${hit?.term ?? 'unknown'}-${index}`} className="small">
-                        {hit?.term ?? '-'} · {start}-{end}
+            )}
+          </div>
+        </aside>
+
+        <div style={{ display: 'grid', gap: 12 }}>
+          <div>
+            <div className="subTitle">命中列表</div>
+            {props.findingsLoading && <div className="small muted">正在加载命中...</div>}
+            {props.findingsErr && <div className="alert alert-error">{props.findingsErr}</div>}
+            {allowRenderFindings && !props.findingsErr && findings.length === 0 && (
+              <div className="empty-state">暂无匹配的机审命中</div>
+            )}
+            {!allowRenderFindings && (
+              <div className="small muted">命中加载中...</div>
+            )}
+            {allowRenderFindings && findings.length > 0 && (
+              <div style={{ display: 'grid', gap: 8 }}>
+                {findings.map((finding) => {
+                  const context = parseMachineContext(finding.context)
+                  const score = context?.score ?? '-'
+                  const patternName = context?.patternName ?? finding.variant ?? '-'
+                  const sourceLabel = resolveFindingSourceLabel(finding.source)
+                  return (
+                    <button
+                      key={finding?.id ?? `finding-${finding?.term ?? 'unknown'}`}
+                      className={`finding-card ${selectedFinding?.id === finding.id ? 'is-active' : ''}`}
+                      onClick={() => setSelectedFinding(finding)}
+                    >
+                      <div style={{ fontWeight: 600 }}>{finding.category}</div>
+                      <div className="finding-meta">
+                        <span>来源：{sourceLabel}</span>
+                        <span>Pattern：{patternName}</span>
+                        <span>Score：{score}</span>
                       </div>
-                    )
-                  })}
+                      <div className="small muted">
+                        命中词：{finding?.term ?? '-'}
+                        {context?.suppressed ? <span className="badge">已排除</span> : null}
+                      </div>
+                      {context?.suppressed && context?.suppressedReason ? (
+                        <details>
+                          <summary className="small muted">查看排除原因</summary>
+                          <div className="small muted">{context.suppressedReason}</div>
+                        </details>
+                      ) : null}
+                    </button>
+                  )
+                })}
               </div>
-            ) : null}
-          </>
-        )}
+            )}
+          </div>
+
+          <div className="card" style={{ background: '#F8FAFC' }}>
+            <div className="subTitle">命中详情</div>
+            {!selectedFinding && (
+              <div className="small muted">请选择一条命中查看详情。</div>
+            )}
+            {selectedFinding && (
+              <>
+                <div className="small" style={{ lineHeight: 1.6 }}>
+                  {renderHighlightedText(
+                    props.segmentText || '',
+                    highlightResult.highlights
+                  )}
+                </div>
+                <div className="row" style={{ marginTop: 8, justifyContent: 'space-between' }}>
+                  <div className="small muted">来源：{resolveFindingSourceLabel(selectedFinding.source)}</div>
+                  <button className="btn btn-ghost" onClick={copyEvidence}>复制证据</button>
+                </div>
+                <details style={{ marginTop: 8 }}>
+                  <summary className="small muted">展开上下文</summary>
+                  <div className="small" style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>
+                    {props.segmentText || '暂无上下文'}
+                  </div>
+                </details>
+                {highlightResult.missingCoordinates && (
+                  <div className="small muted" style={{ marginTop: 8 }}>
+                    缺少定位坐标，已降级为纯文本展示。
+                  </div>
+                )}
+                {activeFindingContext?.suppressed ? (
+                  <div className="small muted" style={{ marginTop: 8 }}>
+                    已排除：{activeFindingContext.suppressedReason || '未提供原因'}
+                  </div>
+                ) : null}
+                {parameterRows.length > 0 ? (
+                  <div style={{ marginTop: 8 }}>
+                    <div className="small muted">规则参数</div>
+                    {parameterRows.map((row) => (
+                      <div key={row.label} className="small">
+                        {row.label}：{row.value}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {activeFindingContext?.highlights?.length ? (
+                  <div style={{ marginTop: 8 }}>
+                    <div className="small muted">高亮详情</div>
+                    {activeFindingContext.highlights
+                      .filter((hit) => hit && typeof hit.term === 'string')
+                      .map((hit, index) => {
+                        const start = typeof hit?.start === 'number' ? hit.start : '-'
+                        const end = typeof hit?.end === 'number' ? hit.end : '-'
+                        return (
+                          <div key={`${hit?.term ?? 'unknown'}-${index}`} className="small">
+                            {hit?.term ?? '-'} · {start}-{end}
+                          </div>
+                        )
+                      })}
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   )

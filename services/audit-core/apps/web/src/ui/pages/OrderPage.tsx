@@ -36,6 +36,9 @@ export function OrderPage() {
   const [editRecord, setEditRecord] = useState<RecordItem | null>(null)
 
   const fileRef = useRef<HTMLInputElement | null>(null)
+  const toast = (message: string, variant: 'success' | 'error' | 'info' = 'info') => {
+    window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }))
+  }
 
   useEffect(() => {
     setPage(1)
@@ -82,25 +85,25 @@ export function OrderPage() {
     }
   }
 
-function toggleOne(id: number, checked: boolean) {
-  setSelectedIds((prev) => ({ ...prev, [String(id)]: checked }))
-}
+  function toggleOne(id: number, checked: boolean) {
+    setSelectedIds((prev) => ({ ...prev, [String(id)]: checked }))
+  }
 
-function isSelected(id: number) {
-  return !!selectedIds[String(id)]
-}
+  function isSelected(id: number) {
+    return !!selectedIds[String(id)]
+  }
 
-function selectedCount() {
-  return Object.values(selectedIds).filter(Boolean).length
-}
+  function selectedCount() {
+    return Object.values(selectedIds).filter(Boolean).length
+  }
 
-function toggleAllOnPage(ids: number[], checked: boolean) {
-  setSelectedIds((prev) => {
-    const next = { ...prev }
-    for (const id of ids) next[String(id)] = checked
-    return next
-  })
-}
+  function toggleAllOnPage(ids: number[], checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = { ...prev }
+      for (const id of ids) next[String(id)] = checked
+      return next
+    })
+  }
 
   async function load() {
     setLoading(true)
@@ -130,7 +133,7 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
 
   async function downloadTemplate() {
     if (!source) {
-      alert('请先选择任务来源')
+      toast('请先选择任务来源', 'error')
       return
     }
     const taskType = resolveTaskType(source)
@@ -143,14 +146,14 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
     e.target.value = ''
     if (!f) return
     if (!source) {
-      alert('请先选择任务来源')
+      toast('请先选择任务来源', 'error')
       return
     }
     const taskType = resolveTaskType(source)
     const form = new FormData()
     form.append('file', f)
     const resp = await apiUpload<any>(`/api/import/tasks?taskType=${taskType}&source=${source}`, form)
-    alert(`导入完成：新增 ${resp.created}，跳过 ${resp.skipped}，错误 ${resp.errorCount}`)
+    toast(`导入完成：新增 ${resp.created}，跳过 ${resp.skipped}，错误 ${resp.errorCount}`, 'success')
     await load()
   }
 
@@ -170,106 +173,122 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
     if (ids) q.set('ids', ids)
     const name = `审读结果_${new Date().toISOString().slice(0, 10)}.xlsx`
     await apiDownload(`/api/records/export?${q.toString()}`, name)
+    toast('审读结果已导出', 'success')
   }
 
   return (
-    <div>
-      <div className="card">
-        <div className="row" style={{ justifyContent: 'space-between' }}>
-          <div>
-            <div style={{ fontSize: 18, fontWeight: 700 }}>待审任务</div>
-            <div className="small">待审读 / 已审读</div>
-          </div>
-          <div className="row">
-            {canImport && tab !== 'DONE' ? (
-              <>
-                <button onClick={downloadTemplate}>下载导入模板</button>
-                <button className="primary" onClick={() => fileRef.current?.click()}>导入审读任务（支持csv/excel格式）</button>
-                <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={onPickFile} />
-              </>
-            ) : null}
-            <button onClick={() => nav('/app/physical?tab=OPS')}>实物审读</button>
-            {tab === 'DONE' ? (
-              <button className="primary" onClick={exportDone}>导出审读结果{selectedCount() ? `（已选 ${selectedCount()} 条）` : ``}</button>
-            ) : null}
-            <button onClick={load}>刷新</button>
-          </div>
+    <div className="page">
+      <div className="page-header">
+        <div>
+          <div className="page-title">待审任务</div>
+          <div className="small muted">待审读 / 已审读</div>
         </div>
-
-        <div className="tabs" style={{ marginTop: 12 }}>
-          <button className={`tab ${tab === 'PENDING' ? 'active' : ''}`} onClick={() => setSp({ tab: 'PENDING', source, taskType })}>
-            待审读
-          </button>
-          <button className={`tab ${tab === 'DONE' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', source, taskType })}>
-            已审读
-          </button>
+        <div className="page-actions">
+          {canImport && tab !== 'DONE' ? (
+            <>
+              <button className="btn btn-secondary" onClick={downloadTemplate} disabled={loading}>下载导入模板</button>
+              <button className={`btn btn-primary ${loading ? 'is-loading' : ''}`} onClick={() => fileRef.current?.click()} disabled={loading}>导入审读任务（支持csv/excel格式）</button>
+              <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={onPickFile} />
+            </>
+          ) : null}
+          <button className="btn btn-ghost" onClick={() => nav('/app/physical?tab=OPS')}>实物审读</button>
+          {tab === 'DONE' ? (
+            <button className={`btn btn-primary ${loading ? 'is-loading' : ''}`} onClick={exportDone} disabled={loading}>导出审读结果{selectedCount() ? `（已选 ${selectedCount()} 条）` : ``}</button>
+          ) : null}
+          <button className={`btn btn-ghost ${loading ? 'is-loading' : ''}`} onClick={load} disabled={loading}>刷新</button>
         </div>
-
-        <div className="row" style={{ marginTop: 8 }}>
-          <input placeholder="ISBN" value={isbn} onChange={(e) => setIsbn(e.target.value)} />
-          <input placeholder="书名" value={title} onChange={(e) => setTitle(e.target.value)} />
-          <input placeholder="作者" value={author} onChange={(e) => setAuthor(e.target.value)} />
-          <input placeholder="出版社" value={publisher} onChange={(e) => setPublisher(e.target.value)} />
-          <select
-            value={taskType}
-            onChange={(e) => {
-              const next = e.target.value
-              const nextSource = next === 'PHYSICAL' ? '' : source
-              if (next === 'PHYSICAL') setSource('')
-              setTaskType(next)
-              setSp({ tab, scope, mine, source: nextSource, taskType: next })
-            }}
-          >
-            <option value="">全部类型</option>
-            <option value="ORDER">订单</option>
-            <option value="PHYSICAL">实物</option>
-          </select>
-          <select
-            value={source}
-            onChange={(e) => {
-              const next = e.target.value
-              const nextTaskType = next ? 'ORDER' : taskType
-              setSource(next)
-              if (nextTaskType !== taskType) setTaskType(nextTaskType)
-              setSp({ tab, scope, mine, source: next, taskType: nextTaskType })
-            }}
-          >
-            <option value="">全部来源</option>
-            <option value="RBS">RBS</option>
-            <option value="ERP">ERP</option>
-          </select>
-          <button className="primary" onClick={() => { setPage(1); load() }}>搜索</button>
-          <button onClick={() => {
-            setIsbn('')
-            setTitle('')
-            setAuthor('')
-            setPublisher('')
-            setSource('')
-            setTaskType('')
-            setPage(1)
-            setSp({ tab, scope, mine, source: '', taskType: '' })
-          }}>重置</button>
-        </div>
-
-        {tab === 'DONE' ? (
-          <div className="row" style={{ marginTop: 8 }}>
-            <button className={`tab ${scope === 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope: 'month', mine, source, taskType })}>本月</button>
-            <button className={`tab ${scope !== 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', mine, source, taskType })}>全部</button>
-            <button className={`tab ${mine === '1' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope, mine: mine === '1' ? '' : '1', source, taskType })}>只看我</button>
-          </div>
-        ) : null}
       </div>
 
       <div className="card">
-        {loading && <div className="small">加载中…</div>}
+        <div className="card-header">
+          <div className="tabs" style={{ marginBottom: 0 }}>
+            <button className={`tab ${tab === 'PENDING' ? 'active' : ''}`} onClick={() => setSp({ tab: 'PENDING', source, taskType })}>
+              待审读
+            </button>
+            <button className={`tab ${tab === 'DONE' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', source, taskType })}>
+              已审读
+            </button>
+          </div>
+          <div className="small muted">支持 ISBN/书名/作者/出版社筛选</div>
+        </div>
+
+        <div className="card-body">
+          <div className="table-filter-bar">
+            <input className="input" placeholder="ISBN" value={isbn} onChange={(e) => setIsbn(e.target.value)} />
+            <input className="input" placeholder="书名" value={title} onChange={(e) => setTitle(e.target.value)} />
+            <input className="input" placeholder="作者" value={author} onChange={(e) => setAuthor(e.target.value)} />
+            <input className="input" placeholder="出版社" value={publisher} onChange={(e) => setPublisher(e.target.value)} />
+            <select
+              className="select"
+              value={taskType}
+              onChange={(e) => {
+                const next = e.target.value
+                const nextSource = next === 'PHYSICAL' ? '' : source
+                if (next === 'PHYSICAL') setSource('')
+                setTaskType(next)
+                setSp({ tab, scope, mine, source: nextSource, taskType: next })
+              }}
+            >
+              <option value="">全部类型</option>
+              <option value="ORDER">订单</option>
+              <option value="PHYSICAL">实物</option>
+            </select>
+            <select
+              className="select"
+              value={source}
+              onChange={(e) => {
+                const next = e.target.value
+                const nextTaskType = next ? 'ORDER' : taskType
+                setSource(next)
+                if (nextTaskType !== taskType) setTaskType(nextTaskType)
+                setSp({ tab, scope, mine, source: next, taskType: nextTaskType })
+              }}
+            >
+              <option value="">全部来源</option>
+              <option value="RBS">RBS</option>
+              <option value="ERP">ERP</option>
+            </select>
+            <button className={`btn btn-primary ${loading ? 'is-loading' : ''}`} onClick={() => { setPage(1); load() }} disabled={loading}>搜索</button>
+            <button className="btn btn-ghost" onClick={() => {
+              setIsbn('')
+              setTitle('')
+              setAuthor('')
+              setPublisher('')
+              setSource('')
+              setTaskType('')
+              setPage(1)
+              setSp({ tab, scope, mine, source: '', taskType: '' })
+            }}
+            >
+              重置
+            </button>
+          </div>
+
+          {tab === 'DONE' ? (
+            <div className="row">
+              <button className={`tab ${scope === 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope: 'month', mine, source, taskType })}>本月</button>
+              <button className={`tab ${scope !== 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', mine, source, taskType })}>全部</button>
+              <button className={`tab ${mine === '1' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope, mine: mine === '1' ? '' : '1', source, taskType })}>只看我</button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div className="sectionTitle">任务列表</div>
+          <div className="small muted">{loading ? '加载中…' : '按时间排序显示最新任务'}</div>
+        </div>
 
         {tab !== 'DONE' && data && (
           <>
-            <table>
+            <table className="table table-row-hover">
               <thead>
                 <tr>
                   <th>任务类型</th>
                   <th>任务来源</th>
+                  <th>状态</th>
+                  <th>风险计数</th>
                   <th>ISBN</th>
                   <th>书名</th>
                   <th>作者</th>
@@ -282,12 +301,14 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
                   <tr key={t.id}>
                     <td><span className="badge">{t.taskType === 'PHYSICAL' ? '实物' : '订单'}</span></td>
                     <td><span className="badge">{t.source}</span></td>
+                    <td><span className="badge status">{t.status === 'IN_PROGRESS' ? '审读中' : '待审读'}</span></td>
+                    <td><span className="badge risk">{t.machineResult ? '1' : '0'}</span></td>
                     <td>{t.isbn}</td>
                     <td>{t.book?.title || '-'}</td>
                     <td>{t.book?.author || '-'}</td>
                     <td>{t.book?.publisher || '-'}</td>
                     <td>
-                      <button className="primary" onClick={() => nav(`/app/review/${t.id}`)}>去审读</button>
+                      <button className="btn btn-primary" onClick={() => nav(`/app/review/${t.id}`)}>去审读</button>
                     </td>
                   </tr>
                 ))}
@@ -299,7 +320,7 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
 
         {tab === 'DONE' && done && (
           <>
-            <table>
+            <table className="table table-row-hover">
               <thead>
                 <tr>
                   <th style={{ width: 36 }}>
@@ -331,18 +352,32 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
                     <td>{r.book?.title || '-'}</td>
                     <td><span className="badge">{r.taskType === 'PHYSICAL' ? '实物' : '订单'}</span></td>
                     <td><span className="badge">{r.source}</span></td>
-                    <td><span className="badge">{r.humanResult}</span></td>
+                    <td><span className="badge risk">{r.humanResult}</span></td>
                     <td><span className="badge">{r.decision || '-'}</span></td>
                     <td><span className="badge">{r.passType}</span></td>
                     <td>{r.reviewer}</td>
                     <td>{new Date(r.createdAt).toLocaleString()}</td>
-                    <td><button onClick={() => setEditRecord(r)}>修改</button></td>
+                    <td><button className="btn btn-ghost" onClick={() => setEditRecord(r)}>修改</button></td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <Pager page={done.page} pageSize={done.pageSize} total={done.total} onPage={setPage} />
           </>
+        )}
+
+        {!loading && tab !== 'DONE' && data && data.items.length === 0 && (
+          <div className="table-empty">暂无待审任务</div>
+        )}
+        {!loading && tab === 'DONE' && done && done.items.length === 0 && (
+          <div className="table-empty">暂无已审读记录</div>
+        )}
+        {loading && (
+          <div style={{ display: 'grid', gap: 10 }}>
+            <div className="skeleton-line" />
+            <div className="skeleton-line" />
+            <div className="skeleton-block" />
+          </div>
         )}
       </div>
 
@@ -366,9 +401,9 @@ function Pager(props: { page: number; pageSize: number; total: number; onPage: (
     <div className="row" style={{ justifyContent: 'space-between', marginTop: 10 }}>
       <div className="small">共 {props.total} 条</div>
       <div className="row">
-        <button disabled={props.page <= 1} onClick={() => props.onPage(props.page - 1)}>上一页</button>
+        <button className="btn btn-ghost" disabled={props.page <= 1} onClick={() => props.onPage(props.page - 1)}>上一页</button>
         <div className="small">{props.page} / {maxPage}</div>
-        <button disabled={props.page >= maxPage} onClick={() => props.onPage(props.page + 1)}>下一页</button>
+        <button className="btn btn-ghost" disabled={props.page >= maxPage} onClick={() => props.onPage(props.page + 1)}>下一页</button>
       </div>
     </div>
   )
