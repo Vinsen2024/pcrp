@@ -11,6 +11,7 @@ import { createMachineReviewFindingWriteRepo } from "./machineReviewFindingWrite
 import { createMachineReviewJobWriteRepo } from "./machineReviewJobWriteRepo.prisma.js";
 import { createPlatformMatrixRepo } from "./platformMatrixRepo.prisma.js";
 import { createRecordRepo } from "./recordRepo.prisma.js";
+import { createReviewRecordRepo } from "./reviewRecordRepo.prisma.js";
 import { createRiskSignalRepo } from "./riskSignalRepo.prisma.js";
 import { createSensitiveTermRepo } from "./sensitiveTermRepo.prisma.js";
 import { createSignalRepo } from "./signalRepo.prisma.js";
@@ -26,6 +27,7 @@ export function createPrismaRepos(prisma) {
   const dictRepo = createDictRepo(prisma);
   const taskRepo = createTaskRepo(prisma);
   const recordRepo = createRecordRepo(prisma);
+  const reviewRecordRepo = createReviewRecordRepo(prisma);
   const attachmentRepo = createAttachmentRepo(prisma);
   const decisionRepo = createDecisionRepo(prisma);
   const signalRepo = createSignalRepo(prisma);
@@ -50,6 +52,7 @@ export function createPrismaRepos(prisma) {
     dictRepo,
     taskRepo,
     recordRepo,
+    reviewRecordRepo,
     attachmentRepo,
     decisionRepo,
     signalRepo,
