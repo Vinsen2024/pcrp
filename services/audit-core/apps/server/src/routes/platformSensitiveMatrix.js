@@ -4,6 +4,32 @@ import { requireRole } from "../middleware/auth.js";
 
 const router = express.Router();
 
+async function resolveActiveVersion({ tenantCode }) {
+  const assignment = tenantCode
+    ? await prisma.platformSensitiveAssignment.findFirst({
+        where: { tenantId: tenantCode },
+        include: { publish: true },
+      })
+    : null;
+  const publish = assignment?.publish
+    || await prisma.platformSensitivePublish.findFirst({ where: { active: true } });
+  if (!publish) return null;
+
+  return {
+    publishId: publish.id,
+    version: publish.version,
+    ruleVersion: `platform-${publish.version}`,
+    publishedAt: publish.publishedAt ?? publish.createdAt,
+    distributedAt: assignment?.createdAt ?? null,
+  };
+}
+
+router.get("/active-version", async (req, res) => {
+  const tenantCode = String(req.user?.tenantCode || "");
+  const activeVersion = await resolveActiveVersion({ tenantCode });
+  res.json({ activeVersion });
+});
+
 router.use(requireRole("ADMIN"));
 
 function normalizeTerms(body) {
@@ -185,6 +211,50 @@ router.get("/publishes", async (_req, res) => {
       },
     },
   });
+});
+
+router.get("/records", async (req, res) => {
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+  const [publishes, assignments] = await Promise.all([
+    prisma.platformSensitivePublish.findMany({
+      orderBy: [{ createdAt: "desc" }],
+      take: limit,
+    }),
+    prisma.platformSensitiveAssignment.findMany({
+      orderBy: [{ createdAt: "desc" }],
+      take: limit,
+      include: { publish: true },
+    }),
+  ]);
+
+  const records = [
+    ...publishes.map((item) => ({
+      id: `publish-${item.id}`,
+      type: "PUBLISH",
+      status: item ? "SUCCESS" : "FAILED",
+      version: item.version,
+      note: item.note,
+      tenantId: null,
+      operator: null,
+      createdAt: item.createdAt,
+      occurredAt: item.publishedAt ?? item.createdAt,
+    })),
+    ...assignments.map((item) => ({
+      id: `distribute-${item.id}`,
+      type: "DISTRIBUTE",
+      status: item ? "SUCCESS" : "FAILED",
+      version: item.publish?.version ?? null,
+      note: null,
+      tenantId: item.tenantId,
+      operator: null,
+      createdAt: item.createdAt,
+      occurredAt: item.createdAt,
+    })),
+  ]
+    .sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime())
+    .slice(0, limit);
+
+  res.json({ items: records });
 });
 
 router.post("/publish", async (req, res) => {

@@ -12,16 +12,6 @@ type PlatformMachineReviewConfig = {
   lastDistributedAt?: string | null
 }
 
-type PlatformMachineReviewConfig = {
-  enabled: boolean
-  defaultSlop: number
-  publishedOnly: boolean
-  featureName: string
-  activeVersion?: string | null
-  lastPublishedAt?: string | null
-  lastDistributedAt?: string | null
-}
-
 const emptyAiConfig: AiConfig = {
   apiUrl: '',
   apiKey: '',
@@ -45,9 +35,11 @@ export function ConfigCenterPage() {
   const [aiConfig, setAiConfig] = useState<AiConfig>(emptyAiConfig)
   const [machineConfig, setMachineConfig] = useState<MachineReviewConfig>(defaultMachineConfig)
   const [platformConfig, setPlatformConfig] = useState<PlatformMachineReviewConfig | null>(null)
+  const [platformEntitlement, setPlatformEntitlement] = useState<TenantEntitlement | null>(null)
   const [loadingAi, setLoadingAi] = useState(true)
   const [loadingMachine, setLoadingMachine] = useState(true)
   const [loadingPlatform, setLoadingPlatform] = useState(true)
+  const [loadingPlatformEntitlement, setLoadingPlatformEntitlement] = useState(true)
   const [savingAi, setSavingAi] = useState(false)
   const [savingMachine, setSavingMachine] = useState(false)
   const [err, setErr] = useState('')
@@ -107,6 +99,28 @@ export function ConfigCenterPage() {
       }
     }
     loadPlatformConfig()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadPlatformEntitlement() {
+      setLoadingPlatformEntitlement(true)
+      try {
+        const resp = await apiGet<EntitlementsResponse>('/api/entitlements')
+        if (!cancelled) {
+          const match = resp.entitlements.find((item) => item.feature === 'PLATFORM_MACHINE_REVIEW') || null
+          setPlatformEntitlement(match)
+        }
+      } catch {
+        if (!cancelled) setPlatformEntitlement(null)
+      } finally {
+        if (!cancelled) setLoadingPlatformEntitlement(false)
+      }
+    }
+    loadPlatformEntitlement()
     return () => {
       cancelled = true
     }
@@ -307,10 +321,22 @@ export function ConfigCenterPage() {
           {loadingPlatform && <div className="small" style={{ marginTop: 8 }}>加载中…</div>}
           {!loadingPlatform && (
             <div className="configGrid" style={{ marginTop: 12 }}>
+              {platformEntitlement && (
+                <div>
+                  <div className="small">租户开通</div>
+                  <input value={platformEntitlement.enabled ? '已开通' : '未开通'} readOnly />
+                </div>
+              )}
               <div>
                 <div className="small">接口启用</div>
                 <input value={platformConfig ? (platformConfig.enabled ? '启用' : '停用') : '-'} readOnly />
               </div>
+              {platformEntitlement && (
+                <div>
+                  <div className="small">配额 / 已用</div>
+                  <input value={`${platformEntitlement.quota} / ${platformEntitlement.usedCount}`} readOnly />
+                </div>
+              )}
               <div>
                 <div className="small">默认 Slop</div>
                 <input value={platformConfig?.defaultSlop ?? '-'} readOnly />
@@ -335,6 +361,11 @@ export function ConfigCenterPage() {
                 <div className="small">最近分发</div>
                 <input value={platformConfig?.lastDistributedAt ? new Date(platformConfig.lastDistributedAt).toLocaleString() : '-'} readOnly />
               </div>
+            </div>
+          )}
+          {!loadingPlatformEntitlement && !platformEntitlement && (
+            <div className="small" style={{ marginTop: 8 }}>
+              当前页面未加载租户 entitlement（可能为运营后台视图）。
             </div>
           )}
         </div>

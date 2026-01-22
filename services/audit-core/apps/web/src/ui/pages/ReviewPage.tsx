@@ -168,6 +168,10 @@ export function ReviewPage() {
             findings={review.platformFindings}
             findingsLoading={review.machineFindingsLoading}
             signalsLoading={review.signalsLoading}
+            reviewAt={review.platformMachineReviewAt}
+            ruleVersion={review.platformMachineRuleVersion}
+            activeVersion={review.platformActiveVersion}
+            chargeMsg={review.platformMachineChargeMsg}
           />
           <ReviewHistoryPanel history={review.history} historyErr={review.historyErr} />
         </div>

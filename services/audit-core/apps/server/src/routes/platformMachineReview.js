@@ -5,8 +5,7 @@ import { requireEntitlement } from "../middleware/feature.js";
 import { recordUsage } from "../services/metering.js";
 
 const router = express.Router();
-
-router.use(requireEntitlement("PLATFORM_MACHINE_REVIEW"));
+const BILLING_WINDOW_MS = 60 * 1000;
 
 function toInt(value, fallback) {
   const n = Number(value);
@@ -136,7 +135,7 @@ function buildSignals({ findings, isbn }) {
   }));
 }
 
-async function loadPlatformMatrixGroups(tenantCode) {
+async function resolveActiveVersion(tenantCode) {
   const assignment = tenantCode
     ? await prisma.platformSensitiveAssignment.findFirst({
         where: { tenantId: tenantCode },
@@ -145,13 +144,26 @@ async function loadPlatformMatrixGroups(tenantCode) {
     : null;
   const publish = assignment?.publish
     || await prisma.platformSensitivePublish.findFirst({ where: { active: true } });
-  if (!publish) return { groups: [], version: null };
+  if (!publish) return null;
+
+  return {
+    publishId: publish.id,
+    version: publish.version,
+    ruleVersion: `platform-${publish.version}`,
+    publishedAt: publish.publishedAt ?? publish.createdAt,
+    distributedAt: assignment?.createdAt ?? null,
+  };
+}
+
+async function loadPlatformMatrixGroups(tenantCode) {
+  const activeVersion = await resolveActiveVersion(tenantCode);
+  if (!activeVersion) return { groups: [], activeVersion: null };
 
   const groups = await prisma.platformSensitiveGroup.findMany({
     where: { enabled: true },
     include: { anchors: true, contexts: true, rule: true },
   });
-  return { groups, version: publish.version };
+  return { groups, activeVersion };
 }
 
 router.post("/test", asyncHandler(async (req, res) => {
@@ -162,18 +174,18 @@ router.post("/test", asyncHandler(async (req, res) => {
   }
 
   const tenantCode = String(req.user?.tenantCode || "");
-  const { groups } = await loadPlatformMatrixGroups(tenantCode);
+  const { groups, activeVersion } = await loadPlatformMatrixGroups(tenantCode);
   if (!groups.length) {
-    return res.json({ ok: true, data: { signals: [], findings: [] } });
+    return res.json({ ok: true, data: { signals: [], findings: [], ruleVersion: null } });
   }
 
   const { findings } = buildMatrixFindings({ groups, segments: normalizedSegments });
   const signals = buildSignals({ findings, isbn: "" });
 
-  res.json({ ok: true, data: { findings, signals } });
+  res.json({ ok: true, data: { findings, signals, ruleVersion: activeVersion?.ruleVersion ?? null } });
 }));
 
-router.post("/run", asyncHandler(async (req, res) => {
+router.post("/run", requireEntitlement("PLATFORM_MACHINE_REVIEW"), asyncHandler(async (req, res) => {
   const { taskId, segments, triggeredBy } = req.body || {};
   const normalizedSegments = normalizeSegments(segments);
   if (!taskId || normalizedSegments.length === 0) {
@@ -184,9 +196,9 @@ router.post("/run", asyncHandler(async (req, res) => {
   if (!task) return res.status(404).json({ error: "task not found" });
 
   const tenantCode = String(req.user?.tenantCode || "");
-  const { groups, version } = await loadPlatformMatrixGroups(tenantCode);
-  if (!groups.length) {
-    return res.json({ ok: true, jobId: null, totalHits: 0, findingsCount: 0 });
+  const { groups, activeVersion } = await loadPlatformMatrixGroups(tenantCode);
+  if (!groups.length || !activeVersion) {
+    return res.json({ ok: true, jobId: null, totalHits: 0, findingsCount: 0, charged: false });
   }
 
   const job = await prisma.machineReviewJob.create({
@@ -194,7 +206,7 @@ router.post("/run", asyncHandler(async (req, res) => {
       taskId: task.id,
       status: "RUNNING",
       triggeredBy: triggeredBy ? String(triggeredBy) : req.user.id,
-      ruleVersion: version ? `platform-${version}` : "platform-matrix",
+      ruleVersion: activeVersion.ruleVersion,
       model: "PLATFORM_MATRIX",
       startedAt: new Date(),
     },
@@ -226,19 +238,35 @@ router.post("/run", asyncHandler(async (req, res) => {
         ...summary,
         context: {
           origin: "PLATFORM",
-          version,
+          ruleVersion: activeVersion.ruleVersion,
+          publishedAt: activeVersion.publishedAt,
+          distributedAt: activeVersion.distributedAt,
         },
       }),
     },
   });
 
-  await recordUsage({ req, serviceName: "PLATFORM_MACHINE_REVIEW", mode: "run" });
+  const billingKey = `run:${task.id}`;
+  const windowStart = new Date(Date.now() - BILLING_WINDOW_MS);
+  const existingUsage = await prisma.usageLog.findFirst({
+    where: {
+      tenantId: tenantCode,
+      serviceName: "PLATFORM_MACHINE_REVIEW",
+      mode: billingKey,
+      createdAt: { gte: windowStart },
+    },
+  });
+  const charged = !existingUsage;
+  if (charged) {
+    await recordUsage({ req, serviceName: "PLATFORM_MACHINE_REVIEW", mode: billingKey });
+  }
 
   res.json({
     ok: true,
     jobId: job.id,
     totalHits: summary.totalHits,
     findingsCount: findings.length,
+    charged,
   });
 }));
 
