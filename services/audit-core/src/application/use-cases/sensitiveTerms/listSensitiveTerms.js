@@ -1,4 +1,4 @@
-import { toInt } from "../../shared/http/params.js";
+import { toInt } from "../../../shared/http/params.js";
 
 export async function listSensitiveTerms({ deps, req }) {
   const category = (req.query.category || "").toString();

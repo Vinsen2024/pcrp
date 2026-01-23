@@ -1,5 +1,5 @@
 import express from "express";
-import { asyncHandler } from "../../../server/src/utils/asyncHandler.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
 import { requireEntitlement } from "../middleware/feature.js";
 import { testPlatformMachineReview } from "../../../application/use-cases/platformMachineReview/testPlatformMachineReview.js";
 import { runPlatformMachineReview } from "../../../application/use-cases/platformMachineReview/runPlatformMachineReview.js";

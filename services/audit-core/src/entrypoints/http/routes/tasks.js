@@ -1,5 +1,5 @@
 import express from "express";
-import { asyncHandler } from "../../../server/src/utils/asyncHandler.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
 import { listTasks } from "../../../application/use-cases/listTasks.js";
 import { getTask } from "../../../application/use-cases/getTask.js";
 import { listTaskAttachments } from "../../../application/use-cases/listTaskAttachments.js";

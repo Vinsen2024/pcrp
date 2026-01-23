@@ -1,5 +1,5 @@
 import express from "express";
-import { asyncHandler } from "../../../server/src/utils/asyncHandler.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
 import { getMachineReviewConfig } from "../../../application/use-cases/machineReview/getMachineReviewConfig.js";
 import { updateMachineReviewConfig } from "../../../application/use-cases/machineReview/updateMachineReviewConfig.js";
 import { listMachineReviewJobs } from "../../../application/use-cases/machineReview/listMachineReviewJobs.js";

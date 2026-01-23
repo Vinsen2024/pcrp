@@ -1,6 +1,6 @@
 import express from "express";
 import { authMiddleware } from "../middleware/auth.js";
-import { asyncHandler } from "../../../server/src/utils/asyncHandler.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
 import { login } from "../../../application/use-cases/auth/login.js";
 import { getMe } from "../../../application/use-cases/auth/getMe.js";
 import { updatePassword } from "../../../application/use-cases/auth/updatePassword.js";

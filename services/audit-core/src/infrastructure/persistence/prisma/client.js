@@ -1,1 +1,1 @@
-export { prisma } from "../../../server/src/services/prisma.js";
+export { prisma } from "../../../../server/src/services/prisma.js";

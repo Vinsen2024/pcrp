@@ -1,4 +1,4 @@
-import { evaluateVectorFilter } from "../../../../../../extensions/vector-filter/service.js";
+import { evaluateVectorFilter } from "../../../../../../services/extensions/vector-filter/service.js";
 
 const getMode = () => (process.env.VECTOR_FILTER_MODE || "local").toLowerCase();
 const getUrl = () => process.env.VECTOR_FILTER_URL;

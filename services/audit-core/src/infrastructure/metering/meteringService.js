@@ -1,4 +1,4 @@
-import { recordUsage } from "../../../server/src/services/metering.js";
+import { recordUsage } from "./legacyMeteringBridge.js";
 
 export function createMeteringService() {
   return {

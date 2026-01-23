@@ -9,5 +9,6 @@
     "dev:server": "npm run dev -w services/audit-core/server",
     "dev:web": "npm run dev -w services/audit-core/web",
     "build": "npm run build -w services/audit-core/web && npm run build -w services/audit-core/server"
-  }
+  },
+  "type": "module"
 }

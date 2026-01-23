@@ -1,4 +1,4 @@
-import { toInt } from "../../shared/http/params.js";
+import { toInt } from "../../../shared/http/params.js";
 
 export async function listDecisions({ deps, req }) {
   const isbn = (req.query.isbn || "").toString();

@@ -1,5 +1,4 @@
 import jwt from "jsonwebtoken";
-import { prisma } from "../../../server/src/services/prisma.js";
 
 /**
  * JWT auth middleware.
@@ -16,7 +15,7 @@ export async function authMiddleware(req, res, next) {
 
   try {
     const payload = jwt.verify(m[1], secret);
-    const dbUser = await prisma.user.findUnique({
+    const dbUser = await req.deps.prisma.user.findUnique({
       where: { id: payload.sub },
       include: { tenant: true },
     });

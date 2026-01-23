@@ -1,4 +1,3 @@
-import { prisma } from "../../../server/src/services/prisma.js";
 
 const parseEnabled = () => {
   const raw = process.env.EXTENSIONS_ENABLED;
@@ -41,7 +40,7 @@ export const requireEntitlement = (feature) => async (req, res, next) => {
     return res.status(401).json({ error: "tenant required", feature: String(feature) });
   }
 
-  const entitlement = await prisma.tenantEntitlement.findUnique({
+  const entitlement = await req.deps.prisma.tenantEntitlement.findUnique({
     where: { tenantId_feature: { tenantId, feature: String(feature) } },
   });
 

@@ -1,7 +1,7 @@
 import {
   loadTenantPatternData,
   matchTenantPatterns,
-} from "../../../server/src/services/machineReviewPatterns.js";
+} from "../../../domain/machineReview/rules.js";
 
 export async function testMachineReview({ deps, req }) {
   const { segments, patternIds } = req.body || {};

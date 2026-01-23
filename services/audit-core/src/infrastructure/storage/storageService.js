@@ -1,5 +1,5 @@
 import fs from "fs";
-import { getLocalFilePath, storeBuffer } from "../../../server/src/services/storage.js";
+import { getLocalFilePath, storeBuffer } from "./legacyStorageBridge.js";
 
 export function createStorageService() {
   return {

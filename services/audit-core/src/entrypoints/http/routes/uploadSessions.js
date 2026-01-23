@@ -1,6 +1,6 @@
 import express from "express";
 import multer from "multer";
-import { asyncHandler } from "../../../server/src/utils/asyncHandler.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
 import { createUploadSession } from "../../../application/use-cases/uploadSessions/createUploadSession.js";
 import { listUploadSessionFiles } from "../../../application/use-cases/uploadSessions/listUploadSessionFiles.js";
 import { uploadSessionBase64File } from "../../../application/use-cases/uploadSessions/uploadSessionBase64File.js";

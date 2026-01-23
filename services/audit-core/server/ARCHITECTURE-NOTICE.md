@@ -10,3 +10,36 @@ Entry points have been moved under `services/audit-core/src/entrypoints`.
 - Infrastructure implementations will live in `services/audit-core/src/infrastructure` in a future phase (B), once ports are introduced.
 
 This notice is intended to freeze the legacy server tree and prevent new code from landing here.
+
+## Legacy Dependency Guard (IMPORTANT)
+
+The legacy `server/src/*` tree is frozen.
+
+### ❌ Forbidden
+Any code under the following directories MUST NOT import from:
+
+- server/src/services/**
+- server/src/utils/**
+- server/src/shared/**
+
+This applies to:
+- entrypoints/
+- application/
+- domain/
+- new infrastructure adapters
+
+### ✅ Allowed (Temporary Legacy Bridges ONLY)
+
+The following files are the ONLY allowed legacy bridges:
+
+- infrastructure/metering/legacyMeteringBridge.js
+- infrastructure/storage/legacyStorageBridge.js
+- infrastructure/persistence/prisma/client.js
+
+These bridges exist solely to isolate legacy dependencies and MUST NOT grow new logic.
+
+### Enforcement
+
+A repository guard (`scripts/guard-no-legacy-imports.sh`) is enforced in CI and local checks.
+Any violation will fail the build.
+

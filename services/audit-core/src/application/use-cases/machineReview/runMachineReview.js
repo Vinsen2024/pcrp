@@ -2,7 +2,7 @@ import {
   computePatternsSnapshot,
   loadTenantPatternData,
   matchTenantPatterns,
-} from "../../../server/src/services/machineReviewPatterns.js";
+} from "../../../domain/machineReview/rules.js";
 import {
   buildContext,
   buildMatrixPatterns,

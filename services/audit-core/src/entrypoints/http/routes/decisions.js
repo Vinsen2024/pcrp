@@ -1,5 +1,5 @@
 import express from "express";
-import { asyncHandler } from "../../../server/src/utils/asyncHandler.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
 import { listDecisions } from "../../../application/use-cases/decisions/listDecisions.js";
 
 const router = express.Router();

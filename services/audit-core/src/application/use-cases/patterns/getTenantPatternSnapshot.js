@@ -1,4 +1,4 @@
-import { computePatternsSnapshot } from "../../../server/src/services/machineReviewPatterns.js";
+import { computePatternsSnapshot } from "../../../domain/machineReview/rules.js";
 
 export async function getTenantPatternSnapshot({ deps, req }) {
   const tenantId = req.user?.tenantId;
