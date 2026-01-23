@@ -9,6 +9,9 @@ export function createMachineReviewFindingRepo(prisma) {
     },
     async findById({ id }) {
       return prisma.machineReviewFinding.findUnique({ where: { id } });
+    },
+    async createMany({ data }) {
+      await prisma.machineReviewFinding.createMany({ data });
     }
   };
 }

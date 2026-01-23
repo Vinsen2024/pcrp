@@ -21,8 +21,15 @@ const EXTENSION_ROUTERS = {
   "vector-filter": vectorFilter,
 };
 
-export const mountExtensions = () => {
+export const mountExtensions = ({ createRequestDeps } = {}) => {
   const router = express.Router();
+
+  router.use((req, _res, next) => {
+    if (createRequestDeps) {
+      req.deps = createRequestDeps({ req });
+    }
+    return next();
+  });
 
   router.use(authMiddleware);
 

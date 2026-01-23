@@ -5,9 +5,14 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import { createServer } from "http";
 
-import apiRouter from "../../src/entrypoints/http/apiRouter.js";
+import { prisma } from "./services/prisma.js";
+import createApiRouter from "../../src/entrypoints/http/apiRouter.js";
 import { initWs } from "../../src/entrypoints/ws/initWs.js";
-import { mountExtensions } from "../../src/entrypoints/http/extensionsRouter.js";
+import createExtensionsRouter from "../../src/entrypoints/http/extensionsRouter.js";
+import { createPrismaRepos } from "../../src/infrastructure/persistence/prisma/index.js";
+import { createStorageService } from "../../src/infrastructure/storage/storageService.js";
+import { createUploadSessionNotifier } from "../../src/infrastructure/notifications/uploadSessionNotifier.js";
+import { createMeteringService } from "../../src/infrastructure/metering/meteringService.js";
 
 const app = express();
 app.use(cors());
@@ -29,8 +34,18 @@ if (process.env.ENABLE_TEST_ROUTES === "true") {
   });
 }
 
+const createRequestDeps = () => ({
+  ...createPrismaRepos(prisma),
+  storageService: createStorageService(),
+  uploadSessionNotifier: createUploadSessionNotifier(),
+  meteringService: createMeteringService(),
+});
+
+const apiRouter = createApiRouter({ createRequestDeps });
+const extensionsRouter = createExtensionsRouter({ createRequestDeps });
+
 app.use("/api", apiRouter);
-app.use("/api", mountExtensions());
+app.use("/api", extensionsRouter);
 
 app.use((err, req, res, next) => {
   console.error("[server] unhandled error", err);

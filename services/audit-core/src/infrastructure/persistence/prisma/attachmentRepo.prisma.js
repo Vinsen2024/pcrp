@@ -7,8 +7,26 @@ export function createAttachmentRepo(prisma) {
       });
       return sessions.map((s) => s.id);
     },
+    async findActiveUploadSessionByTaskId({ boundTaskId, now }) {
+      return prisma.uploadSession.findFirst({
+        where: {
+          boundTaskId,
+          expireAt: { gt: now }
+        },
+        orderBy: { createdAt: "desc" }
+      });
+    },
+    async createUploadSession({ data }) {
+      return prisma.uploadSession.create({ data });
+    },
     async findUploadSessionById({ id }) {
       return prisma.uploadSession.findUnique({ where: { id } });
+    },
+    async findAttachmentsByUploadSessionId({ uploadSessionId }) {
+      return prisma.reviewAttachment.findMany({
+        where: { uploadSessionId },
+        orderBy: { createdAt: "asc" }
+      });
     },
     async findAttachmentsBySessionIdsOrRecordIds({ sessionIds, recordIds }) {
       const conditions = [];
@@ -22,6 +40,9 @@ export function createAttachmentRepo(prisma) {
     },
     async findAttachmentById({ id }) {
       return prisma.reviewAttachment.findUnique({ where: { id } });
+    },
+    async createAttachment({ data }) {
+      return prisma.reviewAttachment.create({ data });
     },
     async deleteAttachment({ id }) {
       await prisma.reviewAttachment.delete({ where: { id } });

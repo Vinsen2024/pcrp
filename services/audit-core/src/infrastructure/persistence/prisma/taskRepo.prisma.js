@@ -9,6 +9,12 @@ export function createTaskRepo(prisma) {
     async findTaskById({ id }) {
       return prisma.reviewTask.findUnique({ where: { id } });
     },
+    async findFirstTask({ where, orderBy }) {
+      return prisma.reviewTask.findFirst({ where, orderBy });
+    },
+    async createTask({ data }) {
+      return prisma.reviewTask.create({ data });
+    },
     async updateTask({ id, data }) {
       return prisma.reviewTask.update({ where: { id }, data });
     }

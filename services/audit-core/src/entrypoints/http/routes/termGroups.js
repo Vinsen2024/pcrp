@@ -1,6 +1,4 @@
 import express from "express";
-import { prisma } from "../../../infrastructure/persistence/prisma/client.js";
-import { createPrismaRepos } from "../../../infrastructure/persistence/prisma/index.js";
 import { listTenantTermGroups } from "../../../application/use-cases/termGroups/listTenantTermGroups.js";
 import { createTenantTermGroup } from "../../../application/use-cases/termGroups/createTenantTermGroup.js";
 import { getTenantTermGroup } from "../../../application/use-cases/termGroups/getTenantTermGroup.js";
@@ -19,42 +17,42 @@ function sendError(res, status, error) {
 }
 
 router.get("/", async (req, res) => {
-  const deps = createPrismaRepos(prisma);
+  const deps = req.deps;
   const payload = await listTenantTermGroups({ deps, req });
   if (payload?.error) return sendError(res, payload.status, payload.error);
   return sendOk(res, payload.data);
 });
 
 router.post("/", async (req, res) => {
-  const deps = createPrismaRepos(prisma);
+  const deps = req.deps;
   const payload = await createTenantTermGroup({ deps, req });
   if (payload?.error) return sendError(res, payload.status, payload.error);
   return sendOk(res, payload.data);
 });
 
 router.get("/:id", async (req, res) => {
-  const deps = createPrismaRepos(prisma);
+  const deps = req.deps;
   const payload = await getTenantTermGroup({ deps, req });
   if (payload?.error) return sendError(res, payload.status, payload.error);
   return sendOk(res, payload.data);
 });
 
 router.put("/:id", async (req, res) => {
-  const deps = createPrismaRepos(prisma);
+  const deps = req.deps;
   const payload = await updateTenantTermGroup({ deps, req });
   if (payload?.error) return sendError(res, payload.status, payload.error);
   return sendOk(res, payload.data);
 });
 
-router.delete("/:id", async (req, res) => {
-  const deps = createPrismaRepos(prisma);
+router["delete"]("/:id", async (req, res) => {
+  const deps = req.deps;
   const payload = await deleteTenantTermGroup({ deps, req });
   if (payload?.error) return sendError(res, payload.status, payload.error);
   return sendOk(res, payload.data);
 });
 
 router.post("/:id/members", async (req, res) => {
-  const deps = createPrismaRepos(prisma);
+  const deps = req.deps;
   const payload = await updateTenantTermGroupMembers({ deps, req });
   if (payload?.error) return sendError(res, payload.status, payload.error);
   return sendOk(res, payload.data);

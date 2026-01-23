@@ -21,7 +21,10 @@ import { createTenantTermGroupRepo } from "./tenantTermGroupRepo.prisma.js";
 import { createTenantTermRepo } from "./tenantTermRepo.prisma.js";
 import { createTenantEntitlementRepo } from "./tenantEntitlementRepo.prisma.js";
 import { createUserMatrixRepo } from "./userMatrixRepo.prisma.js";
-
+import { createUserRepo } from "./userRepo.prisma.js";
+import { createTenantRepo } from "./tenantRepo.prisma.js";
+import { createUserSensitiveMatrixRepo } from "./userSensitiveMatrixRepo.prisma.js";
+import { createUsageLogRepo } from "./usageLogRepo.prisma.js";
 export function createPrismaRepos(prisma) {
   const bookRepo = createBookRepo(prisma);
   const dictRepo = createDictRepo(prisma);
@@ -46,6 +49,10 @@ export function createPrismaRepos(prisma) {
   const riskSignalRepo = createRiskSignalRepo(prisma);
   const platformMatrixRepo = createPlatformMatrixRepo(prisma);
   const userMatrixRepo = createUserMatrixRepo(prisma);
+  const userRepo = createUserRepo(prisma);
+  const tenantRepo = createTenantRepo(prisma);
+  const userSensitiveMatrixRepo = createUserSensitiveMatrixRepo(prisma);
+  const usageLogRepo = createUsageLogRepo(prisma);
 
   return {
     bookRepo,
@@ -70,6 +77,10 @@ export function createPrismaRepos(prisma) {
     sensitiveTermRepo,
     riskSignalRepo,
     platformMatrixRepo,
-    userMatrixRepo
+    userMatrixRepo,
+    userRepo,
+    tenantRepo,
+    userSensitiveMatrixRepo,
+    usageLogRepo
   };
 }
