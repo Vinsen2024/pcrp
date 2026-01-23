@@ -21,8 +21,9 @@ import { createTenantTermGroupRepo } from "./tenantTermGroupRepo.prisma.js";
 import { createTenantTermRepo } from "./tenantTermRepo.prisma.js";
 import { createTenantEntitlementRepo } from "./tenantEntitlementRepo.prisma.js";
 import { createUserMatrixRepo } from "./userMatrixRepo.prisma.js";
+import { prisma as defaultPrisma } from "./client.js";
 
-export function createPrismaRepos(prisma) {
+export function createPrismaRepos(prisma = defaultPrisma) {
   const bookRepo = createBookRepo(prisma);
   const dictRepo = createDictRepo(prisma);
   const taskRepo = createTaskRepo(prisma);
