@@ -1,16 +1,13 @@
 import express from "express";
-import { prisma } from "../../../server/src/services/prisma";
-import { createPrismaRepos } from "../../../infrastructure/persistence/prisma/index.js";
 import { asyncHandler } from "../../../server/src/utils/asyncHandler.js";
 import { requireEntitlement } from "../middleware/feature.js";
-import { createMeteringService } from "../../../infrastructure/metering/meteringService.js";
 import { testPlatformMachineReview } from "../../../application/use-cases/platformMachineReview/testPlatformMachineReview.js";
 import { runPlatformMachineReview } from "../../../application/use-cases/platformMachineReview/runPlatformMachineReview.js";
 
 const router = express.Router();
 router.post("/test", asyncHandler(async (req, res) => {
   const request = { body: req.body, params: req.params, query: req.query, user: req.user };
-  const deps = { ...createPrismaRepos(prisma), meteringService: createMeteringService() };
+  const deps = req.deps;
   const result = await testPlatformMachineReview({ deps, req: request });
   if (result.status !== 200) return res.status(result.status).json(result.body);
   return res.json(result.body);
@@ -18,7 +15,7 @@ router.post("/test", asyncHandler(async (req, res) => {
 
 router.post("/run", requireEntitlement("PLATFORM_MACHINE_REVIEW"), asyncHandler(async (req, res) => {
   const request = { body: req.body, params: req.params, query: req.query, user: req.user };
-  const deps = { ...createPrismaRepos(prisma), meteringService: createMeteringService() };
+  const deps = req.deps;
   const result = await runPlatformMachineReview({ deps, req: request });
   if (result.status !== 200) return res.status(result.status).json(result.body);
   return res.json(result.body);

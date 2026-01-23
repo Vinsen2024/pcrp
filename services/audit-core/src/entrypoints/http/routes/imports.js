@@ -1,7 +1,5 @@
 import express from "express";
 import multer from "multer";
-import { prisma } from "../../../server/src/services/prisma";
-import { createPrismaRepos } from "../../../infrastructure/persistence/prisma/index.js";
 import { requireRoleAny } from "../middleware/auth.js";
 import { getImportTemplate } from "../../../application/use-cases/imports/getImportTemplate.js";
 import { importTasks } from "../../../application/use-cases/imports/importTasks.js";
@@ -12,7 +10,7 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 
 // GET /api/import/template?taskType=ORDER&source=RBS
 router.get("/template", requireRoleAny(["ADMIN", "TENANT_ADMIN"]), async (req, res) => {
   const request = { body: req.body, params: req.params, query: req.query, user: req.user };
-  const deps = createPrismaRepos(prisma);
+  const deps = req.deps;
   const result = await getImportTemplate({ deps, req: request });
   if (result.status !== 200) return res.status(result.status).json(result.body);
   res.setHeader("Content-Type", result.file.contentType);
@@ -23,7 +21,7 @@ router.get("/template", requireRoleAny(["ADMIN", "TENANT_ADMIN"]), async (req, r
 // POST /api/import/tasks?taskType=ORDER&source=RBS (multipart: file)
 router.post("/tasks", requireRoleAny(["ADMIN", "TENANT_ADMIN"]), upload.single("file"), async (req, res) => {
   const request = { body: req.body, params: req.params, query: req.query, user: req.user, file: req.file };
-  const deps = createPrismaRepos(prisma);
+  const deps = req.deps;
   const result = await importTasks({ deps, req: request });
   if (result.status !== 200) return res.status(result.status).json(result.body);
   return res.json(result.body);

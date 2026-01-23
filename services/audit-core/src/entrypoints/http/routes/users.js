@@ -1,6 +1,4 @@
 import express from "express";
-import { prisma } from "../../../server/src/services/prisma";
-import { createPrismaRepos } from "../../../infrastructure/persistence/prisma/index.js";
 import { requireRoleAny } from "../middleware/auth.js";
 import { listUsers } from "../../../application/use-cases/users/listUsers.js";
 import { createUser } from "../../../application/use-cases/users/createUser.js";
@@ -15,7 +13,7 @@ router.use(requireRoleAny(["ADMIN", "OPS", "TENANT_ADMIN"]));
  */
 router.get("/", async (req, res) => {
   const request = { body: req.body, params: req.params, query: req.query, user: req.user };
-  const deps = createPrismaRepos(prisma);
+  const deps = req.deps;
   const result = await listUsers({ deps, req: request });
   if (result.status !== 200) return res.status(result.status).json(result.body);
   return res.json(result.body);
@@ -27,7 +25,7 @@ router.get("/", async (req, res) => {
  */
 router.post("/", async (req, res) => {
   const request = { body: req.body, params: req.params, query: req.query, user: req.user };
-  const deps = createPrismaRepos(prisma);
+  const deps = req.deps;
   const result = await createUser({ deps, req: request });
   if (result.status !== 200) return res.status(result.status).json(result.body);
   return res.json(result.body);
@@ -40,7 +38,7 @@ router.post("/", async (req, res) => {
  */
 router.patch("/:id", async (req, res) => {
   const request = { body: req.body, params: req.params, query: req.query, user: req.user };
-  const deps = createPrismaRepos(prisma);
+  const deps = req.deps;
   const result = await updateUser({ deps, req: request });
   if (result.status !== 200) return res.status(result.status).json(result.body);
   return res.json(result.body);

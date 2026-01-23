@@ -1,13 +1,11 @@
 import express from "express";
-import { prisma } from "../../../server/src/services/prisma";
-import { createPrismaRepos } from "../../../infrastructure/persistence/prisma/index.js";
 import { listEntitlements } from "../../../application/use-cases/entitlements/listEntitlements.js";
 
 const router = express.Router();
 
 router.get("/", async (req, res) => {
   const request = { body: req.body, params: req.params, query: req.query, user: req.user };
-  const deps = createPrismaRepos(prisma);
+  const deps = req.deps;
   const result = await listEntitlements({ deps, req: request });
   if (result.status !== 200) return res.status(result.status).json(result.body);
   return res.json(result.body);

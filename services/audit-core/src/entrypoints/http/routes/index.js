@@ -25,36 +25,47 @@ import termGroups from "./termGroups.js";
 import patterns from "./patterns.js";
 import terms from "./terms.js";
 
-const router = express.Router();
+export function createRoutesRouter({ createRequestDeps }) {
+  const router = express.Router();
 
-// public routes
-router.use("/auth", auth);
-router.use("/upload-sessions", uploadSessionsPublic);
+  router.use((req, _res, next) => {
+    if (createRequestDeps) {
+      req.deps = createRequestDeps({ req });
+    }
+    return next();
+  });
 
-// protected routes
-router.use(authMiddleware);
+  // public routes
+  router.use("/auth", auth);
+  router.use("/upload-sessions", uploadSessionsPublic);
 
-router.use("/users", users);
-router.use("/dicts", dicts);
-router.use("/tasks", tasks);
-router.use("/records", records);
-router.use("/decisions", decisions);
-router.use("/signals", signals);
-router.use("/books", books);
-router.use("/physical", physical);
-router.use("/upload-sessions", uploadSessions);
-router.use("/files", files);
-router.use("/import", imports);
-router.use("/import", imports);
-router.use("/sensitive-terms", sensitiveTerms);
-router.use("/machine-review", machineReview);
-router.use("/platform-machine-review", platformMachineReview);
-router.use("/user/sensitive-matrix", userSensitiveMatrix);
-router.use("/platform/sensitive-matrix", platformSensitiveMatrix);
-router.use("/entitlements", entitlements);
-router.use("/ops", ops);
-router.use("/term-groups", termGroups);
-router.use("/patterns", patterns);
-router.use("/terms", terms);
+  // protected routes
+  router.use(authMiddleware);
 
-export default router;
+  router.use("/users", users);
+  router.use("/dicts", dicts);
+  router.use("/tasks", tasks);
+  router.use("/records", records);
+  router.use("/decisions", decisions);
+  router.use("/signals", signals);
+  router.use("/books", books);
+  router.use("/physical", physical);
+  router.use("/upload-sessions", uploadSessions);
+  router.use("/files", files);
+  router.use("/import", imports);
+  router.use("/import", imports);
+  router.use("/sensitive-terms", sensitiveTerms);
+  router.use("/machine-review", machineReview);
+  router.use("/platform-machine-review", platformMachineReview);
+  router.use("/user/sensitive-matrix", userSensitiveMatrix);
+  router.use("/platform/sensitive-matrix", platformSensitiveMatrix);
+  router.use("/entitlements", entitlements);
+  router.use("/ops", ops);
+  router.use("/term-groups", termGroups);
+  router.use("/patterns", patterns);
+  router.use("/terms", terms);
+
+  return router;
+}
+
+export default createRoutesRouter;

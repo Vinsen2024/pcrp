@@ -1,6 +1,4 @@
 import express from "express";
-import { prisma } from "../../../infrastructure/persistence/prisma/client.js";
-import { createPrismaRepos } from "../../../infrastructure/persistence/prisma/index.js";
 import { listTenantTerms } from "../../../application/use-cases/terms/listTenantTerms.js";
 import { createTenantTerm } from "../../../application/use-cases/terms/createTenantTerm.js";
 
@@ -15,14 +13,14 @@ function sendError(res, status, error) {
 }
 
 router.get("/", async (req, res) => {
-  const deps = createPrismaRepos(prisma);
+  const deps = req.deps;
   const payload = await listTenantTerms({ deps, req });
   if (payload?.error) return sendError(res, payload.status, payload.error);
   return sendOk(res, payload.data);
 });
 
 router.post("/", async (req, res) => {
-  const deps = createPrismaRepos(prisma);
+  const deps = req.deps;
   const payload = await createTenantTerm({ deps, req });
   if (payload?.error) return sendError(res, payload.status, payload.error);
   return sendOk(res, payload.data);
