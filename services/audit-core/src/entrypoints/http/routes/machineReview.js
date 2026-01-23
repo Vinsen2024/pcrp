@@ -5,7 +5,6 @@ import { updateMachineReviewConfig } from "../../../application/use-cases/machin
 import { listMachineReviewJobs } from "../../../application/use-cases/machineReview/listMachineReviewJobs.js";
 import { listMachineReviewFindings } from "../../../application/use-cases/machineReview/listMachineReviewFindings.js";
 import { submitMachineReviewFeedback } from "../../../application/use-cases/machineReview/submitMachineReviewFeedback.js";
-import { testMachineReview } from "../../../application/use-cases/machineReview/testMachineReview.js";
 import { runMachineReview } from "../../../application/use-cases/machineReview/runMachineReview.js";
 
 const router = express.Router();
@@ -43,7 +42,17 @@ router.post("/findings/:id/feedback", asyncHandler(async (req, res) => {
 }));
 
 router.post("/test", asyncHandler(async (req, res) => {
+  // 可选：生产环境保护，防止误调用
+  if (process.env.NODE_ENV === "production") {
+    return res.status(404).json({ code: 404, message: "Not Found" });
+  }
+
   const deps = req.deps;
+
+  const { testMachineReview } = await import(
+    "../../../application/use-cases/machineReview/testMachineReview.js"
+  );
+
   const payload = await testMachineReview({ deps, req });
   if (payload?.error) return res.status(payload.status).json({ error: payload.error });
   return res.json(payload);

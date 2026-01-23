@@ -72,3 +72,20 @@ export function normalizeMachineResult(hitCount) {
   if (hitCount === 0) return "WHITE_0";
   return "YELLOW_1";
 }
+
+// Backward-compatible export for runMachineReview.js
+export function computePatternsSnapshot(groups = []) {
+  return {
+    matrixPatterns: buildMatrixPatterns(groups),
+  };
+}
+// Load tenant patterns (stub / minimal implementation)
+// If you later have a real data source, replace this.
+export async function loadTenantPatternData(_tenantId) {
+  return [];
+}
+
+// Match tenant patterns (stub / minimal implementation)
+export function matchTenantPatterns(_text, _patternSnapshot) {
+  return [];
+}

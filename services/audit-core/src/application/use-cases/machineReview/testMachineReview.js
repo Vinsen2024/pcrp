@@ -1,6 +1,6 @@
 import {
-  loadTenantPatternData,
-  matchTenantPatterns,
+import { loadTenantPatternData } from "./helpers.js";
+    matchTenantPatterns,
 } from "../../../domain/machineReview/rules.js";
 
 export async function testMachineReview({ deps, req }) {
