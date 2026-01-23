@@ -11,6 +11,14 @@ export function createTenantEntitlementRepo(prisma) {
         select,
         orderBy,
       });
+    },
+    async upsert({ where, create, update, select }) {
+      return prisma.tenantEntitlement.upsert({
+        where,
+        create,
+        update,
+        select,
+      });
     }
   };
 }

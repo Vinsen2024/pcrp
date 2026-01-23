@@ -18,6 +18,9 @@ export function createBookRepo(prisma) {
     },
     async findBookByIsbn({ isbn }) {
       return prisma.book.findUnique({ where: { isbn } });
+    },
+    async upsertBook({ where, update, create }) {
+      return prisma.book.upsert({ where, update, create });
     }
   };
 }

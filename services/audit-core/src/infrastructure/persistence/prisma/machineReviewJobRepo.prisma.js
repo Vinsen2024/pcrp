@@ -5,6 +5,12 @@ export function createMachineReviewJobRepo(prisma) {
     },
     async findMany({ where, orderBy, skip, take }) {
       return prisma.machineReviewJob.findMany({ where, orderBy, skip, take });
+    },
+    async create({ data }) {
+      return prisma.machineReviewJob.create({ data });
+    },
+    async update({ where, data }) {
+      return prisma.machineReviewJob.update({ where, data });
     }
   };
 }

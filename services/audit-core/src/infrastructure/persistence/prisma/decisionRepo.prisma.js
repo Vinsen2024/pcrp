@@ -9,6 +9,12 @@ export function createDecisionRepo(prisma) {
     async findMany({ where, orderBy, skip, take, select }) {
       return prisma.reviewDecision.findMany({ where, orderBy, skip, take, select });
     },
+    async findLatestByIsbn({ isbn }) {
+      return prisma.reviewDecision.findFirst({
+        where: { isbn },
+        orderBy: [{ createdAt: "desc" }],
+      });
+    },
     async findFirstByRecordId({ recordId }) {
       return prisma.reviewDecision.findFirst({ where: { recordId } });
     },
