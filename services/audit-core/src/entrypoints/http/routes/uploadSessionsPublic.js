@@ -1,77 +1,54 @@
 import express from "express";
 import multer from "multer";
-import { prisma } from "../../../server/src/services/prisma.js";
-import { broadcastToSession } from "../../ws/ws.js";
-import { storeBuffer } from "../../../server/src/services/storage.js";
+import { prisma } from "../../../server/src/services/prisma";
+import { createPrismaRepos } from "../../../infrastructure/persistence/prisma/index.js";
+import { createStorageService } from "../../../infrastructure/storage/storageService.js";
+import { createUploadSessionNotifier } from "../../../infrastructure/notifications/uploadSessionNotifier.js";
 import { asyncHandler } from "../../../server/src/utils/asyncHandler.js";
+import { listUploadSessionFiles } from "../../../application/use-cases/uploadSessions/listUploadSessionFiles.js";
+import { uploadSessionBase64File } from "../../../application/use-cases/uploadSessions/uploadSessionBase64File.js";
+import { uploadSessionMultipartFile } from "../../../application/use-cases/uploadSessions/uploadSessionMultipartFile.js";
 
 const router = express.Router();
 const upload = multer({ limits: { fileSize: 10 * 1024 * 1024 } }); // 10MB
 
 // List files in a session (public for mobile upload)
 router.get("/:sessionId/files", asyncHandler(async (req, res) => {
-  const { sessionId } = req.params;
-  const files = await prisma.reviewAttachment.findMany({
-    where: { uploadSessionId: sessionId },
-    orderBy: { createdAt: "asc" },
-  });
-  res.json(files);
+  const request = { body: req.body, params: req.params, query: req.query, user: req.user };
+  const deps = {
+    ...createPrismaRepos(prisma),
+    storageService: createStorageService(),
+    uploadSessionNotifier: createUploadSessionNotifier(),
+  };
+  const result = await listUploadSessionFiles({ deps, req: request });
+  if (result.status !== 200) return res.status(result.status).json(result.body);
+  return res.json(result.body);
 }));
 
 // base64 upload (public for mobile upload)
 router.post("/:sessionId/files", asyncHandler(async (req, res) => {
-  const { sessionId } = req.params;
-  const session = await prisma.uploadSession.findUnique({ where: { id: sessionId } });
-  if (!session || session.expireAt < new Date()) return res.status(400).json({ error: "session expired" });
-
-  const { fileBase64, fileName, mime } = req.body;
-  if (!fileBase64) return res.status(400).json({ error: "fileBase64 required" });
-
-  const base64 = String(fileBase64).includes(",") ? String(fileBase64).split(",")[1] : String(fileBase64);
-  const buffer = Buffer.from(base64, "base64");
-
-  const stored = await storeBuffer({ buffer, fileName: fileName || "upload.jpg", mime: mime || "image/jpeg" });
-
-  const att = await prisma.reviewAttachment.create({
-    data: {
-      uploadSessionId: sessionId,
-      cosKey: stored.cosKey,
-      url: stored.url,
-      mime: mime || "image/jpeg",
-      size: stored.size,
-    },
-  });
-
-  broadcastToSession(sessionId, { type: "fileUploaded", data: att });
-  res.json(att);
+  const request = { body: req.body, params: req.params, query: req.query, user: req.user };
+  const deps = {
+    ...createPrismaRepos(prisma),
+    storageService: createStorageService(),
+    uploadSessionNotifier: createUploadSessionNotifier(),
+  };
+  const result = await uploadSessionBase64File({ deps, req: request });
+  if (result.status !== 200) return res.status(result.status).json(result.body);
+  return res.json(result.body);
 }));
 
 // multipart upload (public for mobile upload)
 router.post("/:sessionId/files-multipart", upload.single("file"), asyncHandler(async (req, res) => {
-  const { sessionId } = req.params;
-  const session = await prisma.uploadSession.findUnique({ where: { id: sessionId } });
-  if (!session || session.expireAt < new Date()) return res.status(400).json({ error: "session expired" });
-
-  if (!req.file) return res.status(400).json({ error: "file required" });
-
-  const stored = await storeBuffer({
-    buffer: req.file.buffer,
-    fileName: req.file.originalname || "upload.jpg",
-    mime: req.file.mimetype || "image/jpeg",
-  });
-
-  const att = await prisma.reviewAttachment.create({
-    data: {
-      uploadSessionId: sessionId,
-      cosKey: stored.cosKey,
-      url: stored.url,
-      mime: req.file.mimetype || "image/jpeg",
-      size: stored.size,
-    },
-  });
-
-  broadcastToSession(sessionId, { type: "fileUploaded", data: att });
-  res.json(att);
+  const request = { body: req.body, params: req.params, query: req.query, user: req.user, file: req.file };
+  const deps = {
+    ...createPrismaRepos(prisma),
+    storageService: createStorageService(),
+    uploadSessionNotifier: createUploadSessionNotifier(),
+  };
+  const result = await uploadSessionMultipartFile({ deps, req: request });
+  if (result.status !== 200) return res.status(result.status).json(result.body);
+  return res.json(result.body);
 }));
 
 export default router;

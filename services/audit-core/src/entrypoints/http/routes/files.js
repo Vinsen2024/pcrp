@@ -1,18 +1,18 @@
 import express from "express";
-import fs from "fs";
 import path from "path";
-import { getLocalFilePath } from "../../../server/src/services/storage.js";
+import { prisma } from "../../../server/src/services/prisma";
+import { createPrismaRepos } from "../../../infrastructure/persistence/prisma/index.js";
+import { createStorageService } from "../../../infrastructure/storage/storageService.js";
+import { getLocalFile } from "../../../application/use-cases/files/getLocalFile.js";
 
 const router = express.Router();
 
-router.get("/:localName", (req, res) => {
-  const localName = req.params.localName;
-  if (!localName.startsWith("local") && !localName.includes(".")) {
-    // minimal guard
-  }
-  const p = getLocalFilePath(localName);
-  if (!fs.existsSync(p)) return res.status(404).end();
-  res.sendFile(path.resolve(p));
+router.get("/:localName", async (req, res) => {
+  const request = { body: req.body, params: req.params, query: req.query, user: req.user };
+  const deps = { ...createPrismaRepos(prisma), storageService: createStorageService() };
+  const result = await getLocalFile({ deps, req: request });
+  if (result.status !== 200) return res.status(result.status).end();
+  return res.sendFile(path.resolve(result.filePath));
 });
 
 export default router;
