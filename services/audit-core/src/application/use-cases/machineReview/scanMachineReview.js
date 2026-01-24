@@ -13,6 +13,8 @@ import {
   stableStringify,
 } from "../../../domain/machineReview/scanCore.js";
 import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
+import { decisionEvaluator } from "../../../domain/machineReview/decisionEvaluator.js";
+import { detectListByIsbn } from "../../../domain/machineReview/detectors/detectListByIsbn.js";
 import { ensureConfig, resolveMatrixRules } from "./helpers.js";
 import { resolveSensitiveLibrarySnapshot } from "./sensitiveLibrarySnapshot.js";
 
@@ -146,7 +148,7 @@ function buildCategorySummary(findings) {
   return categories;
 }
 
-function buildScanResponse({ taskId, jobId, scanResult, includeLegacy, legacyMeta, dryRun }) {
+function buildScanResponse({ taskId, jobId, scanResult, includeLegacy, legacyMeta, dryRun, includeDecision, decision }) {
   const body = {
     ok: true,
     jobId,
@@ -155,6 +157,9 @@ function buildScanResponse({ taskId, jobId, scanResult, includeLegacy, legacyMet
     configVersion: scanResult.configVersion,
     scanResult,
   };
+  if (includeDecision) {
+    body.decision = decision;
+  }
   if (includeLegacy) {
     body.meta = {
       dryRun,
@@ -246,6 +251,96 @@ function warnHashMismatch({ jobId, idempotencyKey, provider, configVersion, oldH
   });
 }
 
+function parseIncludeDecision(req) {
+  return String(req.query?.includeDecision || "") === "1";
+}
+
+function buildListSignalHits({ listHit, configVersion }) {
+  if (!listHit?.matched) return [];
+  const matchedGroups = Array.isArray(listHit.groups) ? listHit.groups : [];
+  const listLevel = listHit.listType === "WHITE" ? "LOW" : "HIGH";
+  const explainMatchedGroups = matchedGroups.map((group) => ({
+    groupId: group.groupId,
+    groupName: group.groupName,
+    itemId: group.itemId,
+    reason: group.reason ?? null,
+  }));
+  return matchedGroups.map((group) => ({
+    type: "LIST_SIGNAL",
+    level: listLevel,
+    category: "LIST",
+    field: "isbn",
+    termMain: listHit.isbn,
+    termCompanions: [],
+    snippet: `名单命中：${group.groupName}`,
+    location: {
+      source: "METADATA",
+      field: "isbn",
+      chapter: null,
+      page: null,
+      paragraph: null,
+      segmentIndex: -1,
+    },
+    explain: {
+      ruleId: `LIST_GROUP_${group.groupId}`,
+      ruleName: group.groupName,
+      ruleType: "LIST",
+      listType: listHit.listType,
+      matchedGroups: explainMatchedGroups,
+      configVersion: configVersion ?? null,
+    },
+  }));
+}
+
+function sortHitsWithListPriority(hits) {
+  const listHits = hits.filter((hit) => hit.type === "LIST_SIGNAL");
+  const otherHits = hits.filter((hit) => hit.type !== "LIST_SIGNAL");
+  return [...listHits, ...otherHits];
+}
+
+async function recordListDecisionEvent({
+  deps,
+  tenantId,
+  task,
+  decision,
+  listHit,
+  configVersion,
+}) {
+  if (!tenantId || !task?.bookId) return;
+  if (!decision || !["AUTO_PASS", "AUTO_BLOCK"].includes(decision.action)) return;
+  if (!listHit?.matched) return;
+  const windowStart = new Date(Date.now() - IDEMPOTENCY_WINDOW_MS);
+  const duplicate = await deps.reviewDecisionEventRepo.findRecentDuplicate({
+    tenantId,
+    taskId: task.id,
+    configVersion,
+    action: decision.action,
+    windowStart,
+  });
+  if (duplicate) return;
+  const groupsSummary = Array.isArray(decision.list?.groupsSummary) ? decision.list.groupsSummary : [];
+  const groupNames = groupsSummary.map((group) => group.groupName).filter(Boolean);
+  const details = {
+    isbn: task.isbn,
+    matchedGroups: Array.isArray(listHit.groups) ? listHit.groups : [],
+    snapshotVersion: configVersion,
+  };
+  await deps.reviewDecisionEventRepo.createEvent({
+    data: {
+      tenantId,
+      bookId: task.bookId,
+      taskId: task.id,
+      kind: "LIST_DECISION",
+      listType: decision.list?.listType || listHit.listType,
+      groupId: groupsSummary.length === 1 ? groupsSummary[0].groupId : null,
+      groupName: groupNames.join("、") || "名单命中",
+      action: decision.action,
+      configVersion,
+      detailsJson: JSON.stringify(details),
+    },
+  });
+}
+
 export async function scanMachineReview({ deps, req }) {
   const startedAt = Date.now();
   const { taskId, segments, ruleVersion, model, triggeredBy } = req.body || {};
@@ -292,6 +387,7 @@ export async function scanMachineReview({ deps, req }) {
   const tenantCode = String(req.user?.tenantCode || "");
   const dryRun = String(req.query?.dryRun || "").toLowerCase() === "true";
   const includeLegacy = String(req.query?.includeLegacy || "") === "1";
+  const includeDecision = parseIncludeDecision(req);
   const matrixEnabled = String(process.env.FEATURE_SENSITIVE_MATRIX || "").toLowerCase() === "true";
   const requestedRuleVersion = ruleVersion ? String(ruleVersion) : null;
   let effectiveRuleVersion = requestedRuleVersion;
@@ -306,18 +402,32 @@ export async function scanMachineReview({ deps, req }) {
   const patternSnapshot = computePatternsSnapshot(tenantPatterns);
 
   const useMatrix = matrixEnabled && matrixGroups.length > 0;
-  const sensitiveSnapshot = useMatrix
-    ? { configVersion: effectiveRuleVersion, terms: [], cooccurrences: [], source: "matrix", publishedAt: null }
-    : await resolveSensitiveLibrarySnapshot(deps);
-  if (!effectiveRuleVersion && sensitiveSnapshot.configVersion) {
-    effectiveRuleVersion = sensitiveSnapshot.configVersion;
+  const resolvedSensitiveSnapshot = await resolveSensitiveLibrarySnapshot(deps);
+  if (!effectiveRuleVersion && resolvedSensitiveSnapshot.configVersion) {
+    effectiveRuleVersion = resolvedSensitiveSnapshot.configVersion;
   }
+  const scanConfigVersion = useMatrix ? effectiveRuleVersion : resolvedSensitiveSnapshot.configVersion;
+  const sensitiveSnapshot = useMatrix
+    ? {
+        configVersion: scanConfigVersion,
+        terms: [],
+        cooccurrences: [],
+        lists: resolvedSensitiveSnapshot.lists,
+        source: "matrix",
+        publishedAt: resolvedSensitiveSnapshot.publishedAt,
+      }
+    : resolvedSensitiveSnapshot;
+
+  const listConfigVersion = resolvedSensitiveSnapshot.configVersion || scanConfigVersion || null;
+  const listHit = detectListByIsbn(task.isbn, resolvedSensitiveSnapshot.lists);
+  const listSignalHits = buildListSignalHits({ listHit, configVersion: listConfigVersion });
 
   const rulesSnapshot = {
-    configVersion: useMatrix ? effectiveRuleVersion : sensitiveSnapshot.configVersion,
+    configVersion: scanConfigVersion,
     matrixGroups,
     terms: sensitiveSnapshot.terms,
     cooccurrences: sensitiveSnapshot.cooccurrences,
+    lists: sensitiveSnapshot.lists,
     meta: {
       mode: useMatrix ? "matrix" : "terms",
       matrixScope: matrixRules?.scope || null,
@@ -334,6 +444,16 @@ export async function scanMachineReview({ deps, req }) {
     rulesSnapshot,
     options: { mode: useMatrix ? "matrix" : "terms" },
   });
+
+  if (listSignalHits.length > 0) {
+    scanResult.hits = sortHitsWithListPriority([...listSignalHits, ...scanResult.hits]);
+  }
+
+  let decision = decisionEvaluator({ scanResult, listHit });
+  if (listHit?.matched && listConfigVersion) {
+    decision = { ...decision, configVersion: listConfigVersion };
+  }
+  const decisionConfigVersion = decision.configVersion || scanResult.configVersion || listConfigVersion || null;
 
   const { segmentsHash, segmentsHashFull } = computeSegmentsHashInfo(normalizedSegments);
   const scanResultHash = computeScanResultHash(scanResult);
@@ -368,6 +488,8 @@ export async function scanMachineReview({ deps, req }) {
       jobId: null,
       scanResult,
       includeLegacy,
+      includeDecision,
+      decision,
       legacyMeta: {
         idempotencyReused: false,
         hashes: {
@@ -396,6 +518,16 @@ export async function scanMachineReview({ deps, req }) {
         newHash: scanResultHash,
       });
     }
+    if (decisionConfigVersion) {
+      await recordListDecisionEvent({
+        deps,
+        tenantId,
+        task,
+        decision,
+        listHit,
+        configVersion: decisionConfigVersion,
+      });
+    }
     const durationMs = Date.now() - startedAt;
     logScan({
       tenantId,
@@ -418,6 +550,8 @@ export async function scanMachineReview({ deps, req }) {
       jobId: reusedJob.id,
       scanResult,
       includeLegacy,
+      includeDecision,
+      decision,
       legacyMeta: {
         idempotencyReused: true,
         hashes: {
@@ -461,6 +595,16 @@ export async function scanMachineReview({ deps, req }) {
             newHash: scanResultHash,
           });
         }
+        if (decisionConfigVersion) {
+          await recordListDecisionEvent({
+            deps,
+            tenantId,
+            task,
+            decision,
+            listHit,
+            configVersion: decisionConfigVersion,
+          });
+        }
         const durationMs = Date.now() - startedAt;
         logScan({
           tenantId,
@@ -483,6 +627,8 @@ export async function scanMachineReview({ deps, req }) {
           jobId: existing.id,
           scanResult,
           includeLegacy,
+          includeDecision,
+          decision,
           legacyMeta: {
             idempotencyReused: true,
             hashes: {
@@ -623,6 +769,17 @@ export async function scanMachineReview({ deps, req }) {
       });
     }
 
+    if (decisionConfigVersion) {
+      await recordListDecisionEvent({
+        deps,
+        tenantId,
+        task,
+        decision,
+        listHit,
+        configVersion: decisionConfigVersion,
+      });
+    }
+
     const durationMs = Date.now() - startedAt;
     logScan({
       tenantId,
@@ -646,6 +803,8 @@ export async function scanMachineReview({ deps, req }) {
       jobId: job.id,
       scanResult,
       includeLegacy,
+      includeDecision,
+      decision,
       legacyMeta: {
         usageId,
         idempotencyReused: false,

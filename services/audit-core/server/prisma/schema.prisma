@@ -200,6 +200,7 @@ model SensitiveLibraryRelease {
   configVersion    String?   @unique
   termsJson        String?
   cooccurrencesJson String?
+  listsJson        String?
   publishedAt      DateTime?
   publishedById    Int?
   createdAt        DateTime  @default(now())
@@ -209,6 +210,57 @@ model SensitiveLibraryRelease {
 
   @@index([status, publishedAt])
   @@index([isActive, publishedAt])
+}
+
+model SensitiveListGroup {
+  id        Int      @id @default(autoincrement())
+  tenantId  Int
+  name      String
+  listType  String
+  enabled   Boolean  @default(true)
+  createdBy Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items SensitiveListItem[]
+
+  @@index([tenantId, listType, enabled])
+  @@unique([tenantId, listType, name])
+}
+
+model SensitiveListItem {
+  id         Int      @id @default(autoincrement())
+  tenantId   Int
+  groupId    Int
+  matchType  String   @default("ISBN")
+  matchValue String
+  reason     String?
+  enabled    Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  group SensitiveListGroup @relation(fields: [groupId], references: [id])
+
+  @@index([tenantId, matchType, matchValue, enabled])
+  @@unique([tenantId, groupId, matchType, matchValue])
+}
+
+model ReviewDecisionEvent {
+  id            Int      @id @default(autoincrement())
+  tenantId      Int
+  bookId        Int
+  taskId        Int?
+  kind          String
+  listType      String
+  groupId       Int?
+  groupName     String
+  action        String
+  configVersion String
+  occurredAt    DateTime @default(now())
+  detailsJson   String?
+
+  @@index([tenantId, bookId, kind, occurredAt])
+  @@index([tenantId, taskId, kind, occurredAt])
 }
 
 model TenantTerm {

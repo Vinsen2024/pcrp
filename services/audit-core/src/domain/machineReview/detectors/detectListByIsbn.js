@@ -1,0 +1,84 @@
+const MATCH_TYPE = "ISBN";
+
+function normalizeIsbn(isbn) {
+  if (isbn == null) return "";
+  return String(isbn).trim();
+}
+
+function normalizeListType(value) {
+  const raw = String(value || "").trim().toUpperCase();
+  if (raw === "WHITE" || raw === "BLACK") return raw;
+  return null;
+}
+
+function buildGroupIndex(groups) {
+  const index = new Map();
+  (Array.isArray(groups) ? groups : []).forEach((group) => {
+    const listType = normalizeListType(group?.listType);
+    if (!listType) return;
+    const enabled = group?.enabled !== false;
+    if (!enabled) return;
+    index.set(Number(group.id), {
+      groupId: Number(group.id),
+      groupName: String(group.name || ""),
+      listType,
+    });
+  });
+  return index;
+}
+
+function collectMatches({ isbn, lists }) {
+  const groupIndex = buildGroupIndex(lists?.groups);
+  const matches = [];
+  const items = Array.isArray(lists?.items) ? lists.items : [];
+  items.forEach((item) => {
+    if (item?.enabled === false) return;
+    const matchType = String(item?.matchType || MATCH_TYPE).trim().toUpperCase();
+    if (matchType !== MATCH_TYPE) return;
+    if (normalizeIsbn(item?.matchValue) !== isbn) return;
+    const group = groupIndex.get(Number(item.groupId));
+    if (!group) return;
+    matches.push({
+      groupId: group.groupId,
+      groupName: group.groupName,
+      listType: group.listType,
+      itemId: Number(item.id),
+      reason: item?.reason == null ? null : String(item.reason),
+    });
+  });
+  return matches;
+}
+
+function summarizeGroups(matches, listType) {
+  return matches.filter((match) => match.listType === listType);
+}
+
+export function detectListByIsbn(isbn, listsSnapshot) {
+  const normalizedIsbn = normalizeIsbn(isbn);
+  if (!normalizedIsbn) return null;
+  const matches = collectMatches({ isbn: normalizedIsbn, lists: listsSnapshot });
+  if (matches.length === 0) return null;
+
+  const whiteMatches = summarizeGroups(matches, "WHITE");
+  if (whiteMatches.length > 0) {
+    return {
+      matched: true,
+      listType: "WHITE",
+      groups: whiteMatches,
+      field: "isbn",
+      isbn: normalizedIsbn,
+    };
+  }
+
+  const blackMatches = summarizeGroups(matches, "BLACK");
+  if (blackMatches.length === 0) return null;
+  return {
+    matched: true,
+    listType: "BLACK",
+    groups: blackMatches,
+    field: "isbn",
+    isbn: normalizedIsbn,
+  };
+}
+
+export default detectListByIsbn;

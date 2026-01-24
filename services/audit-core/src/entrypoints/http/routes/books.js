@@ -5,6 +5,7 @@ import { listBookAssets } from "../../../application/use-cases/assets/listBookAs
 import { createBookAsset } from "../../../application/use-cases/assets/createBookAsset.js";
 import { listRiskFacts } from "../../../application/use-cases/assets/listRiskFacts.js";
 import { getBookDecision } from "../../../application/use-cases/reviewDecisions/getBookDecision.js";
+import { listDecisionEvents } from "../../../application/use-cases/books/listDecisionEvents.js";
 
 const router = express.Router();
 
@@ -38,6 +39,14 @@ router.get("/:bookId/risk-facts", asyncHandler(async (req, res) => {
   const payload = await listRiskFacts({ deps, req });
   if (payload?.body?.error) return res.status(payload.status).json(payload.body);
   return res.json(payload);
+}));
+
+// GET /api/books/:bookId/decision-events
+router.get("/:bookId/decision-events", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await listDecisionEvents({ deps, req });
+  if (payload?.body?.error) return res.status(payload.status).json(payload.body);
+  return res.status(payload.status).json(payload.body);
 }));
 
 // GET /api/books/:bookId/decision

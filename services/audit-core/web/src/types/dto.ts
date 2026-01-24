@@ -192,6 +192,46 @@ export type SensitiveLibraryPreview = {
   }
 }
 
+export type SensitiveListType = 'BLACK' | 'WHITE'
+
+export type SensitiveListGroupItem = {
+  id: number
+  tenantId: number
+  name: string
+  listType: SensitiveListType
+  enabled: boolean
+  createdBy: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type SensitiveListItem = {
+  id: number
+  tenantId: number
+  groupId: number
+  matchType: 'ISBN'
+  matchValue: string
+  reason?: string | null
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type ReviewDecisionEventItem = {
+  id: number
+  tenantId: number
+  bookId: number
+  taskId?: number | null
+  kind: string
+  listType: SensitiveListType
+  groupId?: number | null
+  groupName: string
+  action: 'AUTO_PASS' | 'AUTO_BLOCK' | 'NO_ACTION' | string
+  configVersion: string
+  occurredAt: string
+  details?: Record<string, unknown> | null
+}
+
 export type AiConfig = {
   apiUrl: string
   apiKey: string

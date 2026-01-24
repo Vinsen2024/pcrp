@@ -54,7 +54,7 @@ function checkRunShape(data) {
   }
 }
 
-function checkScanShape(data, { expectedField, expectJobId }) {
+function checkScanShape(data, { expectedField, expectJobId, includeDecision = false }) {
   assert(data && typeof data === "object", "/scan response must be object");
   assert(data.ok === true, "/scan response.ok must be true");
   if (expectJobId) {
@@ -66,6 +66,9 @@ function checkScanShape(data, { expectedField, expectJobId }) {
   assert(!Object.prototype.hasOwnProperty.call(data, "summary"), "/scan must not include legacy summary by default");
   assert(!Object.prototype.hasOwnProperty.call(data, "machineResult"), "/scan must not include machineResult by default");
   assert(!Object.prototype.hasOwnProperty.call(data, "usageId"), "/scan must not include usageId by default");
+  if (!includeDecision) {
+    assert(!Object.prototype.hasOwnProperty.call(data, "decision"), "/scan must not include decision without includeDecision=1");
+  }
 
   const scanResult = data.scanResult;
   assert(scanResult.provider, "scanResult.provider required");
@@ -81,6 +84,17 @@ function checkScanShape(data, { expectedField, expectJobId }) {
     const explainType = typeof hit.explain;
     assert(hit.explain == null || explainType === "object", "hit.explain must be object or null");
   }
+}
+
+function checkScanDecisionShape(data) {
+  assert(data && typeof data === "object", "decision response must be object");
+  assert(Object.prototype.hasOwnProperty.call(data, "decision"), "includeDecision=1 must return decision");
+  const decision = data.decision;
+  assert(decision && typeof decision === "object", "decision must be object");
+  assert(["AUTO_PASS", "AUTO_BLOCK", "NO_DECISION"].includes(decision.action), "decision.action invalid");
+  assert(["LIST", "NONE"].includes(decision.source), "decision.source invalid");
+  assert(typeof decision.reason === "string", "decision.reason required");
+  assert(Object.prototype.hasOwnProperty.call(decision, "configVersion"), "decision.configVersion required");
 }
 
 function checkScanLegacyMeta(data) {
@@ -122,6 +136,11 @@ async function main() {
   const scanDryRunResp = await postJson("/api/machine-review/scan?dryRun=true", scanBody);
   checkScanShape(scanDryRunResp.data, { expectedField: "summary_content", expectJobId: false });
   console.log("[PASS] /api/machine-review/scan?dryRun=true contract is valid");
+
+  const scanDecisionResp = await postJson("/api/machine-review/scan?dryRun=true&includeDecision=1", scanBody);
+  checkScanShape(scanDecisionResp.data, { expectedField: "summary_content", expectJobId: false, includeDecision: true });
+  checkScanDecisionShape(scanDecisionResp.data);
+  console.log("[PASS] /api/machine-review/scan?includeDecision=1 returns decision layer");
 
   const scanLegacyResp = await postJson("/api/machine-review/scan?includeLegacy=1", scanBody);
   checkScanShape(scanLegacyResp.data, { expectedField: "summary_content", expectJobId: true });
