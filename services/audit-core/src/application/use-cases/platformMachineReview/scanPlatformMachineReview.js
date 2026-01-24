@@ -10,9 +10,15 @@ import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
 
 const BILLING_WINDOW_MS = 60 * 1000;
 const IDEMPOTENCY_WINDOW_MS = 10 * 60 * 1000;
-const MAX_SEGMENTS = 100;
-const MAX_SEGMENT_TEXT_LEN = 10000;
-const MAX_TOTAL_TEXT_LEN = 50000;
+
+function parseLimit(value, fallback) {
+  const parsed = Number.parseInt(value || "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const MAX_SEGMENTS = parseLimit(process.env.MR_MAX_SEGMENTS, 100);
+const MAX_SEGMENT_TEXT_LEN = parseLimit(process.env.MR_MAX_SEGMENT_TEXT_LEN, 10000);
+const MAX_TOTAL_TEXT_LEN = parseLimit(process.env.MR_MAX_TOTAL_TEXT_LEN, 50000);
 
 function buildError(code, message, details = {}) {
   return {
@@ -208,6 +214,12 @@ function computeSegmentsHashInfo(normalizedSegments) {
   return { segmentsHash, segmentsHashFull };
 }
 
+function computeScanResultHash(scanResult) {
+  const payload = stableStringify(scanResult);
+  const hash = crypto.createHash("sha256").update(payload).digest("hex");
+  return hash.slice(0, 32);
+}
+
 function isUniqueViolation(error) {
   const message = String(error?.message || "");
   return message.includes("Unique constraint") || message.includes("unique constraint") || message.includes("idempotencyKey");
@@ -219,6 +231,15 @@ async function tryReuseJob({ deps, idempotencyKey }) {
   const ageMs = Date.now() - new Date(existing.createdAt).getTime();
   if (ageMs > IDEMPOTENCY_WINDOW_MS) return null;
   return existing;
+}
+
+function safeParseSummary(summary) {
+  if (!summary || typeof summary !== "string") return null;
+  try {
+    return JSON.parse(summary);
+  } catch (_error) {
+    return null;
+  }
 }
 
 function logScan({
@@ -234,6 +255,7 @@ function logScan({
   durationMs,
   idempotencyKey,
   segmentsHash,
+  scanResultHash,
   idempotencyReused,
 }) {
   console.info("[machine-review.platform-scan]", {
@@ -249,7 +271,19 @@ function logScan({
     durationMs,
     idempotencyKey,
     segmentsHash,
+    scanResultHash,
     idempotencyReused,
+  });
+}
+
+function warnHashMismatch({ jobId, idempotencyKey, provider, configVersion, oldHash, newHash }) {
+  console.warn("[machine-review.platform-scan.idempotency-hash-mismatch]", {
+    jobId,
+    idempotencyKey,
+    provider,
+    configVersion,
+    oldHash,
+    newHash,
   });
 }
 
@@ -295,6 +329,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
   const { groups, activeVersion } = await loadPlatformMatrixGroups(deps, tenantCode);
   if (!groups.length || !activeVersion) {
     const scanResult = buildEmptyPlatformScanResult({ tenantCode, segments: normalizedSegments, dryRun });
+    const scanResultHash = computeScanResultHash(scanResult);
     const durationMs = Date.now() - startedAt;
     logScan({
       tenantId: tenantCode,
@@ -309,6 +344,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
       durationMs,
       idempotencyKey: null,
       segmentsHash: null,
+      scanResultHash,
       idempotencyReused: false,
     });
     return buildScanResponse({
@@ -318,6 +354,11 @@ export async function scanPlatformMachineReview({ deps, req }) {
       includeLegacy,
       legacyMeta: {
         charged: false,
+        idempotencyReused: false,
+        hashes: {
+          segmentsHash: null,
+          scanResultHash,
+        },
         legacy: {
           totalHits: 0,
           findingsCount: 0,
@@ -348,6 +389,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
   });
 
   const { segmentsHash, segmentsHashFull } = computeSegmentsHashInfo(normalizedSegmentsForIdempotency);
+  const scanResultHash = computeScanResultHash(scanResult);
   const idempotencyKey = createIdempotencyKey({
     tenantId: tenantCode,
     taskId: task.id,
@@ -371,6 +413,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
       durationMs,
       idempotencyKey,
       segmentsHash,
+      scanResultHash,
       idempotencyReused: false,
     });
     return buildScanResponse({
@@ -380,7 +423,11 @@ export async function scanPlatformMachineReview({ deps, req }) {
       includeLegacy,
       legacyMeta: {
         idempotencyKey,
-        segmentsHash,
+        idempotencyReused: false,
+        hashes: {
+          segmentsHash,
+          scanResultHash,
+        },
         segmentsHashFull,
       },
       dryRun,
@@ -389,6 +436,19 @@ export async function scanPlatformMachineReview({ deps, req }) {
 
   const reusedJob = await tryReuseJob({ deps, idempotencyKey });
   if (reusedJob) {
+    const existingSummary = safeParseSummary(reusedJob.summary);
+    const oldHash = existingSummary?.context?.scanResultHash || null;
+    const reusedHashMismatch = Boolean(oldHash) && oldHash !== scanResultHash;
+    if (reusedHashMismatch) {
+      warnHashMismatch({
+        jobId: reusedJob.id,
+        idempotencyKey,
+        provider: scanResult.provider,
+        configVersion: scanResult.configVersion,
+        oldHash,
+        newHash: scanResultHash,
+      });
+    }
     const durationMs = Date.now() - startedAt;
     logScan({
       tenantId: tenantCode,
@@ -403,6 +463,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
       durationMs,
       idempotencyKey,
       segmentsHash,
+      scanResultHash,
       idempotencyReused: true,
     });
     return buildScanResponse({
@@ -414,6 +475,11 @@ export async function scanPlatformMachineReview({ deps, req }) {
         charged: false,
         idempotencyKey,
         idempotencyReused: true,
+        hashes: {
+          segmentsHash,
+          scanResultHash,
+          reusedHashMismatch,
+        },
       },
       dryRun,
     });
@@ -436,6 +502,19 @@ export async function scanPlatformMachineReview({ deps, req }) {
     if (isUniqueViolation(error)) {
       const existing = await deps.machineReviewJobRepo.findByIdempotencyKey({ idempotencyKey });
       if (existing) {
+        const existingSummary = safeParseSummary(existing.summary);
+        const oldHash = existingSummary?.context?.scanResultHash || null;
+        const reusedHashMismatch = Boolean(oldHash) && oldHash !== scanResultHash;
+        if (reusedHashMismatch) {
+          warnHashMismatch({
+            jobId: existing.id,
+            idempotencyKey,
+            provider: scanResult.provider,
+            configVersion: scanResult.configVersion,
+            oldHash,
+            newHash: scanResultHash,
+          });
+        }
         const durationMs = Date.now() - startedAt;
         logScan({
           tenantId: tenantCode,
@@ -450,6 +529,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
           durationMs,
           idempotencyKey,
           segmentsHash,
+          scanResultHash,
           idempotencyReused: true,
         });
         return buildScanResponse({
@@ -461,6 +541,11 @@ export async function scanPlatformMachineReview({ deps, req }) {
             charged: false,
             idempotencyKey,
             idempotencyReused: true,
+            hashes: {
+              segmentsHash,
+              scanResultHash,
+              reusedHashMismatch,
+            },
           },
           dryRun,
         });
@@ -505,12 +590,15 @@ export async function scanPlatformMachineReview({ deps, req }) {
         }, {}),
         context: {
           origin: "PLATFORM",
+          provider: scanResult.provider,
+          configVersion: scanResult.configVersion,
           ruleVersion: activeVersion.ruleVersion,
           publishedAt: activeVersion.publishedAt,
           distributedAt: activeVersion.distributedAt,
           dryRun,
           idempotencyKey,
           segmentsHash,
+          scanResultHash,
         },
       }),
     },
@@ -545,6 +633,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
     durationMs,
     idempotencyKey,
     segmentsHash,
+    scanResultHash,
     idempotencyReused: false,
   });
 
@@ -557,6 +646,11 @@ export async function scanPlatformMachineReview({ deps, req }) {
       charged,
       idempotencyKey,
       idempotencyReused: false,
+      hashes: {
+        segmentsHash,
+        scanResultHash,
+      },
+      segmentsHashFull,
       legacy: legacyTotals,
     },
     dryRun,

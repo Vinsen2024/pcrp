@@ -12,6 +12,8 @@ import {
   incrementSummary,
 } from "./dto.js";
 
+// Field normalization rules are documented at:
+// services/audit-core/docs/machine-review-fields.md
 const FIELD_ALIAS_MAP = new Map([
   ["title", "title"],
   ["book_title", "title"],

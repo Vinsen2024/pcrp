@@ -16,9 +16,15 @@ import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
 import { ensureConfig, resolveMatrixRules } from "./helpers.js";
 
 const IDEMPOTENCY_WINDOW_MS = 10 * 60 * 1000;
-const MAX_SEGMENTS = 100;
-const MAX_SEGMENT_TEXT_LEN = 10000;
-const MAX_TOTAL_TEXT_LEN = 50000;
+
+function parseLimit(value, fallback) {
+  const parsed = Number.parseInt(value || "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const MAX_SEGMENTS = parseLimit(process.env.MR_MAX_SEGMENTS, 100);
+const MAX_SEGMENT_TEXT_LEN = parseLimit(process.env.MR_MAX_SEGMENT_TEXT_LEN, 10000);
+const MAX_TOTAL_TEXT_LEN = parseLimit(process.env.MR_MAX_TOTAL_TEXT_LEN, 50000);
 
 function buildError(code, message, details = {}) {
   return {
@@ -170,6 +176,15 @@ async function tryReuseJob({ deps, idempotencyKey }) {
   return existing;
 }
 
+function safeParseSummary(summary) {
+  if (!summary || typeof summary !== "string") return null;
+  try {
+    return JSON.parse(summary);
+  } catch (_error) {
+    return null;
+  }
+}
+
 function computeSegmentsHashInfo(normalizedSegments) {
   const segmentsHash = hashNormalizedSegments(normalizedSegments);
   const segmentsHashFull = crypto
@@ -177,6 +192,12 @@ function computeSegmentsHashInfo(normalizedSegments) {
     .update(stableStringify(normalizedSegments))
     .digest("hex");
   return { segmentsHash, segmentsHashFull };
+}
+
+function computeScanResultHash(scanResult) {
+  const payload = stableStringify(scanResult);
+  const hash = crypto.createHash("sha256").update(payload).digest("hex");
+  return hash.slice(0, 32);
 }
 
 function logScan({
@@ -192,6 +213,7 @@ function logScan({
   durationMs,
   idempotencyKey,
   segmentsHash,
+  scanResultHash,
   idempotencyReused,
 }) {
   console.info("[machine-review.scan]", {
@@ -207,7 +229,19 @@ function logScan({
     durationMs,
     idempotencyKey,
     segmentsHash,
+    scanResultHash,
     idempotencyReused,
+  });
+}
+
+function warnHashMismatch({ jobId, idempotencyKey, provider, configVersion, oldHash, newHash }) {
+  console.warn("[machine-review.scan.idempotency-hash-mismatch]", {
+    jobId,
+    idempotencyKey,
+    provider,
+    configVersion,
+    oldHash,
+    newHash,
   });
 }
 
@@ -293,6 +327,7 @@ export async function scanMachineReview({ deps, req }) {
   });
 
   const { segmentsHash, segmentsHashFull } = computeSegmentsHashInfo(normalizedSegments);
+  const scanResultHash = computeScanResultHash(scanResult);
   const idempotencyKey = createIdempotencyKey({
     tenantId,
     taskId: task.id,
@@ -316,6 +351,7 @@ export async function scanMachineReview({ deps, req }) {
       durationMs,
       idempotencyKey,
       segmentsHash,
+      scanResultHash,
       idempotencyReused: false,
     });
     return buildScanResponse({
@@ -324,8 +360,12 @@ export async function scanMachineReview({ deps, req }) {
       scanResult,
       includeLegacy,
       legacyMeta: {
+        idempotencyReused: false,
+        hashes: {
+          segmentsHash,
+          scanResultHash,
+        },
         idempotencyKey,
-        segmentsHash,
         segmentsHashFull,
       },
       dryRun,
@@ -334,6 +374,19 @@ export async function scanMachineReview({ deps, req }) {
 
   const reusedJob = await tryReuseJob({ deps, idempotencyKey });
   if (reusedJob) {
+    const existingSummary = safeParseSummary(reusedJob.summary);
+    const oldHash = existingSummary?.context?.scanResultHash || null;
+    const reusedHashMismatch = Boolean(oldHash) && oldHash !== scanResultHash;
+    if (reusedHashMismatch) {
+      warnHashMismatch({
+        jobId: reusedJob.id,
+        idempotencyKey,
+        provider: scanResult.provider,
+        configVersion: scanResult.configVersion,
+        oldHash,
+        newHash: scanResultHash,
+      });
+    }
     const durationMs = Date.now() - startedAt;
     logScan({
       tenantId,
@@ -348,6 +401,7 @@ export async function scanMachineReview({ deps, req }) {
       durationMs,
       idempotencyKey,
       segmentsHash,
+      scanResultHash,
       idempotencyReused: true,
     });
     return buildScanResponse({
@@ -356,8 +410,13 @@ export async function scanMachineReview({ deps, req }) {
       scanResult,
       includeLegacy,
       legacyMeta: {
-        idempotencyKey,
         idempotencyReused: true,
+        hashes: {
+          segmentsHash,
+          scanResultHash,
+          reusedHashMismatch,
+        },
+        idempotencyKey,
       },
       dryRun,
     });
@@ -380,6 +439,19 @@ export async function scanMachineReview({ deps, req }) {
     if (isUniqueViolation(error)) {
       const existing = await deps.machineReviewJobWriteRepo.findByIdempotencyKey({ idempotencyKey });
       if (existing) {
+        const existingSummary = safeParseSummary(existing.summary);
+        const oldHash = existingSummary?.context?.scanResultHash || null;
+        const reusedHashMismatch = Boolean(oldHash) && oldHash !== scanResultHash;
+        if (reusedHashMismatch) {
+          warnHashMismatch({
+            jobId: existing.id,
+            idempotencyKey,
+            provider: scanResult.provider,
+            configVersion: scanResult.configVersion,
+            oldHash,
+            newHash: scanResultHash,
+          });
+        }
         const durationMs = Date.now() - startedAt;
         logScan({
           tenantId,
@@ -394,6 +466,7 @@ export async function scanMachineReview({ deps, req }) {
           durationMs,
           idempotencyKey,
           segmentsHash,
+          scanResultHash,
           idempotencyReused: true,
         });
         return buildScanResponse({
@@ -402,8 +475,13 @@ export async function scanMachineReview({ deps, req }) {
           scanResult,
           includeLegacy,
           legacyMeta: {
-            idempotencyKey,
             idempotencyReused: true,
+            hashes: {
+              segmentsHash,
+              scanResultHash,
+              reusedHashMismatch,
+            },
+            idempotencyKey,
           },
           dryRun,
         });
@@ -493,8 +571,11 @@ export async function scanMachineReview({ deps, req }) {
         patternSnapshot,
         engineVersion: "tenant-pattern-v1",
         dryRun,
+        provider: scanResult.provider,
+        configVersion: scanResult.configVersion,
         idempotencyKey,
         segmentsHash,
+        scanResultHash,
       },
     };
 
@@ -547,6 +628,7 @@ export async function scanMachineReview({ deps, req }) {
       durationMs,
       idempotencyKey,
       segmentsHash,
+      scanResultHash,
       idempotencyReused: false,
     });
 
@@ -557,8 +639,12 @@ export async function scanMachineReview({ deps, req }) {
       includeLegacy,
       legacyMeta: {
         usageId,
-        idempotencyKey,
         idempotencyReused: false,
+        hashes: {
+          segmentsHash,
+          scanResultHash,
+        },
+        idempotencyKey,
       },
       dryRun,
     });
