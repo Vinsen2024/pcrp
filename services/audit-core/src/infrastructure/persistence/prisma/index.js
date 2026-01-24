@@ -22,6 +22,8 @@ import { createRiskSignalRepo } from "./riskSignalRepo.prisma.js";
 import { createSensitiveTermRepo } from "./sensitiveTermRepo.prisma.js";
 import { createSensitiveLibraryRepo } from "./sensitiveLibraryRepo.prisma.js";
 import { createSensitiveListRepo } from "./sensitiveListRepo.prisma.js";
+import { createSensitiveEntityRepo } from "./sensitiveEntityRepo.prisma.js";
+import { createSensitiveThemeRepo } from "./sensitiveThemeRepo.prisma.js";
 import { createSignalRepo } from "./signalRepo.prisma.js";
 import { createTaskRepo } from "./taskRepo.prisma.js";
 import { createTenantPatternRepo } from "./tenantPatternRepo.prisma.js";
@@ -61,6 +63,8 @@ export function createPrismaRepos(prisma) {
   const sensitiveTermRepo = createSensitiveTermRepo(prisma);
   const sensitiveLibraryRepo = createSensitiveLibraryRepo(prisma);
   const sensitiveListRepo = createSensitiveListRepo(prisma);
+  const sensitiveEntityRepo = createSensitiveEntityRepo(prisma);
+  const sensitiveThemeRepo = createSensitiveThemeRepo(prisma);
   const riskFactRepo = createRiskFactRepo(prisma);
   const riskSignalRepo = createRiskSignalRepo(prisma);
   const platformMatrixRepo = createPlatformMatrixRepo(prisma);
@@ -98,6 +102,8 @@ export function createPrismaRepos(prisma) {
     sensitiveTermRepo,
     sensitiveLibraryRepo,
     sensitiveListRepo,
+    sensitiveEntityRepo,
+    sensitiveThemeRepo,
     riskFactRepo,
     riskSignalRepo,
     platformMatrixRepo,

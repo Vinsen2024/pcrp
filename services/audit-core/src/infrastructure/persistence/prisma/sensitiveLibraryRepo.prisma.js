@@ -59,6 +59,8 @@ function toReleaseDto(row) {
   const terms = parseJsonArray(row.termsJson);
   const cooccurrences = parseJsonArray(row.cooccurrencesJson);
   const lists = parseJsonObject(row.listsJson) || { groups: [], items: [] };
+  const entities = parseJsonArray(row.entitiesJson);
+  const themes = parseJsonArray(row.themesJson);
   return {
     id: row.id,
     status: row.status,
@@ -67,6 +69,8 @@ function toReleaseDto(row) {
     terms,
     cooccurrences,
     lists,
+    entities,
+    themes,
     publishedAt: row.publishedAt,
     publishedById: row.publishedById,
     publishedByName: row.publishedBy?.displayName || row.publishedBy?.username || null,
@@ -109,6 +113,27 @@ function canonicalCooccurrenceKeys(rule) {
     .map((companion) => `${anchor}::${companion}::${slop}`);
 }
 
+function canonicalEntityKeys(entity) {
+  const type = String(entity?.type || "").trim().toLowerCase();
+  const name = String(entity?.name || "").trim().toLowerCase();
+  if (!type || !name) return [];
+  const aliases = Array.isArray(entity?.aliases) ? entity.aliases : [];
+  const aliasKeys = aliases
+    .map((alias) => String(alias || "").trim().toLowerCase())
+    .filter(Boolean)
+    .map((alias) => `${type}::alias::${alias}`);
+  return [`${type}::${name}`, ...aliasKeys];
+}
+
+function canonicalThemeKeys(theme) {
+  const code = String(theme?.code || "").trim().toLowerCase();
+  const name = String(theme?.name || "").trim().toLowerCase();
+  const keys = [];
+  if (code) keys.push(`code::${code}`);
+  if (name) keys.push(`name::${name}`);
+  return keys;
+}
+
 
 function normalizeStringArray(value) {
   if (value == null) return [];
@@ -135,10 +160,19 @@ function buildRuleAliases(rule, ruleType) {
   if (ruleType === "COOCCURRENCE") {
     add(rule?.anchor);
   }
+  if (ruleType === "ENTITY") {
+    add(`ENTITY_${rule?.id}`);
+    add(rule?.name);
+  }
+  if (ruleType === "THEME") {
+    add(`THEME_${rule?.id}`);
+    add(rule?.code);
+    add(rule?.name);
+  }
   return aliases;
 }
 
-function indexCurrentRules({ terms, cooccurrences }) {
+function indexCurrentRules({ terms = [], cooccurrences = [], entities = [], themes = [] } = {}) {
   const index = new Map();
   const addRule = (ruleType, rule) => {
     const aliases = buildRuleAliases(rule, ruleType);
@@ -151,6 +185,8 @@ function indexCurrentRules({ terms, cooccurrences }) {
   };
   terms.forEach((rule) => addRule("TERM", rule));
   cooccurrences.forEach((rule) => addRule("COOCCURRENCE", rule));
+  entities.forEach((rule) => addRule("ENTITY", rule));
+  themes.forEach((rule) => addRule("THEME", rule));
   return index;
 }
 
@@ -158,6 +194,8 @@ function indexCurrentRules({ terms, cooccurrences }) {
 function guessRuleTypeFromRuleId(ruleId) {
   const raw = String(ruleId || "").toUpperCase();
   if (raw.startsWith("LIST_GROUP_")) return "LIST";
+  if (raw.startsWith("ENTITY_")) return "ENTITY";
+  if (raw.startsWith("THEME_")) return "THEME";
   if (raw.startsWith("COO") || raw.startsWith("COOCCURRENCE")) return "COOCCURRENCE";
   return "TERM";
 }
@@ -424,6 +462,8 @@ export function createSensitiveLibraryRepo(prisma) {
             termsJson: JSON.stringify(snapshot.terms || []),
             cooccurrencesJson: JSON.stringify(snapshot.cooccurrences || []),
             listsJson: JSON.stringify(snapshot.lists || { groups: [], items: [] }),
+            entitiesJson: JSON.stringify(snapshot.entities || []),
+            themesJson: JSON.stringify(snapshot.themes || []),
             publishedAt,
             publishedById: Number(publishedById),
           },
@@ -468,6 +508,13 @@ export function createSensitiveLibraryRepo(prisma) {
       const normalizedVersions = normalizeStringArray(configVersions);
       const normalizedRuleType = ruleType ? String(ruleType).toUpperCase() : null;
 
+      const entityMode = normalizedRuleType === "ENTITY";
+      const themeMode = normalizedRuleType === "THEME";
+      if ((entityMode || themeMode) && tenantId == null) {
+        const error = new Error("tenantId is required for entity/theme meta");
+        error.status = 400;
+        throw error;
+      }
       const releasesPromise = normalizedVersions.length
         ? prisma.sensitiveLibraryRelease.findMany({
             where: { status: "PUBLISHED", configVersion: { in: normalizedVersions } },
@@ -491,13 +538,21 @@ export function createSensitiveLibraryRepo(prisma) {
       const currentGroupsPromise = listMode && tenantId != null
         ? prisma.sensitiveListGroup.findMany({ where: { tenantId: Number(tenantId) } })
         : Promise.resolve([]);
+      const currentEntitiesPromise = entityMode && tenantId != null
+        ? prisma.sensitiveEntity.findMany({ where: { tenantId: Number(tenantId) } })
+        : Promise.resolve([]);
+      const currentThemesPromise = themeMode && tenantId != null
+        ? prisma.sensitiveTheme.findMany({ where: { tenantId: Number(tenantId) } })
+        : Promise.resolve([]);
 
-      const [releases, activeRelease, currentTerms, currentCooccurrences, currentGroups] = await Promise.all([
+      const [releases, activeRelease, currentTerms, currentCooccurrences, currentGroups, currentEntities, currentThemes] = await Promise.all([
         releasesPromise,
         activeReleasePromise,
-        listMode ? Promise.resolve([]) : prisma.sensitiveLibraryTerm.findMany(),
-        listMode ? Promise.resolve([]) : prisma.sensitiveLibraryCooccurrence.findMany(),
+        listMode || entityMode || themeMode ? Promise.resolve([]) : prisma.sensitiveLibraryTerm.findMany(),
+        listMode || entityMode || themeMode ? Promise.resolve([]) : prisma.sensitiveLibraryCooccurrence.findMany(),
         currentGroupsPromise,
+        currentEntitiesPromise,
+        currentThemesPromise,
       ]);
 
       const releaseByVersion = new Map();
@@ -523,7 +578,12 @@ export function createSensitiveLibraryRepo(prisma) {
             });
             return index;
           })()
-        : indexCurrentRules({ terms: currentTerms, cooccurrences: currentCooccurrences });
+        : indexCurrentRules({
+            terms: currentTerms,
+            cooccurrences: currentCooccurrences,
+            entities: currentEntities,
+            themes: currentThemes,
+          });
 
       const versionsToProcess = normalizedVersions.length
         ? normalizedVersions
@@ -547,12 +607,22 @@ export function createSensitiveLibraryRepo(prisma) {
         const terms = release ? parseJsonArray(release.termsJson) : [];
         const cooccurrences = release ? parseJsonArray(release.cooccurrencesJson) : [];
         const lists = release ? parseJsonObject(release.listsJson) || { groups: [], items: [] } : { groups: [], items: [] };
+        const entities = release ? parseJsonArray(release.entitiesJson) : [];
+        const themes = release ? parseJsonArray(release.themesJson) : [];
 
         const handleRule = (nextRuleType, rule) => {
           const aliases = listMode
             ? buildListRuleAliases(`LIST_GROUP_${rule?.id ?? ""}`, rule?.id)
             : buildRuleAliases(rule, nextRuleType);
-          const fallbackId = listMode ? `LIST_GROUP_${rule?.id ?? ""}` : nextRuleType === "TERM" ? rule?.term : rule?.anchor;
+          const fallbackId = listMode
+            ? `LIST_GROUP_${rule?.id ?? ""}`
+            : nextRuleType === "TERM"
+              ? rule?.term
+              : nextRuleType === "COOCCURRENCE"
+                ? rule?.anchor
+                : nextRuleType === "ENTITY"
+                  ? `ENTITY_${rule?.id ?? ""}`
+                  : `THEME_${rule?.id ?? ""}`;
           const ruleId = String(rule?.ruleId ?? rule?.id ?? fallbackId ?? "").trim();
           if (!ruleId) return;
           if (targetRuleSet && !Array.from(aliases).some((alias) => targetRuleSet.has(String(alias)))) return;
@@ -574,6 +644,10 @@ export function createSensitiveLibraryRepo(prisma) {
         if (listMode) {
           const listGroups = Array.isArray(lists.groups) ? lists.groups : [];
           listGroups.forEach((group) => handleRule("LIST", group));
+        } else if (entityMode) {
+          entities.forEach((entity) => handleRule("ENTITY", entity));
+        } else if (themeMode) {
+          themes.forEach((theme) => handleRule("THEME", theme));
         } else {
           terms.forEach((rule) => handleRule("TERM", rule));
           cooccurrences.forEach((rule) => handleRule("COOCCURRENCE", rule));
@@ -616,34 +690,52 @@ export function createSensitiveLibraryRepo(prisma) {
       return rows.map(toCooccurrenceDto);
     },
 
-    async previewDiff({ nextConfigVersion }) {
-      const [active, terms, cooccurrences] = await Promise.all([
+    async previewDiff({ nextConfigVersion, tenantId } = {}) {
+      const tenantWhere = tenantId != null ? { tenantId: Number(tenantId), enabled: true } : null;
+      const [active, terms, cooccurrences, entities, themes] = await Promise.all([
         prisma.sensitiveLibraryRelease.findFirst({
           where: { status: "PUBLISHED", isActive: true },
         }),
         prisma.sensitiveLibraryTerm.findMany({ where: { enabled: true } }),
         prisma.sensitiveLibraryCooccurrence.findMany({ where: { enabled: true } }),
+        tenantWhere ? prisma.sensitiveEntity.findMany({ where: tenantWhere }) : Promise.resolve([]),
+        tenantWhere ? prisma.sensitiveTheme.findMany({ where: tenantWhere }) : Promise.resolve([]),
       ]);
 
       const currentTermKeys = terms.map(toTermDto).map(canonicalTermKey).filter(Boolean);
       const currentCoKeys = cooccurrences
         .map(toCooccurrenceDto)
         .flatMap((rule) => canonicalCooccurrenceKeys(rule));
+      const currentEntityKeys = entities.flatMap((entity) =>
+        canonicalEntityKeys({
+          ...entity,
+          aliases: parseJsonArray(entity.aliasesJson),
+        })
+      );
+      const currentThemeKeys = themes.flatMap((theme) => canonicalThemeKeys(theme));
 
       const activeTerms = active ? parseJsonArray(active.termsJson) : [];
       const activeCooccurrences = active ? parseJsonArray(active.cooccurrencesJson) : [];
+      const activeEntities = active ? parseJsonArray(active.entitiesJson) : [];
+      const activeThemes = active ? parseJsonArray(active.themesJson) : [];
       const activeTermKeys = activeTerms.map(canonicalTermKey).filter(Boolean);
       const activeCoKeys = activeCooccurrences.flatMap((rule) => canonicalCooccurrenceKeys(rule));
+      const activeEntityKeys = activeEntities.flatMap((entity) => canonicalEntityKeys(entity));
+      const activeThemeKeys = activeThemes.flatMap((theme) => canonicalThemeKeys(theme));
 
       return {
         nextConfigVersion,
         counts: {
           termsEnabled: currentTermKeys.length,
           cooccurrencesEnabled: cooccurrences.length,
+          entitiesEnabled: entities.length,
+          themesEnabled: themes.length,
         },
         diffSummary: {
           terms: diffKeySummary(currentTermKeys, activeTermKeys),
           cooccurrences: diffKeySummary(currentCoKeys, activeCoKeys),
+          entities: diffKeySummary(currentEntityKeys, activeEntityKeys),
+          themes: diffKeySummary(currentThemeKeys, activeThemeKeys),
         },
       };
     },

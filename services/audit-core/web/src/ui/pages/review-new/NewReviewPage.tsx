@@ -40,6 +40,11 @@ type ScanHit = {
   snippet?: string
   field?: string | null
   explain?: ScanExplain
+  location?: {
+    source?: string
+    field?: string | null
+    value?: string | null
+  }
 }
 
 type ScanResult = {
@@ -286,6 +291,36 @@ function normalizeStringArray(value: Array<string | null | undefined>) {
   return Array.from(new Set(normalized))
 }
 
+const LEVEL_RANK: Record<string, number> = { HIGH: 3, MEDIUM: 2, LOW: 1 }
+
+function levelRank(level: string | null | undefined) {
+  const key = String(level || '').toUpperCase()
+  return LEVEL_RANK[key] || 0
+}
+
+function pickHighestLevel(hits: ScanHit[]) {
+  return hits.reduce<string | null>((best, hit) => {
+    const currentRank = levelRank(best)
+    const nextRank = levelRank(hit.level)
+    return nextRank > currentRank ? String(hit.level || '').toUpperCase() : best
+  }, null)
+}
+
+function getMatchedValue(hit: ScanHit) {
+  const locationValue = hit.location?.value
+  if (typeof locationValue === 'string' && locationValue.trim()) return locationValue.trim()
+  return hit.termMain || hit.term || '命中项'
+}
+
+function buildMetadataTooltip(hits: ScanHit[]) {
+  return hits
+    .map((hit) => {
+      const matchedBy = hit.explain?.matchedBy ? ` · ${hit.explain.matchedBy}` : ''
+      return `${hit.termMain || hit.term || '命中项'} · ${hit.level || 'MEDIUM'}${matchedBy}`
+    })
+    .join('\\n')
+}
+
 function formatDate(dateStr: string | null | undefined) {
   if (!dateStr) return '—'
   const date = new Date(dateStr)
@@ -325,6 +360,18 @@ function formatRuleStatus(status: RuleMetaStatus | undefined) {
 
 function isListSignal(hit: ScanHit) {
   return hit.type === 'LIST_SIGNAL'
+}
+
+function isEntityHit(hit: ScanHit) {
+  return hit.type === 'ENTITY'
+}
+
+function isThemeHit(hit: ScanHit) {
+  return hit.type === 'THEME'
+}
+
+function isMetadataHit(hit: ScanHit) {
+  return isEntityHit(hit) || isThemeHit(hit)
 }
 
 function formatDecisionAction(action: DecisionAction | undefined) {
@@ -1412,7 +1459,16 @@ export function NewReviewPage() {
   const scanRuleIds = useMemo(() => normalizeStringArray(scanHits.map((hit) => getHitRuleId(hit))), [scanHits])
   const scanRuleVersions = useMemo(() => normalizeStringArray([scanConfigVersion]), [scanConfigVersion])
   const listRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith('LIST_GROUP_')), [scanRuleIds])
-  const otherRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => !ruleId.startsWith('LIST_GROUP_')), [scanRuleIds])
+  const entityRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith('ENTITY_')), [scanRuleIds])
+  const themeRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith('THEME_')), [scanRuleIds])
+  const otherRuleIds = useMemo(
+    () =>
+      scanRuleIds.filter(
+        (ruleId) =>
+          !ruleId.startsWith('LIST_GROUP_') && !ruleId.startsWith('ENTITY_') && !ruleId.startsWith('THEME_'),
+      ),
+    [scanRuleIds],
+  )
 
   useEffect(() => {
     if (scanRuleIds.length === 0 || scanRuleVersions.length === 0) {
@@ -1431,6 +1487,12 @@ export function NewReviewPage() {
         }
         if (listRuleIds.length > 0) {
           requests.push(apiGet<RuleMetaResponse>(buildMetaQuery(listRuleIds, scanRuleVersions, 'LIST')))
+        }
+        if (entityRuleIds.length > 0) {
+          requests.push(apiGet<RuleMetaResponse>(buildMetaQuery(entityRuleIds, scanRuleVersions, 'ENTITY')))
+        }
+        if (themeRuleIds.length > 0) {
+          requests.push(apiGet<RuleMetaResponse>(buildMetaQuery(themeRuleIds, scanRuleVersions, 'THEME')))
         }
         const responses = requests.length > 0 ? await Promise.all(requests) : []
         if (cancelled) return
@@ -1454,7 +1516,7 @@ export function NewReviewPage() {
     return () => {
       cancelled = true
     }
-  }, [listRuleIds, otherRuleIds, scanRuleIds.length, scanRuleVersions])
+  }, [entityRuleIds, listRuleIds, otherRuleIds, scanRuleIds.length, scanRuleVersions, themeRuleIds])
 
   const scanHitsWithMeta = useMemo(
     () =>
@@ -1464,6 +1526,11 @@ export function NewReviewPage() {
         return { hit, ruleId, ruleMeta }
       }),
     [ruleMetaMap, scanHits],
+  )
+
+  const textHitsWithMeta = useMemo(
+    () => scanHitsWithMeta.filter(({ hit }) => !isMetadataHit(hit) && !isListSignal(hit)),
+    [scanHitsWithMeta],
   )
 
   const deprecatedHitCount = useMemo(
@@ -1489,7 +1556,74 @@ export function NewReviewPage() {
   const coverAsset = useMemo(() => getCoverAsset(taskAssets, bookAssets, mockAssets), [bookAssets, mockAssets, taskAssets])
   const mockContentAssets = useMemo(() => filterContentAssets(mockAssets), [mockAssets])
 
-  const profileFacts = useMemo(() => riskFacts.filter((fact) => fact.type === 'IMAGE'), [riskFacts])
+  const imageFacts = useMemo(() => riskFacts.filter((fact) => fact.type === 'IMAGE'), [riskFacts])
+  const metadataHits = useMemo(() => scanHits.filter((hit) => isMetadataHit(hit)), [scanHits])
+  const textHits = useMemo(() => scanHits.filter((hit) => !isListSignal(hit) && !isMetadataHit(hit)), [scanHits])
+
+  type MetadataRiskFact = {
+    id: string
+    type: 'ENTITY' | 'THEME'
+    level: string | null | undefined
+    termMain: string
+    field: string | null | undefined
+    matchedValue: string
+    matchedBy: string | null
+  }
+
+  const metadataRiskFacts = useMemo<MetadataRiskFact[]>(
+    () =>
+      metadataHits.map((hit, index) => ({
+        id: `meta-${hit.type || 'META'}-${index}`,
+        type: (hit.type === 'THEME' ? 'THEME' : 'ENTITY') as 'ENTITY' | 'THEME',
+        level: hit.level,
+        termMain: hit.termMain || hit.term || '命中项',
+        field: hit.field,
+        matchedValue: getMatchedValue(hit),
+        matchedBy: hit.explain?.matchedBy ? String(hit.explain.matchedBy) : null,
+      })),
+    [metadataHits],
+  )
+
+  const entityRiskFacts = useMemo(() => metadataRiskFacts.filter((fact) => fact.type === 'ENTITY'), [metadataRiskFacts])
+  const themeRiskFacts = useMemo(() => metadataRiskFacts.filter((fact) => fact.type === 'THEME'), [metadataRiskFacts])
+
+  const metadataHitsByField = useMemo(() => {
+    const map = new Map<string, ScanHit[]>()
+    metadataHits.forEach((hit) => {
+      const key = String(hit.field || 'unknown')
+      const next = map.get(key) || []
+      next.push(hit)
+      map.set(key, next)
+    })
+    return map
+  }, [metadataHits])
+
+  const authorFieldHits = useMemo(() => {
+    const keys = ['author', 'translator', 'editor', 'contributor_other']
+    return keys.flatMap((key) => metadataHitsByField.get(key) || [])
+  }, [metadataHitsByField])
+  const publisherFieldHits = useMemo(() => metadataHitsByField.get('publisher') || [], [metadataHitsByField])
+
+  function renderFieldRiskIcon(hits: ScanHit[]) {
+    if (!hits.length) return null
+    const highestLevel = pickHighestLevel(hits) || 'MEDIUM'
+    const tone = highestLevel === 'HIGH' ? '#b45309' : highestLevel === 'LOW' ? '#0ea5e9' : '#6b7280'
+    return (
+      <span
+        title={buildMetadataTooltip(hits)}
+        style={{
+          marginLeft: 6,
+          cursor: 'help',
+          color: tone,
+          fontSize: 14,
+        }}
+        aria-label={`metadata-risk-${highestLevel}`}
+      >
+        ⚑
+      </span>
+    )
+  }
+
   const decisionGroups = decision?.list?.groupsSummary ?? []
   const decisionListType = decision?.list?.listType ?? null
   const decisionCardTone = decision?.action === 'AUTO_PASS'
@@ -1529,7 +1663,7 @@ export function NewReviewPage() {
           </div>
         )}
         <div className="scan-hit-list">
-          {scanHitsWithMeta.map(({ hit, ruleId, ruleMeta }, index) => {
+          {textHitsWithMeta.map(({ hit, ruleId, ruleMeta }, index) => {
             const displayTerm = hit.term || hit.termMain || '命中项'
             const ruleStatusDeprecated = ruleMeta?.status === 'DEPRECATED'
             return (
@@ -1574,7 +1708,39 @@ export function NewReviewPage() {
               </div>
             )
           })}
-          {scanHits.length === 0 && <div className="small">暂无敏感词命中。</div>}
+          {textHitsWithMeta.length === 0 && <div className="small">暂无敏感词命中。</div>}
+        </div>
+      </section>
+
+      <section className="review-section">
+        <div className="section-title">敏感主体（ENTITY）</div>
+        <div className="profile-list">
+          {entityRiskFacts.map((fact) => (
+            <div key={fact.id} className="profile-item is-machine">
+              <div className="profile-item-title">{fact.termMain}</div>
+              <div className="small">
+                字段：{fact.field || 'unknown'} · 等级：{fact.level || 'MEDIUM'} · 来源：元数据
+              </div>
+              {fact.matchedBy && <div className="small muted">matchedBy：{fact.matchedBy}</div>}
+            </div>
+          ))}
+          {entityRiskFacts.length === 0 && <div className="small">暂无敏感主体命中。</div>}
+        </div>
+      </section>
+
+      <section className="review-section">
+        <div className="section-title">敏感主题（THEME）</div>
+        <div className="profile-list">
+          {themeRiskFacts.map((fact) => (
+            <div key={fact.id} className="profile-item is-machine">
+              <div className="profile-item-title">{fact.termMain}</div>
+              <div className="small">
+                字段：{fact.field || 'unknown'} · 等级：{fact.level || 'MEDIUM'} · 来源：元数据
+              </div>
+              {fact.matchedBy && <div className="small muted">matchedBy：{fact.matchedBy}</div>}
+            </div>
+          ))}
+          {themeRiskFacts.length === 0 && <div className="small">暂无敏感主题命中。</div>}
         </div>
       </section>
 
@@ -1587,13 +1753,13 @@ export function NewReviewPage() {
           </div>
         )}
         <div className="profile-list">
-          {profileFacts.map((fact) => (
+          {imageFacts.map((fact) => (
             <div key={fact.id} className="profile-item">
               <div className="profile-item-title">IMAGE · {fact.termMain || '未命名风险点'}</div>
               <div className="small">等级：{fact.level || '未标注'}</div>
             </div>
           ))}
-          {scanHits.slice(0, 5).map((hit, index) => {
+          {textHits.slice(0, 5).map((hit, index) => {
             const displayTerm = hit.term || hit.termMain || '机审命中'
             return (
               <div key={`scan-${index}`} className="profile-item is-machine">
@@ -1602,7 +1768,9 @@ export function NewReviewPage() {
               </div>
             )
           })}
-          {profileFacts.length === 0 && scanHits.length === 0 && <div className="small">暂无风险点。</div>}
+          {imageFacts.length === 0 && textHits.length === 0 && metadataRiskFacts.length === 0 && (
+            <div className="small">暂无风险点。</div>
+          )}
         </div>
       </section>
     </>
@@ -1680,11 +1848,17 @@ export function NewReviewPage() {
                   <div className="meta-value">{task?.book?.title || '—'}</div>
                 </div>
                 <div>
-                  <div className="meta-label">作者</div>
+                  <div className="meta-label">
+                    作者
+                    {renderFieldRiskIcon(authorFieldHits)}
+                  </div>
                   <div className="meta-value">{task?.book?.author || '—'}</div>
                 </div>
                 <div>
-                  <div className="meta-label">出版社</div>
+                  <div className="meta-label">
+                    出版社
+                    {renderFieldRiskIcon(publisherFieldHits)}
+                  </div>
                   <div className="meta-value">{task?.book?.publisher || '—'}</div>
                 </div>
                 <div>

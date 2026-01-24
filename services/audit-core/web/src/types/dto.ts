@@ -143,6 +143,7 @@ export type MachineReviewConfig = {
 }
 
 export type SensitiveLevel = 'HIGH' | 'MEDIUM' | 'LOW'
+export type SensitiveEntityType = 'CONTRIBUTOR' | 'PUBLISHER'
 
 export type SensitiveLibraryTermItem = {
   id: number
@@ -166,6 +167,49 @@ export type SensitiveLibraryCooccurrenceItem = {
   updatedAt: string
 }
 
+export type SensitiveEntityItem = {
+  id: number
+  tenantId: number
+  type: SensitiveEntityType
+  name: string
+  aliases: string[]
+  aliasesJson?: string | null
+  aliasesCount: number
+  level: SensitiveLevel
+  enabled: boolean
+  createdBy?: number | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type SensitiveThemeItem = {
+  id: number
+  tenantId: number
+  code: string
+  name: string
+  description?: string | null
+  level: SensitiveLevel
+  enabled: boolean
+  createdBy?: number | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type SensitiveEntitySnapshot = {
+  id: number
+  type: SensitiveEntityType
+  name: string
+  aliases: string[]
+  level: SensitiveLevel
+}
+
+export type SensitiveThemeSnapshot = {
+  id: number
+  code: string
+  name: string
+  level: SensitiveLevel
+}
+
 export type SensitiveLibraryReleaseItem = {
   id: number
   status: 'draft' | 'published' | string
@@ -178,6 +222,8 @@ export type SensitiveLibraryReleaseItem = {
   updatedAt: string
   terms?: SensitiveLibraryTermItem[]
   cooccurrences?: SensitiveLibraryCooccurrenceItem[]
+  entities?: SensitiveEntitySnapshot[]
+  themes?: SensitiveThemeSnapshot[]
 }
 
 export type SensitiveLibraryPreview = {
@@ -185,10 +231,14 @@ export type SensitiveLibraryPreview = {
   counts: {
     termsEnabled: number
     cooccurrencesEnabled: number
+    entitiesEnabled: number
+    themesEnabled: number
   }
   diffSummary: {
     terms: { added: number; removed: number; changed: number }
     cooccurrences: { added: number; removed: number; changed: number }
+    entities: { added: number; removed: number; changed: number }
+    themes: { added: number; removed: number; changed: number }
   }
 }
 

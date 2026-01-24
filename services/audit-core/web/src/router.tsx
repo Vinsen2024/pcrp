@@ -24,6 +24,8 @@ import { SensitiveCooccurrencePage } from './ui/pages/admin-sensitive/SensitiveC
 import { SensitiveListGroupsPage } from './ui/pages/admin-sensitive/SensitiveListGroupsPage'
 import { SensitiveListItemsPage } from './ui/pages/admin-sensitive/SensitiveListItemsPage'
 import { SensitiveReleasesPage } from './ui/pages/admin-sensitive/SensitiveReleasesPage'
+import { SensitiveEntitiesPage } from './ui/pages/admin-sensitive/SensitiveEntitiesPage'
+import { SensitiveThemesPage } from './ui/pages/admin-sensitive/SensitiveThemesPage'
 import { SensitiveTermsLibraryPage } from './ui/pages/admin-sensitive/SensitiveTermsLibraryPage'
 import { isAssessmentEnabled, isDevLikeEnv, notifyAssessmentDisabled } from './utils/assessmentFlag'
 
@@ -90,6 +92,22 @@ export function AppRouter() {
               element={
                 <RequireAdmin>
                   <SensitiveListItemsPage />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="admin/sensitive/entities"
+              element={
+                <RequireAdmin>
+                  <SensitiveEntitiesPage />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="admin/sensitive/themes"
+              element={
+                <RequireAdmin>
+                  <SensitiveThemesPage />
                 </RequireAdmin>
               }
             />
