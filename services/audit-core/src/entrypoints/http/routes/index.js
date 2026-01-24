@@ -27,6 +27,7 @@ import termGroups from "./termGroups.js";
 import patterns from "./patterns.js";
 import terms from "./terms.js";
 import adminSensitiveLibrary from "./adminSensitiveLibrary.js";
+import sensitiveRulesMeta from "./sensitiveRulesMeta.js";
 
 export function createRoutesRouter({ createRequestDeps }) {
   const router = express.Router();
@@ -69,6 +70,7 @@ export function createRoutesRouter({ createRequestDeps }) {
   router.use("/term-groups", termGroups);
   router.use("/patterns", patterns);
   router.use("/terms", terms);
+  router.use("/sensitive", sensitiveRulesMeta);
   router.use("/admin/sensitive", adminSensitiveLibrary);
 
   return router;
