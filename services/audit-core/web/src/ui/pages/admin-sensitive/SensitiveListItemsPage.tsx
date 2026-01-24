@@ -12,6 +12,15 @@ const emptyForm = {
   enabled: true,
 }
 
+
+function parseBatchIsbns(text: string) {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  return Array.from(new Set(lines))
+}
+
 export function SensitiveListItemsPage() {
   const [groups, setGroups] = useState<SensitiveListGroupItem[]>([])
   const [itemsData, setItemsData] = useState<ItemsResponse | null>(null)
@@ -131,8 +140,9 @@ export function SensitiveListItemsPage() {
 
   async function saveBatch() {
     const groupId = Number(form.groupId)
-    if (!Number.isFinite(groupId) || !matchValuesText.trim()) {
-      setErr('请选择分组并粘贴 ISBN（多行）')
+    const batchIsbns = parseBatchIsbns(matchValuesText)
+    if (!Number.isFinite(groupId) || batchIsbns.length === 0) {
+      setErr('请选择分组并粘贴 ISBN')
       return
     }
     setSaving(true)
@@ -142,15 +152,15 @@ export function SensitiveListItemsPage() {
       const resp = await apiPost<{ ok: true; count: number }>('/api/admin/sensitive/lists/items/batch', {
         groupId,
         matchType: 'ISBN',
-        matchValuesText,
+        matchValuesText: batchIsbns.join('\n'),
         reason: form.reason.trim() || null,
         enabled: form.enabled,
       })
-      setOk(`批量导入完成：${resp.count} 条`)
+      setOk(`批量创建完成：${resp.count} 条`)
       setMatchValuesText('')
       await loadItems(1)
     } catch (error: any) {
-      setErr(error?.message || '批量导入失败')
+      setErr(error?.message || '批量创建失败')
     } finally {
       setSaving(false)
     }
@@ -200,7 +210,7 @@ export function SensitiveListItemsPage() {
       </div>
 
       <div className="card" style={{ marginBottom: 12 }}>
-        <div className="section-title">{editingId ? `编辑条目 #${editingId}` : '新增条目 / 批导 ISBN'}</div>
+        <div className="section-title">{editingId ? `编辑条目 #${editingId}` : '新增条目 / 批量创建 ISBN'}</div>
         <div className="form-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
           <label className="form-field">
             <span>分组</span>
@@ -222,15 +232,15 @@ export function SensitiveListItemsPage() {
           </label>
         </div>
         <label className="form-field" style={{ marginTop: 12 }}>
-          <span>批量导入（多行 ISBN）</span>
+          <span>批量粘贴（每行一个 ISBN）</span>
           <textarea value={matchValuesText} onChange={(e) => setMatchValuesText(e.target.value)} placeholder="每行一个 ISBN" rows={5} />
         </label>
         <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
           <button onClick={saveSingle} disabled={saving}>
             {saving ? '提交中…' : editingId ? '更新单条' : '新增单条'}
           </button>
-          <button className="ghostButton" onClick={saveBatch} disabled={saving || editingId !== null} title={editingId ? '编辑模式下不可批导' : ''}>
-            批量导入
+          <button className="ghostButton" onClick={saveBatch} disabled={saving || editingId !== null} title={editingId ? '编辑模式下不可批量创建' : ''}>
+            批量创建
           </button>
           {editingId && (
             <button className="ghostButton" onClick={resetForm} disabled={saving}>

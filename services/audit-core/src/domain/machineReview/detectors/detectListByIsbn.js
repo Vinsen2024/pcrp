@@ -20,7 +20,7 @@ function buildGroupIndex(groups) {
     if (!enabled) return;
     index.set(Number(group.id), {
       groupId: Number(group.id),
-      groupName: String(group.name || ""),
+      groupName: String(group.groupName || group.name || ""),
       listType,
     });
   });

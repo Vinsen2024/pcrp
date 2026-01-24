@@ -311,6 +311,14 @@ function formatDateTime(dateStr: string | null | undefined) {
   }).format(date)
 }
 
+function formatDateOnly(dateStr: string | null | undefined) {
+  if (!dateStr) return '—'
+  const date = new Date(dateStr)
+  if (Number.isNaN(date.getTime())) return '—'
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
 function formatRuleStatus(status: RuleMetaStatus | undefined) {
   return status === 'DEPRECATED' ? '已停用' : '生效中'
 }
@@ -326,6 +334,9 @@ function formatDecisionAction(action: DecisionAction | undefined) {
 }
 
 function formatDecisionEventLine(event: ReviewDecisionEventItem) {
+  if (event.kind === 'LIST_DECISION' && event.stillMatches === false) {
+    return `${formatDateOnly(event.occurredAt)} 起不再命中（配置变更）`
+  }
   const actionLabel = event.action === 'AUTO_PASS' ? '自动通过' : event.action === 'AUTO_BLOCK' ? '自动拦截' : '无动作'
   const listLabel = event.listType === 'WHITE' ? '白名单' : '黑名单'
   return `${formatDateTime(event.occurredAt)} ${actionLabel}（${listLabel}：${event.groupName}）`
@@ -867,7 +878,7 @@ function AssetViewerModal({ state, onClose, onChanged, disabledReason }: AssetVi
             <div className="asset-annotation-list-title">标注列表</div>
             {effectiveDisabledReason && (
               <div className="alert alert-info" style={{ marginBottom: 8 }}>
-                名单自动裁决时不可编辑风险点。
+                名单自动裁决时为只读模式。
               </div>
             )}
             {annotations.length === 0 && <div className="small">暂无标注，可在左侧拖拽画框。</div>}
@@ -1288,10 +1299,11 @@ export function NewReviewPage() {
   const bookId = task?.isbn || bookIdFromQuery || ''
   const listHits = useMemo(() => scanHits.filter((hit) => isListSignal(hit)), [scanHits])
   const hitsWithoutList = useMemo(() => scanHits.filter((hit) => !isListSignal(hit)), [scanHits])
-  const listDecisionActive = decision?.action === 'AUTO_PASS' || decision?.action === 'AUTO_BLOCK'
-  const onlyListDecision = listDecisionActive && hitsWithoutList.length === 0 && listHits.length > 0
-  const listDecisionWithOther = listDecisionActive && hitsWithoutList.length > 0
-  const decisionDisabledReason = onlyListDecision ? '名单自动裁决时不可编辑风险点' : null
+  const isAutoDecision = decision?.action === 'AUTO_PASS' || decision?.action === 'AUTO_BLOCK'
+  const nonListHitsCount = hitsWithoutList.length
+  const isListAutoDecisionOnly = isAutoDecision && nonListHitsCount === 0
+  const listDecisionWithOther = isAutoDecision && nonListHitsCount > 0
+  const decisionDisabledReason = isListAutoDecisionOnly ? '名单自动裁决时为只读模式' : null
 
   const reloadTask = useCallback(async () => {
     if (!Number.isFinite(taskId)) return
@@ -1376,7 +1388,7 @@ export function NewReviewPage() {
   }, [bookId, decision?.configVersion, decision?.action])
 
   const loadDecisionEvents = useCallback(async () => {
-    if (!bookId || !listDecisionActive) return
+    if (!bookId || !isAutoDecision) return
     setDecisionEventsLoading(true)
     setDecisionEventsErr(null)
     try {
@@ -1387,7 +1399,7 @@ export function NewReviewPage() {
     } finally {
       setDecisionEventsLoading(false)
     }
-  }, [bookId, listDecisionActive])
+  }, [bookId, isAutoDecision])
 
   const toggleDecisionEvents = useCallback(async () => {
     const nextOpen = !decisionEventsOpen
@@ -1511,7 +1523,7 @@ export function NewReviewPage() {
             ⚠️ 该版本包含 {deprecatedHitCount} 条已停用规则命中项，请结合发布时间判断有效性。
           </div>
         )}
-        {onlyListDecision && (
+        {isListAutoDecisionOnly && (
           <div className="assessment-meta-tip" style={{ marginBottom: 8 }}>
             当前仅命中名单信号，文本风险点为空。
           </div>
@@ -1569,9 +1581,9 @@ export function NewReviewPage() {
       <section className="review-section">
         <div className="section-title">已确认风险点（Profile Preview）</div>
         {riskErr && <div className="small page-error">{riskErr}</div>}
-        {onlyListDecision && (
+        {isListAutoDecisionOnly && (
           <div className="assessment-meta-tip" style={{ marginBottom: 8 }}>
-            名单自动裁决时风险点不可编辑。
+            名单自动裁决时为只读模式。
           </div>
         )}
         <div className="profile-list">
@@ -1608,7 +1620,7 @@ export function NewReviewPage() {
 
       <div className="review-new-layout">
         <main className="review-new-main">
-          {listDecisionActive && decisionCardTone && decisionListType && (
+          {isAutoDecision && decisionCardTone && decisionListType && (
             <section
               className="review-section"
               style={{
