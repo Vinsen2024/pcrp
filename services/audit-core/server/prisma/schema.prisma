@@ -302,6 +302,7 @@ model MachineReviewJob {
   triggeredBy String
   ruleVersion String?
   model       String?
+  idempotencyKey String?
   summary     String?
   startedAt   DateTime?
   finishedAt  DateTime?
@@ -312,6 +313,7 @@ model MachineReviewJob {
   findings MachineReviewFinding[]
 
   @@index([taskId, createdAt])
+  @@unique([idempotencyKey])
 }
 
 model MachineReviewFinding {
@@ -319,6 +321,7 @@ model MachineReviewFinding {
   jobId       Int
   taskId      Int
   source      String // TEXT / OCR
+  field       String?
   category    String
   term        String
   variant     String?

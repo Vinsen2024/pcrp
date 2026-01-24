@@ -6,6 +6,7 @@ import { listMachineReviewJobs } from "../../../application/use-cases/machineRev
 import { listMachineReviewFindings } from "../../../application/use-cases/machineReview/listMachineReviewFindings.js";
 import { submitMachineReviewFeedback } from "../../../application/use-cases/machineReview/submitMachineReviewFeedback.js";
 import { runMachineReview } from "../../../application/use-cases/machineReview/runMachineReview.js";
+import { scanMachineReview } from "../../../application/use-cases/machineReview/scanMachineReview.js";
 
 const router = express.Router();
 
@@ -63,6 +64,13 @@ router.post("/run", asyncHandler(async (req, res) => {
   const payload = await runMachineReview({ deps, req });
   if (payload?.error) return res.status(payload.status).json({ error: payload.error });
   return res.json(payload);
+}));
+
+router.post("/scan", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const result = await scanMachineReview({ deps, req });
+  if (result.status !== 200) return res.status(result.status).json(result.body);
+  return res.json(result.body);
 }));
 
 export default router;

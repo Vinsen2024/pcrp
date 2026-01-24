@@ -1,0 +1,658 @@
+import crypto from "crypto";
+import {
+  createIdempotencyKey,
+  hashNormalizedSegments,
+  normalizeFieldName,
+  scanMachineReview as scanCore,
+  stableStringify,
+} from "../../../domain/machineReview/scanCore.js";
+import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
+
+const BILLING_WINDOW_MS = 60 * 1000;
+const IDEMPOTENCY_WINDOW_MS = 10 * 60 * 1000;
+
+function parseLimit(value, fallback) {
+  const parsed = Number.parseInt(value || "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const MAX_SEGMENTS = parseLimit(process.env.MR_MAX_SEGMENTS, 100);
+const MAX_SEGMENT_TEXT_LEN = parseLimit(process.env.MR_MAX_SEGMENT_TEXT_LEN, 10000);
+const MAX_TOTAL_TEXT_LEN = parseLimit(process.env.MR_MAX_TOTAL_TEXT_LEN, 50000);
+
+function buildError(code, message, details = {}) {
+  return {
+    status: 400,
+    body: {
+      error: {
+        code,
+        message,
+        details,
+      },
+    },
+  };
+}
+
+function toInt(value, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function normalizeSegmentsForIdempotency(segments) {
+  return (Array.isArray(segments) ? segments : []).map((segment) => ({
+    field: normalizeFieldName(segment?.field),
+    source: String(segment?.source || "TEXT").toUpperCase(),
+    text: String(segment?.text || ""),
+    chapter: segment?.chapter == null ? null : String(segment.chapter),
+    page: segment?.page == null ? null : String(segment.page),
+    paragraph: segment?.paragraph == null ? null : String(segment.paragraph),
+  }));
+}
+
+function computeTextStats(segments) {
+  let totalTextLen = 0;
+  for (let index = 0; index < segments.length; index += 1) {
+    const textLen = segments[index].text.length;
+    totalTextLen += textLen;
+    if (textLen > MAX_SEGMENT_TEXT_LEN) {
+      return {
+        error: buildError("SEGMENT_TEXT_TOO_LONG", "segment text exceeds max length", {
+          index,
+          textLen,
+          maxLen: MAX_SEGMENT_TEXT_LEN,
+        }),
+      };
+    }
+  }
+  if (totalTextLen > MAX_TOTAL_TEXT_LEN) {
+    return {
+      error: buildError("TOTAL_TEXT_TOO_LONG", "total text exceeds max length", {
+        totalTextLen,
+        maxLen: MAX_TOTAL_TEXT_LEN,
+      }),
+    };
+  }
+  return { totalTextLen };
+}
+
+function validateSegments(rawSegments) {
+  if (!Array.isArray(rawSegments)) {
+    return buildError("SEGMENTS_INVALID", "segments must be an array");
+  }
+  if (rawSegments.length > MAX_SEGMENTS) {
+    return buildError("SEGMENTS_TOO_MANY", "segments exceeds max count", {
+      count: rawSegments.length,
+      max: MAX_SEGMENTS,
+    });
+  }
+  return null;
+}
+
+function normalizeSegments(segments) {
+  if (!Array.isArray(segments)) return [];
+  return segments
+    .map((segment) => ({
+      source: String(segment?.source || "TEXT").toUpperCase(),
+      field: normalizeFieldName(segment?.field),
+      text: String(segment?.text || ""),
+      chapter: segment?.chapter ? String(segment.chapter) : null,
+      page: segment?.page ? String(segment.page) : null,
+      paragraph: segment?.paragraph ? String(segment.paragraph) : null,
+    }))
+    .filter((segment) => segment.text);
+}
+
+function toFindingFromPlatformHit(hit) {
+  const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
+  const spanEnd = Number.isFinite(Number(hit?.span?.end)) ? Number(hit.span.end) : null;
+  const companions = Array.isArray(hit?.termCompanions) ? hit.termCompanions : [];
+  const variant = companions.length > 0 ? String(companions[0]) : null;
+  const explain = hit?.explain || {};
+  const source = String(hit?.location?.source || "TEXT").toUpperCase();
+  const field = hit?.field == null || hit.field === "" ? null : String(hit.field);
+  const chapter = hit?.location?.chapter != null ? String(hit.location.chapter) : null;
+  const page = hit?.location?.page != null ? String(hit.location.page) : null;
+  const paragraph = hit?.location?.paragraph != null ? String(hit.location.paragraph) : null;
+
+  const evidence = {
+    origin: "PLATFORM",
+    ruleId: explain.ruleId ?? null,
+    ruleName: explain.ruleName ?? null,
+    score: null,
+    slop: explain.slop ?? null,
+    segmentIndex: explain.segmentIndex ?? null,
+    segmentSource: source,
+    highlights: explain.highlights ?? null,
+  };
+
+  return {
+    source,
+    field,
+    category: String(explain.ruleName || "SENSITIVE_MATRIX"),
+    term: String(hit?.termMain || ""),
+    variant,
+    context: JSON.stringify(evidence),
+    chapter,
+    page,
+    paragraph,
+    offsetStart: spanStart,
+    offsetEnd: spanEnd,
+  };
+}
+
+function buildSignals({ findings, isbn }) {
+  return findings.map((finding) => ({
+    isbn,
+    recordId: null,
+    dimension: "SENSITIVE_MATRIX",
+    evidence: {
+      origin: "PLATFORM",
+      term: finding.term,
+      category: finding.category,
+      contextTerm: finding.variant,
+      context: finding.context,
+      chapter: finding.chapter,
+      page: finding.page,
+      paragraph: finding.paragraph,
+      offsetStart: finding.offsetStart,
+      offsetEnd: finding.offsetEnd,
+    },
+    source: "machine",
+  }));
+}
+
+async function resolveActiveVersion(deps, tenantCode) {
+  const assignment = tenantCode
+    ? await deps.platformMatrixRepo.findAssignmentWithPublish({ tenantId: tenantCode })
+    : null;
+  const publish = assignment?.publish || await deps.platformMatrixRepo.findActivePublish();
+  if (!publish) return null;
+
+  return {
+    publishId: publish.id,
+    version: publish.version,
+    ruleVersion: `platform-${publish.version}`,
+    publishedAt: publish.publishedAt ?? publish.createdAt,
+    distributedAt: assignment?.createdAt ?? null,
+  };
+}
+
+async function loadPlatformMatrixGroups(deps, tenantCode) {
+  const activeVersion = await resolveActiveVersion(deps, tenantCode);
+  if (!activeVersion) return { groups: [], activeVersion: null };
+
+  const groups = await deps.platformMatrixRepo.listEnabledGroupsWithAnchorsContextsRules();
+  return { groups, activeVersion };
+}
+
+function buildEmptyPlatformScanResult({ tenantCode, segments, dryRun }) {
+  return scanCore({
+    tenantId: tenantCode,
+    provider: SCAN_PROVIDER.PLATFORM,
+    segments,
+    rulesSnapshot: {
+      configVersion: null,
+      matrixGroups: [],
+      terms: [],
+      meta: {
+        origin: "PLATFORM",
+        publishedAt: null,
+        distributedAt: null,
+        dryRun,
+      },
+    },
+    options: { mode: "matrix" },
+  });
+}
+
+function computeSegmentsHashInfo(normalizedSegments) {
+  const segmentsHash = hashNormalizedSegments(normalizedSegments);
+  const segmentsHashFull = crypto
+    .createHash("sha256")
+    .update(stableStringify(normalizedSegments))
+    .digest("hex");
+  return { segmentsHash, segmentsHashFull };
+}
+
+function computeScanResultHash(scanResult) {
+  const payload = stableStringify(scanResult);
+  const hash = crypto.createHash("sha256").update(payload).digest("hex");
+  return hash.slice(0, 32);
+}
+
+function isUniqueViolation(error) {
+  const message = String(error?.message || "");
+  return message.includes("Unique constraint") || message.includes("unique constraint") || message.includes("idempotencyKey");
+}
+
+async function tryReuseJob({ deps, idempotencyKey }) {
+  const existing = await deps.machineReviewJobRepo.findByIdempotencyKey({ idempotencyKey });
+  if (!existing) return null;
+  const ageMs = Date.now() - new Date(existing.createdAt).getTime();
+  if (ageMs > IDEMPOTENCY_WINDOW_MS) return null;
+  return existing;
+}
+
+function safeParseSummary(summary) {
+  if (!summary || typeof summary !== "string") return null;
+  try {
+    return JSON.parse(summary);
+  } catch (_error) {
+    return null;
+  }
+}
+
+function logScan({
+  tenantId,
+  taskId,
+  provider,
+  configVersion,
+  dryRun,
+  includeLegacy,
+  segmentsCount,
+  totalTextLen,
+  hitsCount,
+  durationMs,
+  idempotencyKey,
+  segmentsHash,
+  scanResultHash,
+  idempotencyReused,
+}) {
+  console.info("[machine-review.platform-scan]", {
+    tenantId,
+    taskId,
+    provider,
+    configVersion,
+    dryRun,
+    includeLegacy,
+    segmentsCount,
+    totalTextLen,
+    hitsCount,
+    durationMs,
+    idempotencyKey,
+    segmentsHash,
+    scanResultHash,
+    idempotencyReused,
+  });
+}
+
+function warnHashMismatch({ jobId, idempotencyKey, provider, configVersion, oldHash, newHash }) {
+  console.warn("[machine-review.platform-scan.idempotency-hash-mismatch]", {
+    jobId,
+    idempotencyKey,
+    provider,
+    configVersion,
+    oldHash,
+    newHash,
+  });
+}
+
+function buildScanResponse({ taskId, jobId, scanResult, includeLegacy, legacyMeta, dryRun }) {
+  const body = {
+    ok: true,
+    jobId,
+    taskId,
+    provider: scanResult.provider,
+    configVersion: scanResult.configVersion,
+    scanResult,
+  };
+  if (includeLegacy) {
+    body.meta = {
+      dryRun,
+      ...legacyMeta,
+    };
+  }
+  return { status: 200, body };
+}
+
+export async function scanPlatformMachineReview({ deps, req }) {
+  const startedAt = Date.now();
+  const { taskId, segments, triggeredBy } = req.body || {};
+  const normalizedSegments = normalizeSegments(segments);
+  if (!taskId || normalizedSegments.length === 0) {
+    return { status: 400, body: { error: "taskId and segments are required" } };
+  }
+
+  const segmentValidationError = validateSegments(segments);
+  if (segmentValidationError) return segmentValidationError;
+  const normalizedSegmentsForIdempotency = normalizeSegmentsForIdempotency(segments);
+  const textStats = computeTextStats(normalizedSegmentsForIdempotency);
+  if (textStats.error) return textStats.error;
+  const totalTextLen = textStats.totalTextLen;
+
+  const task = await deps.taskRepo.findTaskById({ id: toInt(taskId, null) });
+  if (!task) return { status: 404, body: { error: "task not found" } };
+
+  const dryRun = String(req.query?.dryRun || "").toLowerCase() === "true";
+  const includeLegacy = String(req.query?.includeLegacy || "") === "1";
+  const tenantCode = String(req.user?.tenantCode || "");
+  const { groups, activeVersion } = await loadPlatformMatrixGroups(deps, tenantCode);
+  if (!groups.length || !activeVersion) {
+    const scanResult = buildEmptyPlatformScanResult({ tenantCode, segments: normalizedSegments, dryRun });
+    const scanResultHash = computeScanResultHash(scanResult);
+    const durationMs = Date.now() - startedAt;
+    logScan({
+      tenantId: tenantCode,
+      taskId: task.id,
+      provider: scanResult.provider,
+      configVersion: scanResult.configVersion,
+      dryRun,
+      includeLegacy,
+      segmentsCount: normalizedSegmentsForIdempotency.length,
+      totalTextLen,
+      hitsCount: scanResult.hits.length,
+      durationMs,
+      idempotencyKey: null,
+      segmentsHash: null,
+      scanResultHash,
+      idempotencyReused: false,
+    });
+    return buildScanResponse({
+      taskId: task.id,
+      jobId: null,
+      scanResult,
+      includeLegacy,
+      legacyMeta: {
+        charged: false,
+        idempotencyReused: false,
+        hashes: {
+          segmentsHash: null,
+          scanResultHash,
+        },
+        legacy: {
+          totalHits: 0,
+          findingsCount: 0,
+        },
+      },
+      dryRun,
+    });
+  }
+
+  const rulesSnapshot = {
+    configVersion: activeVersion.ruleVersion,
+    matrixGroups: groups,
+    terms: [],
+    meta: {
+      origin: "PLATFORM",
+      publishedAt: activeVersion.publishedAt,
+      distributedAt: activeVersion.distributedAt,
+      dryRun,
+    },
+  };
+
+  const scanResult = scanCore({
+    tenantId: tenantCode,
+    provider: SCAN_PROVIDER.PLATFORM,
+    segments: normalizedSegments,
+    rulesSnapshot,
+    options: { mode: "matrix" },
+  });
+
+  const { segmentsHash, segmentsHashFull } = computeSegmentsHashInfo(normalizedSegmentsForIdempotency);
+  const scanResultHash = computeScanResultHash(scanResult);
+  const idempotencyKey = createIdempotencyKey({
+    tenantId: tenantCode,
+    taskId: task.id,
+    provider: scanResult.provider,
+    configVersion: scanResult.configVersion,
+    segmentsHash,
+  });
+
+  if (dryRun) {
+    const durationMs = Date.now() - startedAt;
+    logScan({
+      tenantId: tenantCode,
+      taskId: task.id,
+      provider: scanResult.provider,
+      configVersion: scanResult.configVersion,
+      dryRun,
+      includeLegacy,
+      segmentsCount: normalizedSegmentsForIdempotency.length,
+      totalTextLen,
+      hitsCount: scanResult.hits.length,
+      durationMs,
+      idempotencyKey,
+      segmentsHash,
+      scanResultHash,
+      idempotencyReused: false,
+    });
+    return buildScanResponse({
+      taskId: task.id,
+      jobId: null,
+      scanResult,
+      includeLegacy,
+      legacyMeta: {
+        idempotencyKey,
+        idempotencyReused: false,
+        hashes: {
+          segmentsHash,
+          scanResultHash,
+        },
+        segmentsHashFull,
+      },
+      dryRun,
+    });
+  }
+
+  const reusedJob = await tryReuseJob({ deps, idempotencyKey });
+  if (reusedJob) {
+    const existingSummary = safeParseSummary(reusedJob.summary);
+    const oldHash = existingSummary?.context?.scanResultHash || null;
+    const reusedHashMismatch = Boolean(oldHash) && oldHash !== scanResultHash;
+    if (reusedHashMismatch) {
+      warnHashMismatch({
+        jobId: reusedJob.id,
+        idempotencyKey,
+        provider: scanResult.provider,
+        configVersion: scanResult.configVersion,
+        oldHash,
+        newHash: scanResultHash,
+      });
+    }
+    const durationMs = Date.now() - startedAt;
+    logScan({
+      tenantId: tenantCode,
+      taskId: task.id,
+      provider: scanResult.provider,
+      configVersion: scanResult.configVersion,
+      dryRun,
+      includeLegacy,
+      segmentsCount: normalizedSegmentsForIdempotency.length,
+      totalTextLen,
+      hitsCount: scanResult.hits.length,
+      durationMs,
+      idempotencyKey,
+      segmentsHash,
+      scanResultHash,
+      idempotencyReused: true,
+    });
+    return buildScanResponse({
+      taskId: task.id,
+      jobId: reusedJob.id,
+      scanResult,
+      includeLegacy,
+      legacyMeta: {
+        charged: false,
+        idempotencyKey,
+        idempotencyReused: true,
+        hashes: {
+          segmentsHash,
+          scanResultHash,
+          reusedHashMismatch,
+        },
+      },
+      dryRun,
+    });
+  }
+
+  let job;
+  try {
+    job = await deps.machineReviewJobRepo.create({
+      data: {
+        taskId: task.id,
+        status: "RUNNING",
+        triggeredBy: triggeredBy ? String(triggeredBy) : req.user.id,
+        ruleVersion: activeVersion.ruleVersion,
+        model: "PLATFORM_MATRIX",
+        idempotencyKey,
+        startedAt: new Date(),
+      },
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      const existing = await deps.machineReviewJobRepo.findByIdempotencyKey({ idempotencyKey });
+      if (existing) {
+        const existingSummary = safeParseSummary(existing.summary);
+        const oldHash = existingSummary?.context?.scanResultHash || null;
+        const reusedHashMismatch = Boolean(oldHash) && oldHash !== scanResultHash;
+        if (reusedHashMismatch) {
+          warnHashMismatch({
+            jobId: existing.id,
+            idempotencyKey,
+            provider: scanResult.provider,
+            configVersion: scanResult.configVersion,
+            oldHash,
+            newHash: scanResultHash,
+          });
+        }
+        const durationMs = Date.now() - startedAt;
+        logScan({
+          tenantId: tenantCode,
+          taskId: task.id,
+          provider: scanResult.provider,
+          configVersion: scanResult.configVersion,
+          dryRun,
+          includeLegacy,
+          segmentsCount: normalizedSegmentsForIdempotency.length,
+          totalTextLen,
+          hitsCount: scanResult.hits.length,
+          durationMs,
+          idempotencyKey,
+          segmentsHash,
+          scanResultHash,
+          idempotencyReused: true,
+        });
+        return buildScanResponse({
+          taskId: task.id,
+          jobId: existing.id,
+          scanResult,
+          includeLegacy,
+          legacyMeta: {
+            charged: false,
+            idempotencyKey,
+            idempotencyReused: true,
+            hashes: {
+              segmentsHash,
+              scanResultHash,
+              reusedHashMismatch,
+            },
+          },
+          dryRun,
+        });
+      }
+    }
+    throw error;
+  }
+
+  const findings = scanResult.hits.map((hit) => toFindingFromPlatformHit(hit)).filter((f) => f.term);
+  const signals = buildSignals({ findings, isbn: task.isbn });
+
+  if (findings.length > 0) {
+    await deps.machineReviewFindingRepo.createMany({
+      data: findings.map((finding) => ({
+        ...finding,
+        jobId: job.id,
+        taskId: task.id,
+      })),
+    });
+  }
+
+  if (signals.length > 0) {
+    await deps.riskSignalRepo.createManySignals({ data: signals });
+  }
+
+  const legacyTotals = {
+    totalHits: scanResult.hits.length,
+    findingsCount: scanResult.hits.length,
+  };
+
+  await deps.machineReviewJobRepo.update({
+    where: { id: job.id },
+    data: {
+      status: "DONE",
+      finishedAt: new Date(),
+      summary: JSON.stringify({
+        totalHits: legacyTotals.totalHits,
+        categories: findings.reduce((acc, finding) => {
+          const key = finding.category || "UNKNOWN";
+          acc[key] = (acc[key] || 0) + 1;
+          return acc;
+        }, {}),
+        context: {
+          origin: "PLATFORM",
+          provider: scanResult.provider,
+          configVersion: scanResult.configVersion,
+          ruleVersion: activeVersion.ruleVersion,
+          publishedAt: activeVersion.publishedAt,
+          distributedAt: activeVersion.distributedAt,
+          dryRun,
+          idempotencyKey,
+          segmentsHash,
+          scanResultHash,
+        },
+      }),
+    },
+  });
+
+  const billingKey = `run:${task.id}`;
+  const windowStart = new Date(Date.now() - BILLING_WINDOW_MS);
+  const existingUsage = await deps.usageLogRepo.findFirst({
+    where: {
+      tenantId: tenantCode,
+      serviceName: "PLATFORM_MACHINE_REVIEW",
+      mode: billingKey,
+      createdAt: { gte: windowStart },
+    },
+  });
+  const charged = !existingUsage;
+  if (charged) {
+    await deps.meteringService.recordUsage({ req, serviceName: "PLATFORM_MACHINE_REVIEW", mode: billingKey });
+  }
+
+  const durationMs = Date.now() - startedAt;
+  logScan({
+    tenantId: tenantCode,
+    taskId: task.id,
+    provider: scanResult.provider,
+    configVersion: scanResult.configVersion,
+    dryRun,
+    includeLegacy,
+    segmentsCount: normalizedSegmentsForIdempotency.length,
+    totalTextLen,
+    hitsCount: scanResult.hits.length,
+    durationMs,
+    idempotencyKey,
+    segmentsHash,
+    scanResultHash,
+    idempotencyReused: false,
+  });
+
+  return buildScanResponse({
+    taskId: task.id,
+    jobId: job.id,
+    scanResult,
+    includeLegacy,
+    legacyMeta: {
+      charged,
+      idempotencyKey,
+      idempotencyReused: false,
+      hashes: {
+        segmentsHash,
+        scanResultHash,
+      },
+      segmentsHashFull,
+      legacy: legacyTotals,
+    },
+    dryRun,
+  });
+}
