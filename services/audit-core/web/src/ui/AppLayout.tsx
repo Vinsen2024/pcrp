@@ -151,27 +151,18 @@ export function AppLayout() {
         </NavLink>
 
         <div className="navGroup">
-          <div className="navGroupTitle">敏感要素管理</div>
-          <NavLink to="/app/sensitive-elements/content" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+          <div className="navGroupTitle">敏感元素库</div>
+          <NavLink to="/app/admin/sensitive/terms" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
             <span className="navTitle">敏感词</span>
           </NavLink>
-          <NavLink to="/app/sensitive-elements/groups" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-            <span className="navTitle">词组</span>
-          </NavLink>
-          <NavLink to="/app/sensitive-elements/patterns" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-            <span className="navTitle">Patterns</span>
-          </NavLink>
-          <NavLink to="/app/sensitive-elements/subject" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+          <NavLink to="/app/admin/sensitive/entities" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
             <span className="navTitle">敏感主体</span>
           </NavLink>
-          <NavLink to="/app/sensitive-elements/topic" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+          <NavLink to="/app/admin/sensitive/themes" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
             <span className="navTitle">敏感主题</span>
           </NavLink>
-          <NavLink to="/app/sensitive-elements/list" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-            <span className="navTitle">名单</span>
-          </NavLink>
-          <NavLink to="/app/sensitive-elements/config" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-            <span className="navTitle">要素配置</span>
+          <NavLink to="/app/admin/sensitive/lists/groups" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">清单</span>
           </NavLink>
         </div>
 

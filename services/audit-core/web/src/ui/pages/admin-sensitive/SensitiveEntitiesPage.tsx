@@ -1,0 +1,274 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
+import type { SensitiveEntityItem, SensitiveEntityType, SensitiveLevel } from '../../../types/dto'
+
+const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
+const ENTITY_TABS: Array<{ key: SensitiveEntityType; label: string }> = [
+  { key: 'CONTRIBUTOR', label: 'CONTRIBUTOR' },
+  { key: 'PUBLISHER', label: 'PUBLISHER' },
+]
+
+type EntitiesResponse = { ok: true; items: SensitiveEntityItem[] }
+
+type EntityFormState = {
+  type: SensitiveEntityType
+  name: string
+  aliasesText: string
+  level: SensitiveLevel
+  enabled: boolean
+}
+
+function joinAliases(aliases: string[]) {
+  return aliases.join('\n')
+}
+
+function splitAliases(text: string) {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
+
+function buildEmptyForm(type: SensitiveEntityType): EntityFormState {
+  return {
+    type,
+    name: '',
+    aliasesText: '',
+    level: 'MEDIUM',
+    enabled: true,
+  }
+}
+
+export function SensitiveEntitiesPage() {
+  const [activeType, setActiveType] = useState<SensitiveEntityType>('CONTRIBUTOR')
+  const [items, setItems] = useState<SensitiveEntityItem[]>([])
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
+  const [ok, setOk] = useState('')
+  const [enabledFilter, setEnabledFilter] = useState('')
+
+  const [form, setForm] = useState<EntityFormState>(() => buildEmptyForm('CONTRIBUTOR'))
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const sortedItems = useMemo(
+    () => [...items].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')),
+    [items],
+  )
+
+  async function load(type: SensitiveEntityType = activeType) {
+    setLoading(true)
+    setErr('')
+    try {
+      const params = new URLSearchParams()
+      params.set('type', type)
+      if (enabledFilter) params.set('enabled', enabledFilter)
+      const resp = await apiGet<EntitiesResponse>(`/api/admin/sensitive/entities?${params.toString()}`)
+      setItems(resp.items)
+    } catch (error: any) {
+      setErr(error?.message || '加载失败')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load(activeType)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeType, enabledFilter])
+
+  function resetForm(type: SensitiveEntityType = activeType) {
+    setEditingId(null)
+    setForm(buildEmptyForm(type))
+  }
+
+  function handleTabChange(type: SensitiveEntityType) {
+    setActiveType(type)
+    resetForm(type)
+    setOk('')
+    setErr('')
+  }
+
+  function startEdit(item: SensitiveEntityItem) {
+    setEditingId(item.id)
+    setForm({
+      type: item.type,
+      name: item.name,
+      aliasesText: joinAliases(item.aliases || []),
+      level: item.level,
+      enabled: item.enabled,
+    })
+    setOk('')
+    setErr('')
+  }
+
+  async function save() {
+    const name = form.name.trim()
+    if (!name) {
+      setErr('请填写名称')
+      return
+    }
+    const payload = {
+      type: form.type,
+      name,
+      aliasesText: joinAliases(splitAliases(form.aliasesText)),
+      level: form.level,
+      enabled: form.enabled,
+    }
+    setSaving(true)
+    setErr('')
+    setOk('')
+    try {
+      if (editingId) {
+        await apiPut(`/api/admin/sensitive/entities/${editingId}`, payload)
+        setOk('敏感主体已更新')
+      } else {
+        await apiPost('/api/admin/sensitive/entities', payload)
+        setOk('敏感主体已新增')
+      }
+      resetForm(form.type)
+      await load(form.type)
+    } catch (error: any) {
+      setErr(error?.message || '保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function toggleEnabled(item: SensitiveEntityItem) {
+    setErr('')
+    setOk('')
+    try {
+      await apiPatch(`/api/admin/sensitive/entities/${item.id}/enabled`, { enabled: !item.enabled })
+      setOk(item.enabled ? '已停用' : '已启用')
+      await load(item.type)
+    } catch (error: any) {
+      setErr(error?.message || '操作失败')
+    }
+  }
+
+  return (
+    <div>
+      <div className="pageHeader">
+        <div>
+          <div className="title">敏感元素库 · 敏感主体</div>
+          <div className="small">按贡献者与出版社两类主体进行精确匹配（支持 aliases）。</div>
+        </div>
+        <div className="row" style={{ gap: 8 }}>
+          <button onClick={() => load(activeType)}>刷新</button>
+        </div>
+      </div>
+
+      {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
+      {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
+
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="row" style={{ gap: 8, marginBottom: 10 }}>
+          {ENTITY_TABS.map((tab) => (
+            <button
+              key={tab.key}
+              className={tab.key === activeType ? 'primary' : ''}
+              onClick={() => handleTabChange(tab.key)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <select value={enabledFilter} onChange={(e) => setEnabledFilter(e.target.value)}>
+            <option value="">全部状态</option>
+            <option value="true">启用</option>
+            <option value="false">停用</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="sectionTitle">新建 / 编辑主体</div>
+        <div className="grid2" style={{ marginTop: 10 }}>
+          <label>
+            <div className="small muted">主体类型</div>
+            <select value={form.type} onChange={(e) => setForm((prev) => ({ ...prev, type: e.target.value as SensitiveEntityType }))}>
+              {ENTITY_TABS.map((tab) => (
+                <option key={tab.key} value={tab.key}>{tab.label}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <div className="small muted">名称</div>
+            <input value={form.name} onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))} placeholder="主体名称" />
+          </label>
+          <label>
+            <div className="small muted">敏感等级</div>
+            <select value={form.level} onChange={(e) => setForm((prev) => ({ ...prev, level: e.target.value as SensitiveLevel }))}>
+              {LEVEL_OPTIONS.map((level) => (
+                <option key={level} value={level}>{level}</option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 22 }}>
+            <input type="checkbox" checked={form.enabled} onChange={(e) => setForm((prev) => ({ ...prev, enabled: e.target.checked }))} />
+            启用
+          </label>
+        </div>
+        <label style={{ display: 'block', marginTop: 10 }}>
+          <div className="small muted">别名（每行一个 alias）</div>
+          <textarea
+            value={form.aliasesText}
+            onChange={(e) => setForm((prev) => ({ ...prev, aliasesText: e.target.value }))}
+            placeholder="支持缩写、多语种等别名；仅精确匹配"
+            rows={5}
+          />
+        </label>
+        <div className="row" style={{ gap: 8, marginTop: 10 }}>
+          <button className="primary" disabled={saving} onClick={save}>{saving ? '保存中…' : editingId ? '保存修改' : '新增主体'}</button>
+          {editingId && <button onClick={() => resetForm(form.type)}>取消编辑</button>}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="sectionTitle">主体列表</div>
+        {loading && <div className="small" style={{ marginTop: 8 }}>加载中…</div>}
+        {!loading && sortedItems.length === 0 && <div className="small" style={{ marginTop: 8 }}>暂无数据</div>}
+        {!loading && sortedItems.length > 0 && (
+          <table className="table" style={{ marginTop: 10 }}>
+            <thead>
+              <tr>
+                <th style={{ width: 90 }}>类型</th>
+                <th>名称</th>
+                <th style={{ width: 120 }}>别名数量</th>
+                <th style={{ width: 120 }}>敏感等级</th>
+                <th style={{ width: 120 }}>启用状态</th>
+                <th style={{ width: 180 }}>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sortedItems.map((item) => (
+                <tr key={item.id}>
+                  <td>{item.type}</td>
+                  <td>
+                    <div style={{ fontWeight: 600 }}>{item.name}</div>
+                    {item.aliasesCount > 0 && (
+                      <div className="small muted">aliases: {item.aliases.slice(0, 3).join(' / ')}{item.aliasesCount > 3 ? '…' : ''}</div>
+                    )}
+                  </td>
+                  <td>{item.aliasesCount}</td>
+                  <td><span className={`badge level-${item.level.toLowerCase()}`}>{item.level}</span></td>
+                  <td>{item.enabled ? '启用' : '停用'}</td>
+                  <td>
+                    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      <button onClick={() => startEdit(item)}>编辑</button>
+                      <button onClick={() => toggleEnabled(item)}>{item.enabled ? '停用' : '启用'}</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export default SensitiveEntitiesPage

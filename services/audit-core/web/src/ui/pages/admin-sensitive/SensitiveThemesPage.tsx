@@ -1,0 +1,228 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
+import type { SensitiveLevel, SensitiveThemeItem } from '../../../types/dto'
+
+const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
+
+type ThemesResponse = { ok: true; items: SensitiveThemeItem[] }
+
+type ThemeFormState = {
+  code: string
+  name: string
+  description: string
+  level: SensitiveLevel
+  enabled: boolean
+}
+
+const emptyForm: ThemeFormState = {
+  code: '',
+  name: '',
+  description: '',
+  level: 'MEDIUM',
+  enabled: true,
+}
+
+export function SensitiveThemesPage() {
+  const [items, setItems] = useState<SensitiveThemeItem[]>([])
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
+  const [ok, setOk] = useState('')
+  const [enabledFilter, setEnabledFilter] = useState('')
+
+  const [form, setForm] = useState<ThemeFormState>(emptyForm)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const sortedItems = useMemo(
+    () => [...items].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')),
+    [items],
+  )
+
+  async function load() {
+    setLoading(true)
+    setErr('')
+    try {
+      const params = new URLSearchParams()
+      if (enabledFilter) params.set('enabled', enabledFilter)
+      const resp = await apiGet<ThemesResponse>(`/api/admin/sensitive/themes?${params.toString()}`)
+      setItems(resp.items)
+    } catch (error: any) {
+      setErr(error?.message || '加载失败')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabledFilter])
+
+  function resetForm() {
+    setEditingId(null)
+    setForm(emptyForm)
+  }
+
+  function startEdit(item: SensitiveThemeItem) {
+    setEditingId(item.id)
+    setForm({
+      code: item.code,
+      name: item.name,
+      description: item.description || '',
+      level: item.level,
+      enabled: item.enabled,
+    })
+    setOk('')
+    setErr('')
+  }
+
+  async function save() {
+    const payload = {
+      code: form.code.trim(),
+      name: form.name.trim(),
+      description: form.description.trim(),
+      level: form.level,
+      enabled: form.enabled,
+    }
+    if (!payload.code || !payload.name) {
+      setErr('请填写 code 与 name')
+      return
+    }
+    setSaving(true)
+    setErr('')
+    setOk('')
+    try {
+      if (editingId) {
+        await apiPut(`/api/admin/sensitive/themes/${editingId}`, payload)
+        setOk('敏感主题已更新')
+      } else {
+        await apiPost('/api/admin/sensitive/themes', payload)
+        setOk('敏感主题已新增')
+      }
+      resetForm()
+      await load()
+    } catch (error: any) {
+      setErr(error?.message || '保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function toggleEnabled(item: SensitiveThemeItem) {
+    setErr('')
+    setOk('')
+    try {
+      await apiPatch(`/api/admin/sensitive/themes/${item.id}/enabled`, { enabled: !item.enabled })
+      setOk(item.enabled ? '已停用' : '已启用')
+      await load()
+    } catch (error: any) {
+      setErr(error?.message || '操作失败')
+    }
+  }
+
+  return (
+    <div>
+      <div className="pageHeader">
+        <div>
+          <div className="title">敏感元素库 · 敏感主题</div>
+          <div className="small">用于对图书分类、主题、丛书、系列等元数据进行风险识别。</div>
+        </div>
+        <div className="row" style={{ gap: 8 }}>
+          <button onClick={load}>刷新</button>
+        </div>
+      </div>
+
+      {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
+      {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
+
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <select value={enabledFilter} onChange={(e) => setEnabledFilter(e.target.value)}>
+            <option value="">全部状态</option>
+            <option value="true">启用</option>
+            <option value="false">停用</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="sectionTitle">新建 / 编辑主题</div>
+        <div className="grid2" style={{ marginTop: 10 }}>
+          <label>
+            <div className="small muted">code</div>
+            <input value={form.code} onChange={(e) => setForm((prev) => ({ ...prev, code: e.target.value }))} placeholder="主题 code" />
+          </label>
+          <label>
+            <div className="small muted">name</div>
+            <input value={form.name} onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))} placeholder="主题名称" />
+          </label>
+          <label style={{ gridColumn: '1 / span 2' }}>
+            <div className="small muted">description</div>
+            <textarea
+              value={form.description}
+              onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
+              placeholder="可选说明"
+              rows={3}
+            />
+          </label>
+          <label>
+            <div className="small muted">敏感等级</div>
+            <select value={form.level} onChange={(e) => setForm((prev) => ({ ...prev, level: e.target.value as SensitiveLevel }))}>
+              {LEVEL_OPTIONS.map((level) => (
+                <option key={level} value={level}>{level}</option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 22 }}>
+            <input type="checkbox" checked={form.enabled} onChange={(e) => setForm((prev) => ({ ...prev, enabled: e.target.checked }))} />
+            启用
+          </label>
+        </div>
+        <div className="row" style={{ gap: 8, marginTop: 10 }}>
+          <button className="primary" disabled={saving} onClick={save}>{saving ? '保存中…' : editingId ? '保存修改' : '新增主题'}</button>
+          {editingId && <button onClick={resetForm}>取消编辑</button>}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="sectionTitle">主题列表</div>
+        {loading && <div className="small" style={{ marginTop: 8 }}>加载中…</div>}
+        {!loading && sortedItems.length === 0 && <div className="small" style={{ marginTop: 8 }}>暂无数据</div>}
+        {!loading && sortedItems.length > 0 && (
+          <table className="table" style={{ marginTop: 10 }}>
+            <thead>
+              <tr>
+                <th>name</th>
+                <th style={{ width: 160 }}>code</th>
+                <th style={{ width: 120 }}>level</th>
+                <th style={{ width: 120 }}>enabled</th>
+                <th style={{ width: 180 }}>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sortedItems.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <div style={{ fontWeight: 600 }}>{item.name}</div>
+                    {item.description && <div className="small muted">{item.description}</div>}
+                  </td>
+                  <td>{item.code}</td>
+                  <td><span className={`badge level-${item.level.toLowerCase()}`}>{item.level}</span></td>
+                  <td>{item.enabled ? '启用' : '停用'}</td>
+                  <td>
+                    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      <button onClick={() => startEdit(item)}>编辑</button>
+                      <button onClick={() => toggleEnabled(item)}>{item.enabled ? '停用' : '启用'}</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export default SensitiveThemesPage

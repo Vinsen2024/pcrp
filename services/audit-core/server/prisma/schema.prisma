@@ -201,6 +201,8 @@ model SensitiveLibraryRelease {
   termsJson        String?
   cooccurrencesJson String?
   listsJson        String?
+  entitiesJson     String?
+  themesJson       String?
   publishedAt      DateTime?
   publishedById    Int?
   createdAt        DateTime  @default(now())
@@ -210,6 +212,38 @@ model SensitiveLibraryRelease {
 
   @@index([status, publishedAt])
   @@index([isActive, publishedAt])
+}
+
+model SensitiveEntity {
+  id         Int      @id @default(autoincrement())
+  tenantId   Int
+  type       String   // CONTRIBUTOR | PUBLISHER
+  name       String
+  aliasesJson String? // JSON array string for SQLite
+  level      String   // HIGH | MEDIUM | LOW
+  enabled    Boolean  @default(true)
+  createdBy  Int?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([tenantId, type, enabled])
+  @@unique([tenantId, type, name])
+}
+
+model SensitiveTheme {
+  id          Int      @id @default(autoincrement())
+  tenantId    Int
+  code        String
+  name        String
+  description String?
+  level       String   // HIGH | MEDIUM | LOW
+  enabled     Boolean  @default(true)
+  createdBy   Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([tenantId, enabled])
+  @@unique([tenantId, code])
 }
 
 model SensitiveListGroup {

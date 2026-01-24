@@ -177,7 +177,11 @@ export function SensitiveReleasesPage() {
             </div>
             <div>
               <div className="small">enabled counts</div>
-              <div>terms: {preview.counts.termsEnabled} · co-occurrence: {preview.counts.cooccurrencesEnabled}</div>
+              <div>
+                terms: {preview.counts.termsEnabled} · co-occurrence: {preview.counts.cooccurrencesEnabled}
+                <br />
+                entities: {preview.counts.entitiesEnabled} · themes: {preview.counts.themesEnabled}
+              </div>
             </div>
             <div>
               <div className="small">terms diff</div>
@@ -186,6 +190,14 @@ export function SensitiveReleasesPage() {
             <div>
               <div className="small">co-occurrence diff</div>
               <div>added {preview.diffSummary.cooccurrences.added} · removed {preview.diffSummary.cooccurrences.removed}</div>
+            </div>
+            <div>
+              <div className="small">entities diff</div>
+              <div>added {preview.diffSummary.entities.added} · removed {preview.diffSummary.entities.removed}</div>
+            </div>
+            <div>
+              <div className="small">themes diff</div>
+              <div>added {preview.diffSummary.themes.added} · removed {preview.diffSummary.themes.removed}</div>
             </div>
           </div>
         )}
@@ -219,6 +231,8 @@ export function SensitiveReleasesPage() {
                 <td>
                   <div className="small">
                     terms: {item.terms?.length ?? 0} · cooccurrence: {item.cooccurrences?.length ?? 0}
+                    <br />
+                    entities: {item.entities?.length ?? 0} · themes: {item.themes?.length ?? 0}
                   </div>
                 </td>
                 <td>

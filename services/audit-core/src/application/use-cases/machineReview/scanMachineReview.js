@@ -12,9 +12,11 @@ import {
   scanMachineReview as scanCore,
   stableStringify,
 } from "../../../domain/machineReview/scanCore.js";
-import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
+import { SCAN_PROVIDER, incrementSummary } from "../../../domain/machineReview/dto.js";
 import { decisionEvaluator } from "../../../domain/machineReview/decisionEvaluator.js";
 import { detectListByIsbn } from "../../../domain/machineReview/detectors/detectListByIsbn.js";
+import { detectEntitiesFromMetadata } from "../../../domain/machineReview/detectors/detectEntitiesFromMetadata.js";
+import { detectThemesFromMetadata } from "../../../domain/machineReview/detectors/detectThemesFromMetadata.js";
 import { ensureConfig, resolveMatrixRules } from "./helpers.js";
 import { resolveSensitiveLibrarySnapshot } from "./sensitiveLibrarySnapshot.js";
 
@@ -292,10 +294,71 @@ function buildListSignalHits({ listHit, configVersion }) {
   }));
 }
 
-function sortHitsWithListPriority(hits) {
-  const listHits = hits.filter((hit) => hit.type === "LIST_SIGNAL");
-  const otherHits = hits.filter((hit) => hit.type !== "LIST_SIGNAL");
-  return [...listHits, ...otherHits];
+function hitPriority(hit) {
+  const type = String(hit?.type || "").toUpperCase();
+  if (type === "LIST_SIGNAL") return 0;
+  if (type === "ENTITY" || type === "THEME") return 1;
+  return 2;
+}
+
+function sortHitsWithPriority(hits) {
+  return (Array.isArray(hits) ? hits : [])
+    .map((hit, index) => ({ hit, index, priority: hitPriority(hit) }))
+    .sort((a, b) => {
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      return a.index - b.index;
+    })
+    .map((item) => item.hit);
+}
+
+function recomputeSummary(scanResult) {
+  const meta = scanResult?.jobSummary?.meta ?? null;
+  const nextSummary = {
+    totalHits: 0,
+    byType: {},
+    byLevel: {},
+    meta,
+  };
+  const hits = Array.isArray(scanResult?.hits) ? scanResult.hits : [];
+  hits.forEach((hit) => incrementSummary(nextSummary, { type: hit.type, level: hit.level }));
+  scanResult.jobSummary = nextSummary;
+}
+
+async function loadTaskBook(deps, task) {
+  if (!task) return null;
+  if (task.bookId != null) {
+    const byId = await deps.bookRepo.findBookById({ id: task.bookId });
+    if (byId) return byId;
+  }
+  return deps.bookRepo.findBookByIsbn({ isbn: task.isbn });
+}
+
+function buildStructuredMetadata(book) {
+  if (!book) {
+    return {
+      title: "",
+      subtitle: "",
+      contributors: [],
+      publisher: "",
+      series: "",
+      themes: [],
+    };
+  }
+  const author = String(book.author || "").trim();
+  return {
+    title: String(book.title || ""),
+    subtitle: "",
+    contributors: author ? [{ role: "AUTHOR", name: author }] : [],
+    publisher: String(book.publisher || ""),
+    series: "",
+    themes: [],
+  };
+}
+
+function buildMetadataHits({ metadata, snapshot }) {
+  const entityHits = detectEntitiesFromMetadata({ metadata, snapshot });
+  const themeHits = detectThemesFromMetadata({ metadata, snapshot });
+  return [...entityHits, ...themeHits];
 }
 
 async function recordListDecisionEvent({
@@ -358,6 +421,8 @@ export async function scanMachineReview({ deps, req }) {
 
   const task = await deps.taskRepo.findTaskById({ id: Number(taskId) });
   if (!task) return { status: 404, body: { error: "task not found" } };
+  const book = await loadTaskBook(deps, task);
+  const structuredMetadata = buildStructuredMetadata(book);
 
   const entitlement = req.user?.tenantId
     ? await deps.tenantEntitlementRepo.findByTenantAndFeature({
@@ -413,11 +478,17 @@ export async function scanMachineReview({ deps, req }) {
         terms: [],
         cooccurrences: [],
         lists: resolvedSensitiveSnapshot.lists,
+        entities: resolvedSensitiveSnapshot.entities,
+        themes: resolvedSensitiveSnapshot.themes,
         source: "matrix",
         publishedAt: resolvedSensitiveSnapshot.publishedAt,
       }
     : resolvedSensitiveSnapshot;
 
+  const metadataHits = buildMetadataHits({
+    metadata: structuredMetadata,
+    snapshot: resolvedSensitiveSnapshot,
+  });
   const listConfigVersion = resolvedSensitiveSnapshot.configVersion || scanConfigVersion || null;
   const listHit = detectListByIsbn(task.isbn, resolvedSensitiveSnapshot.lists);
   const listSignalHits = buildListSignalHits({ listHit, configVersion: listConfigVersion });
@@ -445,8 +516,10 @@ export async function scanMachineReview({ deps, req }) {
     options: { mode: useMatrix ? "matrix" : "terms" },
   });
 
-  if (listSignalHits.length > 0) {
-    scanResult.hits = sortHitsWithListPriority([...listSignalHits, ...scanResult.hits]);
+  const combinedHits = [...listSignalHits, ...metadataHits, ...scanResult.hits];
+  if (combinedHits.length !== scanResult.hits.length) {
+    scanResult.hits = sortHitsWithPriority(combinedHits);
+    recomputeSummary(scanResult);
   }
 
   let decision = decisionEvaluator({ scanResult, listHit });
