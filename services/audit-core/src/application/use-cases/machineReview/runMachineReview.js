@@ -2,14 +2,65 @@ import {
   computePatternsSnapshot,
   loadTenantPatternData,
   matchTenantPatterns,
-} from "../../../domain/machineReview/rules.js";
-import {
-  buildContext,
-  buildMatrixPatterns,
-  buildVariantRegex,
   normalizeMachineResult,
 } from "../../../domain/machineReview/rules.js";
+import { scanMachineReview } from "../../../domain/machineReview/scanCore.js";
+import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
 import { ensureConfig, resolveMatrixRules } from "./helpers.js";
+
+function toFindingFromHit({ hit, jobId, taskId, useMatrix }) {
+  const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
+  const spanEnd = Number.isFinite(Number(hit?.span?.end)) ? Number(hit.span.end) : null;
+  const explain = hit?.explain;
+  const snippet = typeof hit?.snippet === "string" ? hit.snippet : null;
+  const source = String(hit?.location?.source || "TEXT").toUpperCase();
+  const chapter = hit?.location?.chapter != null ? String(hit.location.chapter) : null;
+  const page = hit?.location?.page != null ? String(hit.location.page) : null;
+  const paragraph = hit?.location?.paragraph != null ? String(hit.location.paragraph) : null;
+
+  let context = snippet;
+  if (useMatrix && explain) {
+    const evidence = {
+      ruleId: explain.ruleId ?? null,
+      ruleName: explain.ruleName ?? null,
+      slop: explain.slop ?? null,
+      highlights: explain.highlights ?? null,
+      segmentIndex: explain.segmentIndex ?? null,
+      evidence: explain.evidence ?? null,
+    };
+    context = JSON.stringify(evidence);
+  }
+
+  const companions = Array.isArray(hit?.termCompanions) ? hit.termCompanions : [];
+  const variant = companions.length > 0 ? String(companions[0]) : null;
+  const categoryFromExplain = useMatrix
+    ? hit?.explain?.ruleName
+    : hit?.explain?.evidence?.category;
+
+  return {
+    jobId,
+    taskId,
+    source,
+    category: String(categoryFromExplain || "SENSITIVE"),
+    term: String(hit?.termMain || ""),
+    variant,
+    context,
+    chapter,
+    page,
+    paragraph,
+    offsetStart: spanStart,
+    offsetEnd: spanEnd,
+  };
+}
+
+function buildCategorySummary(findings) {
+  const categories = {};
+  findings.forEach((finding) => {
+    const category = String(finding.category || "UNKNOWN");
+    categories[category] = (categories[category] || 0) + 1;
+  });
+  return categories;
+}
 
 export async function runMachineReview({ deps, req }) {
   const { taskId, segments, ruleVersion, model, triggeredBy } = req.body || {};
@@ -51,7 +102,7 @@ export async function runMachineReview({ deps, req }) {
   let effectiveRuleVersion = requestedRuleVersion;
 
   const matrixRules = matrixEnabled ? await resolveMatrixRules(deps, tenantCode) : null;
-  const matrixPatterns = matrixRules ? buildMatrixPatterns(matrixRules.groups) : [];
+  const matrixGroups = matrixRules?.groups || [];
   if (matrixRules && !effectiveRuleVersion) {
     effectiveRuleVersion = matrixRules.version;
   }
@@ -71,98 +122,53 @@ export async function runMachineReview({ deps, req }) {
   });
 
   try {
-    const useMatrix = matrixEnabled && matrixPatterns.length > 0;
+    const useMatrix = matrixEnabled && matrixGroups.length > 0;
     const terms = useMatrix ? [] : await deps.sensitiveTermRepo.listEnabledTerms();
-    const compiled = useMatrix
-      ? []
-      : terms.map((t) => ({
-          term: t.term,
-          category: t.category,
-          regex: buildVariantRegex(t.term),
-        }));
 
-    const findings = [];
-    const summary = { totalHits: 0, categories: {} };
+    const rulesSnapshot = {
+      configVersion: effectiveRuleVersion,
+      matrixGroups,
+      terms,
+      meta: {
+        mode: useMatrix ? "matrix" : "terms",
+        matrixScope: matrixRules?.scope || null,
+      },
+    };
+
+    const scanResult = scanMachineReview({
+      tenantId,
+      provider: SCAN_PROVIDER.LOCAL,
+      segments,
+      rulesSnapshot,
+      options: { mode: useMatrix ? "matrix" : "terms" },
+    });
+
+    const findings = scanResult.hits
+      .map((hit) => toFindingFromHit({ hit, jobId: job.id, taskId: task.id, useMatrix }))
+      .filter((finding) => finding.term);
+
+    const summary = {
+      totalHits: findings.length,
+      categories: buildCategorySummary(findings),
+    };
 
     for (let index = 0; index < segments.length; index += 1) {
       const segment = segments[index];
-      const text = String(segment?.text || "");
-      if (!text) continue;
-      const source = String(segment?.source || "TEXT").toUpperCase();
-      const segmentIndex = index;
-      if (useMatrix) {
-        for (const item of matrixPatterns) {
-          for (const regex of item.regexes) {
-            regex.lastIndex = 0;
-            let match = regex.exec(text);
-            while (match) {
-              const matchText = match[0];
-              const context = buildContext(text, match.index, matchText.length);
-              findings.push({
-                jobId: job.id,
-                taskId: task.id,
-                source,
-                category: item.groupName,
-                term: item.anchor,
-                variant: item.context,
-                context,
-                chapter: segment?.chapter ? String(segment.chapter) : null,
-                page: segment?.page ? String(segment.page) : null,
-                paragraph: segment?.paragraph ? String(segment.paragraph) : null,
-                offsetStart: match.index,
-                offsetEnd: match.index + matchText.length,
-              });
-              summary.totalHits += 1;
-              summary.categories[item.groupName] = (summary.categories[item.groupName] || 0) + 1;
-              match = regex.exec(text);
-            }
-          }
-        }
-      } else {
-        for (const item of compiled) {
-          item.regex.lastIndex = 0;
-          let match = item.regex.exec(text);
-          while (match) {
-            const matchText = match[0];
-            const context = buildContext(text, match.index, matchText.length);
-            findings.push({
-              jobId: job.id,
-              taskId: task.id,
-              source,
-              category: item.category,
-              term: item.term,
-              variant: matchText.toLowerCase() === item.term.toLowerCase() ? null : matchText,
-              context,
-              chapter: segment?.chapter ? String(segment.chapter) : null,
-              page: segment?.page ? String(segment.page) : null,
-              paragraph: segment?.paragraph ? String(segment.paragraph) : null,
-              offsetStart: match.index,
-              offsetEnd: match.index + matchText.length,
-            });
-            summary.totalHits += 1;
-            summary.categories[item.category] = (summary.categories[item.category] || 0) + 1;
-            match = item.regex.exec(text);
-          }
-        }
-      }
-
-      if (tenantPatterns.length > 0) {
-        const matched = matchTenantPatterns({
-          segments: [segment],
-          tenantPatterns,
-          jobId: job.id,
-          taskId: task.id,
-          baseIndex: index,
+      if (tenantPatterns.length === 0) continue;
+      const matched = matchTenantPatterns({
+        segments: [segment],
+        tenantPatterns,
+        jobId: job.id,
+        taskId: task.id,
+        baseIndex: index,
+      });
+      if (matched.findings.length > 0) {
+        findings.push(...matched.findings);
+        summary.totalHits += matched.summary.totalHits;
+        Object.entries(matched.summary.categories).forEach(([tag, count]) => {
+          summary.categories[tag] = (summary.categories[tag] || 0) + count;
         });
-        if (matched.findings.length > 0) {
-          findings.push(...matched.findings);
-          summary.totalHits += matched.summary.totalHits;
-          Object.entries(matched.summary.categories).forEach(([tag, count]) => {
-            summary.categories[tag] = (summary.categories[tag] || 0) + count;
-          });
-        }
       }
-      void segmentIndex;
     }
 
     if (findings.length > 0) {
@@ -216,6 +222,7 @@ export async function runMachineReview({ deps, req }) {
       context: {
         patternSnapshot,
         engineVersion: "tenant-pattern-v1",
+        scanResult,
       },
     };
 

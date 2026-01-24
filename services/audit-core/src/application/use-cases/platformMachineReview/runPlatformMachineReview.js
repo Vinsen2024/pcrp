@@ -1,3 +1,6 @@
+import { scanMachineReview } from "../../../domain/machineReview/scanCore.js";
+import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
+
 const BILLING_WINDOW_MS = 60 * 1000;
 
 function toInt(value, fallback) {
@@ -18,93 +21,40 @@ function normalizeSegments(segments) {
     .filter((segment) => segment.text);
 }
 
-function findOccurrences(text, term) {
-  const hits = [];
-  if (!term) return hits;
-  const lowerText = text.toLowerCase();
-  const lowerTerm = term.toLowerCase();
-  let idx = lowerText.indexOf(lowerTerm);
-  while (idx !== -1) {
-    hits.push({ start: idx, end: idx + term.length });
-    idx = lowerText.indexOf(lowerTerm, idx + 1);
-  }
-  return hits;
-}
+function toFindingFromPlatformHit(hit) {
+  const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
+  const spanEnd = Number.isFinite(Number(hit?.span?.end)) ? Number(hit.span.end) : null;
+  const companions = Array.isArray(hit?.termCompanions) ? hit.termCompanions : [];
+  const variant = companions.length > 0 ? String(companions[0]) : null;
+  const explain = hit?.explain || {};
+  const source = String(hit?.location?.source || "TEXT").toUpperCase();
+  const chapter = hit?.location?.chapter != null ? String(hit.location.chapter) : null;
+  const page = hit?.location?.page != null ? String(hit.location.page) : null;
+  const paragraph = hit?.location?.paragraph != null ? String(hit.location.paragraph) : null;
 
-function buildMatrixFindings({ groups, segments }) {
-  const findings = [];
-  const summary = { totalHits: 0, categories: {} };
+  const evidence = {
+    origin: "PLATFORM",
+    ruleId: explain.ruleId ?? null,
+    ruleName: explain.ruleName ?? null,
+    score: null,
+    slop: explain.slop ?? null,
+    segmentIndex: explain.segmentIndex ?? null,
+    segmentSource: source,
+    highlights: explain.highlights ?? null,
+  };
 
-  segments.forEach((segment, segmentIndex) => {
-    const text = segment.text;
-    if (!text) return;
-
-    groups.forEach((group) => {
-      if (!group.enabled) return;
-      const ruleEnabled = group.rule ? group.rule.enabled !== false : true;
-      if (!ruleEnabled) return;
-      if (!group.anchors?.length || !group.contexts?.length) return;
-      const slop = Number.isFinite(Number(group.rule?.slop)) ? Number(group.rule.slop) : 0;
-
-      group.anchors.forEach((anchor) => {
-        const anchorTerm = String(anchor.term || "").trim();
-        if (!anchorTerm) return;
-        const anchorHits = findOccurrences(text, anchorTerm).map((hit) => ({
-          ...hit,
-          term: anchorTerm,
-        }));
-
-        group.contexts.forEach((context) => {
-          const contextTerm = String(context.term || "").trim();
-          if (!contextTerm) return;
-          const contextHits = findOccurrences(text, contextTerm).map((hit) => ({
-            ...hit,
-            term: contextTerm,
-          }));
-
-          anchorHits.forEach((anchorHit) => {
-            contextHits.forEach((contextHit) => {
-              const gap = Math.abs(anchorHit.start - contextHit.start);
-              if (gap > slop) return;
-              const offsetStart = Math.min(anchorHit.start, contextHit.start);
-              const offsetEnd = Math.max(anchorHit.end, contextHit.end);
-              const evidence = {
-                origin: "PLATFORM",
-                ruleId: group.id,
-                ruleName: group.name,
-                score: null,
-                slop,
-                segmentIndex,
-                segmentSource: segment.source,
-                highlights: [
-                  { term: anchorHit.term, start: anchorHit.start, end: anchorHit.end },
-                  { term: contextHit.term, start: contextHit.start, end: contextHit.end },
-                ],
-              };
-
-              findings.push({
-                source: segment.source,
-                category: group.name,
-                term: anchorHit.term,
-                variant: contextHit.term,
-                context: JSON.stringify(evidence),
-                chapter: segment.chapter,
-                page: segment.page,
-                paragraph: segment.paragraph,
-                offsetStart,
-                offsetEnd,
-              });
-
-              summary.totalHits += 1;
-              summary.categories[group.name] = (summary.categories[group.name] || 0) + 1;
-            });
-          });
-        });
-      });
-    });
-  });
-
-  return { findings, summary };
+  return {
+    source,
+    category: String(explain.ruleName || "SENSITIVE_MATRIX"),
+    term: String(hit?.termMain || ""),
+    variant,
+    context: JSON.stringify(evidence),
+    chapter,
+    page,
+    paragraph,
+    offsetStart: spanStart,
+    offsetEnd: spanEnd,
+  };
 }
 
 function buildSignals({ findings, isbn }) {
@@ -179,7 +129,26 @@ export async function runPlatformMachineReview({ deps, req }) {
     },
   });
 
-  const { findings, summary } = buildMatrixFindings({ groups, segments: normalizedSegments });
+  const rulesSnapshot = {
+    configVersion: activeVersion.ruleVersion,
+    matrixGroups: groups,
+    terms: [],
+    meta: {
+      origin: "PLATFORM",
+      publishedAt: activeVersion.publishedAt,
+      distributedAt: activeVersion.distributedAt,
+    },
+  };
+
+  const scanResult = scanMachineReview({
+    tenantId: tenantCode,
+    provider: SCAN_PROVIDER.PLATFORM,
+    segments: normalizedSegments,
+    rulesSnapshot,
+    options: { mode: "matrix" },
+  });
+
+  const findings = scanResult.hits.map((hit) => toFindingFromPlatformHit(hit)).filter((f) => f.term);
   const signals = buildSignals({ findings, isbn: task.isbn });
 
   if (findings.length > 0) {
@@ -202,12 +171,18 @@ export async function runPlatformMachineReview({ deps, req }) {
       status: "DONE",
       finishedAt: new Date(),
       summary: JSON.stringify({
-        ...summary,
+        totalHits: findings.length,
+        categories: findings.reduce((acc, finding) => {
+          const key = finding.category || "UNKNOWN";
+          acc[key] = (acc[key] || 0) + 1;
+          return acc;
+        }, {}),
         context: {
           origin: "PLATFORM",
           ruleVersion: activeVersion.ruleVersion,
           publishedAt: activeVersion.publishedAt,
           distributedAt: activeVersion.distributedAt,
+          scanResult,
         },
       }),
     },
@@ -233,7 +208,7 @@ export async function runPlatformMachineReview({ deps, req }) {
     body: {
       ok: true,
       jobId: job.id,
-      totalHits: summary.totalHits,
+      totalHits: findings.length,
       findingsCount: findings.length,
       charged,
     },
