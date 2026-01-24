@@ -29,10 +29,17 @@ export async function resolveSensitiveLibrarySnapshot(deps) {
     const cooccurrences = Array.isArray(active.cooccurrences)
       ? active.cooccurrences.map(normalizeCooccurrence)
       : [];
+    const lists = active?.lists && typeof active.lists === "object" ? active.lists : { groups: [], items: [] };
+    const groups = Array.isArray(lists.groups) ? lists.groups : [];
+    const items = Array.isArray(lists.items) ? lists.items : [];
     return {
       configVersion: String(active.configVersion),
       terms: terms.filter((item) => item.enabled !== false),
       cooccurrences: cooccurrences.filter((item) => item.enabled !== false),
+      lists: {
+        groups,
+        items,
+      },
       source: "published",
       publishedAt: active.publishedAt || null,
     };
@@ -43,6 +50,7 @@ export async function resolveSensitiveLibrarySnapshot(deps) {
     configVersion: null,
     terms: legacyTerms.map((item) => normalizeTerm({ ...item, level: "MEDIUM", language: "EN" })),
     cooccurrences: [],
+    lists: { groups: [], items: [] },
     source: "legacy",
     publishedAt: null,
   };

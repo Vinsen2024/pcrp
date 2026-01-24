@@ -73,10 +73,16 @@ export function TenantLayout() {
 
         {me?.role === 'ADMIN' && (
           <div className="navGroup" style={{ marginTop: 12 }}>
-            <div className="navGroupTitle">敏感要素库</div>
-            <NavLink to="/app/admin/sensitive/terms" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">单词要素</span>
-            </NavLink>
+          <div className="navGroupTitle">敏感要素库</div>
+          <NavLink to="/app/admin/sensitive/lists/groups" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">清单分组</span>
+          </NavLink>
+          <NavLink to="/app/admin/sensitive/lists/items" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">ISBN 条目</span>
+          </NavLink>
+          <NavLink to="/app/admin/sensitive/terms" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">单词要素</span>
+          </NavLink>
             <NavLink to="/app/admin/sensitive/cooccurrence" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
               <span className="navTitle">组合要素</span>
             </NavLink>

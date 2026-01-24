@@ -15,11 +15,13 @@ import { createMachineReviewFindingWriteRepo } from "./machineReviewFindingWrite
 import { createMachineReviewJobWriteRepo } from "./machineReviewJobWriteRepo.prisma.js";
 import { createPlatformMatrixRepo } from "./platformMatrixRepo.prisma.js";
 import { createRecordRepo } from "./recordRepo.prisma.js";
+import { createReviewDecisionEventRepo } from "./reviewDecisionEventRepo.prisma.js";
 import { createReviewRecordRepo } from "./reviewRecordRepo.prisma.js";
 import { createRiskFactRepo } from "./riskFactRepo.prisma.js";
 import { createRiskSignalRepo } from "./riskSignalRepo.prisma.js";
 import { createSensitiveTermRepo } from "./sensitiveTermRepo.prisma.js";
 import { createSensitiveLibraryRepo } from "./sensitiveLibraryRepo.prisma.js";
+import { createSensitiveListRepo } from "./sensitiveListRepo.prisma.js";
 import { createSignalRepo } from "./signalRepo.prisma.js";
 import { createTaskRepo } from "./taskRepo.prisma.js";
 import { createTenantPatternRepo } from "./tenantPatternRepo.prisma.js";
@@ -43,6 +45,7 @@ export function createPrismaRepos(prisma) {
   const assetRecognitionJobRepo = createAssetRecognitionJobRepo(prisma);
   const decisionRepo = createDecisionRepo(prisma);
   const decisionHistoryRepo = createDecisionHistoryRepo(prisma);
+  const reviewDecisionEventRepo = createReviewDecisionEventRepo(prisma);
   const signalRepo = createSignalRepo(prisma);
   const auditLogRepo = createAuditLogRepo(prisma);
   const tenantPatternRepo = createTenantPatternRepo(prisma);
@@ -57,6 +60,7 @@ export function createPrismaRepos(prisma) {
   const tenantEntitlementRepo = createTenantEntitlementRepo(prisma);
   const sensitiveTermRepo = createSensitiveTermRepo(prisma);
   const sensitiveLibraryRepo = createSensitiveLibraryRepo(prisma);
+  const sensitiveListRepo = createSensitiveListRepo(prisma);
   const riskFactRepo = createRiskFactRepo(prisma);
   const riskSignalRepo = createRiskSignalRepo(prisma);
   const platformMatrixRepo = createPlatformMatrixRepo(prisma);
@@ -78,6 +82,7 @@ export function createPrismaRepos(prisma) {
     assetRecognitionJobRepo,
     decisionRepo,
     decisionHistoryRepo,
+    reviewDecisionEventRepo,
     signalRepo,
     auditLogRepo,
     tenantPatternRepo,
@@ -92,6 +97,7 @@ export function createPrismaRepos(prisma) {
     tenantEntitlementRepo,
     sensitiveTermRepo,
     sensitiveLibraryRepo,
+    sensitiveListRepo,
     riskFactRepo,
     riskSignalRepo,
     platformMatrixRepo,

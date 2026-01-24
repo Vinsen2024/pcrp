@@ -16,8 +16,14 @@ router.get("/rules/meta", async (req, res) => {
   const deps = req.deps;
   const ruleIds = normalizeStringArray(req.query.ruleIds);
   const configVersions = normalizeStringArray(req.query.configVersions);
+  const ruleType = req.query.ruleType;
 
-  const payload = await deps.sensitiveLibraryRepo.getRulesMeta({ ruleIds, configVersions });
+  const payload = await deps.sensitiveLibraryRepo.getRulesMeta({
+    ruleIds,
+    configVersions,
+    ruleType,
+    tenantId: req.user?.tenantId ?? null,
+  });
   return res.json({ ok: true, items: payload.items });
 });
 

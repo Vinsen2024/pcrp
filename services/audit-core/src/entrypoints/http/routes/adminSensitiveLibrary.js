@@ -52,12 +52,13 @@ function generateConfigVersion() {
   return `${stamp}-${random}`;
 }
 
-async function buildSnapshot(deps) {
-  const [terms, cooccurrences] = await Promise.all([
+async function buildSnapshot(deps, tenantId) {
+  const [terms, cooccurrences, lists] = await Promise.all([
     deps.sensitiveLibraryRepo.getEnabledTermsSnapshot(),
     deps.sensitiveLibraryRepo.getEnabledCooccurrenceSnapshot(),
+    tenantId != null ? deps.sensitiveListRepo.getEnabledListSnapshot(tenantId) : { groups: [], items: [] },
   ]);
-  return { terms, cooccurrences };
+  return { terms, cooccurrences, lists };
 }
 
 function handleRouteError(res, error, fallbackMessage) {
@@ -242,7 +243,7 @@ router.post("/releases/:id/publish", async (req, res) => {
   const id = Number(req.params.id);
   const configVersion = generateConfigVersion();
   try {
-    const snapshot = await buildSnapshot(deps);
+    const snapshot = await buildSnapshot(deps, req.user?.tenantId ?? null);
     const published = await deps.sensitiveLibraryRepo.publishDraftRelease({
       draftId: id,
       publishedById: req.user.id,

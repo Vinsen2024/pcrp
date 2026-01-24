@@ -21,6 +21,8 @@ import { RequireAdmin } from './router/RequireAdmin'
 import { RequireOps } from './router/RequireOps'
 import { RequireTenantUser } from './router/RequireTenantUser'
 import { SensitiveCooccurrencePage } from './ui/pages/admin-sensitive/SensitiveCooccurrencePage'
+import { SensitiveListGroupsPage } from './ui/pages/admin-sensitive/SensitiveListGroupsPage'
+import { SensitiveListItemsPage } from './ui/pages/admin-sensitive/SensitiveListItemsPage'
 import { SensitiveReleasesPage } from './ui/pages/admin-sensitive/SensitiveReleasesPage'
 import { SensitiveTermsLibraryPage } from './ui/pages/admin-sensitive/SensitiveTermsLibraryPage'
 import { isAssessmentEnabled, isDevLikeEnv, notifyAssessmentDisabled } from './utils/assessmentFlag'
@@ -73,6 +75,22 @@ export function AppRouter() {
                 <AssessmentPlaygroundGuard>
                   <AssessmentPlaygroundPage />
                 </AssessmentPlaygroundGuard>
+              }
+            />
+            <Route
+              path="admin/sensitive/lists/groups"
+              element={
+                <RequireAdmin>
+                  <SensitiveListGroupsPage />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="admin/sensitive/lists/items"
+              element={
+                <RequireAdmin>
+                  <SensitiveListItemsPage />
+                </RequireAdmin>
               }
             />
             <Route

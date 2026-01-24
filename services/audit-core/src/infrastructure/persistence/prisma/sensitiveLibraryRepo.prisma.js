@@ -8,6 +8,16 @@ function parseJsonArray(raw) {
   }
 }
 
+function parseJsonObject(raw) {
+  if (!raw || typeof raw !== "string") return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
 function normalizeCompanions(input) {
   if (Array.isArray(input)) {
     return input.map((item) => String(item || "").trim()).filter(Boolean);
@@ -48,6 +58,7 @@ function toTermDto(row) {
 function toReleaseDto(row) {
   const terms = parseJsonArray(row.termsJson);
   const cooccurrences = parseJsonArray(row.cooccurrencesJson);
+  const lists = parseJsonObject(row.listsJson) || { groups: [], items: [] };
   return {
     id: row.id,
     status: row.status,
@@ -55,6 +66,7 @@ function toReleaseDto(row) {
     configVersion: row.configVersion,
     terms,
     cooccurrences,
+    lists,
     publishedAt: row.publishedAt,
     publishedById: row.publishedById,
     publishedByName: row.publishedBy?.displayName || row.publishedBy?.username || null,
@@ -145,8 +157,30 @@ function indexCurrentRules({ terms, cooccurrences }) {
 
 function guessRuleTypeFromRuleId(ruleId) {
   const raw = String(ruleId || "").toUpperCase();
+  if (raw.startsWith("LIST_GROUP_")) return "LIST";
   if (raw.startsWith("COO") || raw.startsWith("COOCCURRENCE")) return "COOCCURRENCE";
   return "TERM";
+}
+
+function parseListGroupId(ruleId) {
+  const raw = String(ruleId || "").trim().toUpperCase();
+  if (!raw.startsWith("LIST_GROUP_")) return null;
+  const idPart = raw.slice("LIST_GROUP_".length);
+  const parsed = Number.parseInt(idPart, 10);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function buildListRuleAliases(ruleId, groupId) {
+  const aliases = new Set();
+  const add = (value) => {
+    if (value == null) return;
+    const normalized = String(value).trim();
+    if (normalized) aliases.add(normalized);
+  };
+  add(ruleId);
+  add(groupId);
+  if (groupId != null) add(`LIST_GROUP_${groupId}`);
+  return aliases;
 }
 
 function resolveDeprecatedMeta(activeRelease) {
@@ -158,15 +192,23 @@ function resolveDeprecatedMeta(activeRelease) {
   };
 }
 
-function createMetaItem({ ruleId, ruleType, release, status, deprecatedMeta }) {
+function createMetaItem({
+  ruleId,
+  ruleType,
+  release,
+  status,
+  deprecatedMeta,
+  deprecatedAtOverride = null,
+  deprecatedByOverride = null,
+}) {
   return {
     ruleId,
     ruleType,
     configVersion: release?.configVersion || null,
     publishedAt: release?.publishedAt || null,
     status,
-    deprecatedAt: status === "DEPRECATED" ? deprecatedMeta.deprecatedAt : null,
-    deprecatedBy: status === "DEPRECATED" ? deprecatedMeta.deprecatedBy : null,
+    deprecatedAt: status === "DEPRECATED" ? deprecatedAtOverride || deprecatedMeta.deprecatedAt : null,
+    deprecatedBy: status === "DEPRECATED" ? deprecatedByOverride || deprecatedMeta.deprecatedBy : null,
   };
 }
 
@@ -381,6 +423,7 @@ export function createSensitiveLibraryRepo(prisma) {
             configVersion,
             termsJson: JSON.stringify(snapshot.terms || []),
             cooccurrencesJson: JSON.stringify(snapshot.cooccurrences || []),
+            listsJson: JSON.stringify(snapshot.lists || { groups: [], items: [] }),
             publishedAt,
             publishedById: Number(publishedById),
           },
@@ -420,9 +463,10 @@ export function createSensitiveLibraryRepo(prisma) {
     },
 
 
-    async getRulesMeta({ ruleIds, configVersions } = {}) {
+    async getRulesMeta({ ruleIds, configVersions, ruleType, tenantId } = {}) {
       const normalizedRuleIds = normalizeStringArray(ruleIds);
       const normalizedVersions = normalizeStringArray(configVersions);
+      const normalizedRuleType = ruleType ? String(ruleType).toUpperCase() : null;
 
       const releasesPromise = normalizedVersions.length
         ? prisma.sensitiveLibraryRelease.findMany({
@@ -437,15 +481,23 @@ export function createSensitiveLibraryRepo(prisma) {
             take: 1,
           });
 
-      const [releases, activeRelease, currentTerms, currentCooccurrences] = await Promise.all([
+      const activeReleasePromise = prisma.sensitiveLibraryRelease.findFirst({
+        where: { status: "PUBLISHED", isActive: true },
+        include: { publishedBy: true },
+        orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+      });
+
+      const listMode = normalizedRuleType === "LIST";
+      const currentGroupsPromise = listMode && tenantId != null
+        ? prisma.sensitiveListGroup.findMany({ where: { tenantId: Number(tenantId) } })
+        : Promise.resolve([]);
+
+      const [releases, activeRelease, currentTerms, currentCooccurrences, currentGroups] = await Promise.all([
         releasesPromise,
-        prisma.sensitiveLibraryRelease.findFirst({
-          where: { status: "PUBLISHED", isActive: true },
-          include: { publishedBy: true },
-          orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
-        }),
-        prisma.sensitiveLibraryTerm.findMany(),
-        prisma.sensitiveLibraryCooccurrence.findMany(),
+        activeReleasePromise,
+        listMode ? Promise.resolve([]) : prisma.sensitiveLibraryTerm.findMany(),
+        listMode ? Promise.resolve([]) : prisma.sensitiveLibraryCooccurrence.findMany(),
+        currentGroupsPromise,
       ]);
 
       const releaseByVersion = new Map();
@@ -456,7 +508,22 @@ export function createSensitiveLibraryRepo(prisma) {
       });
 
       const deprecatedMeta = resolveDeprecatedMeta(activeRelease);
-      const currentIndex = indexCurrentRules({ terms: currentTerms, cooccurrences: currentCooccurrences });
+      const currentIndex = listMode
+        ? (() => {
+            const index = new Map();
+            currentGroups.forEach((group) => {
+              const aliases = buildListRuleAliases(group.id, group.id);
+              aliases.forEach((alias) => {
+                index.set(String(alias), {
+                  ruleType: "LIST",
+                  enabled: group.enabled,
+                  group,
+                });
+              });
+            });
+            return index;
+          })()
+        : indexCurrentRules({ terms: currentTerms, cooccurrences: currentCooccurrences });
 
       const versionsToProcess = normalizedVersions.length
         ? normalizedVersions
@@ -479,19 +546,38 @@ export function createSensitiveLibraryRepo(prisma) {
         const release = releaseByVersion.get(version) || null;
         const terms = release ? parseJsonArray(release.termsJson) : [];
         const cooccurrences = release ? parseJsonArray(release.cooccurrencesJson) : [];
+        const lists = release ? parseJsonObject(release.listsJson) || { groups: [], items: [] } : { groups: [], items: [] };
 
-        const handleRule = (ruleType, rule) => {
-          const aliases = buildRuleAliases(rule, ruleType);
-          const ruleId = String(rule?.ruleId ?? rule?.id ?? (ruleType === "TERM" ? rule?.term : rule?.anchor) ?? "").trim();
+        const handleRule = (nextRuleType, rule) => {
+          const aliases = listMode
+            ? buildListRuleAliases(`LIST_GROUP_${rule?.id ?? ""}`, rule?.id)
+            : buildRuleAliases(rule, nextRuleType);
+          const fallbackId = listMode ? `LIST_GROUP_${rule?.id ?? ""}` : nextRuleType === "TERM" ? rule?.term : rule?.anchor;
+          const ruleId = String(rule?.ruleId ?? rule?.id ?? fallbackId ?? "").trim();
           if (!ruleId) return;
-          if (targetRuleSet && !Array.from(aliases).some((alias) => targetRuleSet.has(alias))) return;
-          const current = Array.from(aliases).map((alias) => currentIndex.get(alias)).find(Boolean);
+          if (targetRuleSet && !Array.from(aliases).some((alias) => targetRuleSet.has(String(alias)))) return;
+          const current = Array.from(aliases).map((alias) => currentIndex.get(String(alias))).find(Boolean);
           const status = !current || current.enabled === false ? "DEPRECATED" : "ACTIVE";
-          pushItem(createMetaItem({ ruleId, ruleType, release, status, deprecatedMeta }));
+          const deprecatedAtOverride = listMode && status === "DEPRECATED" ? current?.group?.updatedAt || null : null;
+          pushItem(
+            createMetaItem({
+              ruleId,
+              ruleType: nextRuleType,
+              release,
+              status,
+              deprecatedMeta,
+              deprecatedAtOverride,
+            })
+          );
         };
 
-        terms.forEach((rule) => handleRule("TERM", rule));
-        cooccurrences.forEach((rule) => handleRule("COOCCURRENCE", rule));
+        if (listMode) {
+          const listGroups = Array.isArray(lists.groups) ? lists.groups : [];
+          listGroups.forEach((group) => handleRule("LIST", group));
+        } else {
+          terms.forEach((rule) => handleRule("TERM", rule));
+          cooccurrences.forEach((rule) => handleRule("COOCCURRENCE", rule));
+        }
       });
 
       if (targetRuleSet && versionsToProcess.length) {
@@ -500,7 +586,19 @@ export function createSensitiveLibraryRepo(prisma) {
           targetRuleSet.forEach((ruleId) => {
             const key = `${ruleId}::${version}`;
             if (seenKeys.has(key)) return;
-            pushItem(createMetaItem({ ruleId, ruleType: guessRuleTypeFromRuleId(ruleId), release, status: "DEPRECATED", deprecatedMeta }));
+            const parsedGroupId = listMode ? parseListGroupId(ruleId) : null;
+            const current = parsedGroupId != null ? currentIndex.get(`LIST_GROUP_${parsedGroupId}`) : null;
+            const deprecatedAtOverride = listMode ? current?.group?.updatedAt || null : null;
+            pushItem(
+              createMetaItem({
+                ruleId,
+                ruleType: listMode ? "LIST" : guessRuleTypeFromRuleId(ruleId),
+                release,
+                status: "DEPRECATED",
+                deprecatedMeta,
+                deprecatedAtOverride,
+              })
+            );
           });
         });
       }

@@ -9,6 +9,7 @@ import type {
   BookAssetType,
   NormalizedBbox,
   RiskFact,
+  ReviewDecisionEventItem,
   ReviewDecision,
   ReviewDecisionHistoryItem,
   TaskItem,
@@ -19,9 +20,13 @@ import { resolveAssetUrl } from '../review/utils'
 type ScanExplain = {
   ruleId?: string | null
   ruleName?: string | null
+  ruleType?: string | null
   slop?: number | null
   segmentIndex?: number | null
   evidence?: Record<string, unknown> | null
+  listType?: 'WHITE' | 'BLACK'
+  matchedGroups?: Array<{ groupId: number; groupName: string; itemId?: number; reason?: string | null }>
+  configVersion?: string | null
 }
 
 type ScanHit = {
@@ -42,10 +47,28 @@ type ScanResult = {
   configVersion?: string | null
 }
 
+type DecisionAction = 'AUTO_PASS' | 'AUTO_BLOCK' | 'NO_DECISION'
+type DecisionSource = 'LIST' | 'NONE'
+
+type DecisionGroupSummary = {
+  groupId: number
+  groupName: string
+  listType?: 'WHITE' | 'BLACK' | null
+}
+
+type DecisionLayer = {
+  action: DecisionAction
+  source: DecisionSource
+  reason: string
+  configVersion: string | null
+  list: { listType: 'WHITE' | 'BLACK'; groupsSummary: DecisionGroupSummary[] } | null
+}
+
 type ScanResponse = {
   ok: true
   configVersion?: string | null
   scanResult: ScanResult
+  decision?: DecisionLayer
 }
 
 type RuleMetaStatus = 'ACTIVE' | 'DEPRECATED'
@@ -73,6 +96,11 @@ type AssetsResponse = {
 type RiskFactsResponse = {
   ok: true
   riskFacts: RiskFact[]
+}
+
+type DecisionEventsResponse = {
+  ok: true
+  items: ReviewDecisionEventItem[]
 }
 
 type AnnotationPayload = {
@@ -287,16 +315,33 @@ function formatRuleStatus(status: RuleMetaStatus | undefined) {
   return status === 'DEPRECATED' ? '已停用' : '生效中'
 }
 
+function isListSignal(hit: ScanHit) {
+  return hit.type === 'LIST_SIGNAL'
+}
+
+function formatDecisionAction(action: DecisionAction | undefined) {
+  if (action === 'AUTO_PASS') return '自动通过'
+  if (action === 'AUTO_BLOCK') return '自动拦截'
+  return '无自动裁决'
+}
+
+function formatDecisionEventLine(event: ReviewDecisionEventItem) {
+  const actionLabel = event.action === 'AUTO_PASS' ? '自动通过' : event.action === 'AUTO_BLOCK' ? '自动拦截' : '无动作'
+  const listLabel = event.listType === 'WHITE' ? '白名单' : '黑名单'
+  return `${formatDateTime(event.occurredAt)} ${actionLabel}（${listLabel}：${event.groupName}）`
+}
+
 function getHitRuleId(hit: ScanHit) {
   const candidate = hit.explain?.ruleId || hit.termMain || hit.term
   const normalized = String(candidate || '').trim()
   return normalized || null
 }
 
-function buildMetaQuery(ruleIds: string[], configVersions: string[]) {
+function buildMetaQuery(ruleIds: string[], configVersions: string[], ruleType?: string | null) {
   const params = new URLSearchParams()
   ruleIds.forEach((ruleId) => params.append('ruleIds', ruleId))
   configVersions.forEach((version) => params.append('configVersions', version))
+  if (ruleType) params.set('ruleType', ruleType)
   const query = params.toString()
   return query ? `/api/sensitive/rules/meta?${query}` : '/api/sensitive/rules/meta'
 }
@@ -307,9 +352,10 @@ type UploadPanelProps = {
   taskId: number
   bookId: string
   onUploaded: () => Promise<void> | void
+  disabledReason?: string | null
 }
 
-function UploadPanel({ taskId, bookId, onUploaded }: UploadPanelProps) {
+function UploadPanel({ taskId, bookId, onUploaded, disabledReason }: UploadPanelProps) {
   const [session, setSession] = useState<UploadSessionResp | null>(null)
   const [sessionErr, setSessionErr] = useState<string | null>(null)
   const [role, setRole] = useState<BookAssetRole>('CONTENT')
@@ -317,8 +363,10 @@ function UploadPanel({ taskId, bookId, onUploaded }: UploadPanelProps) {
   const [uploading, setUploading] = useState(false)
   const [qrOpen, setQrOpen] = useState(false)
   const fileRef = useRef<HTMLInputElement | null>(null)
+  const isDisabled = Boolean(disabledReason)
 
   const ensureSession = useCallback(async () => {
+    if (isDisabled) return null
     if (session) return session
     try {
       const created = await apiPost<UploadSessionResp>('/api/upload-sessions', { taskId })
@@ -329,9 +377,10 @@ function UploadPanel({ taskId, bookId, onUploaded }: UploadPanelProps) {
       setSessionErr(error instanceof Error ? error.message : '生成上传会话失败')
       return null
     }
-  }, [session, taskId])
+  }, [isDisabled, session, taskId])
 
   const handleUpload = useCallback(async (actionType: UploadActionType) => {
+    if (isDisabled) return
     const file = fileRef.current?.files?.[0]
     if (!file) return
     const currentSession = await ensureSession()
@@ -356,39 +405,40 @@ function UploadPanel({ taskId, bookId, onUploaded }: UploadPanelProps) {
     } finally {
       setUploading(false)
     }
-  }, [bookId, ensureSession, onUploaded, role, taskId, type])
+  }, [bookId, ensureSession, isDisabled, onUploaded, role, taskId, type])
 
   const openQrModal = useCallback(async () => {
+    if (isDisabled) return
     const currentSession = await ensureSession()
     if (!currentSession) return
     setQrOpen(true)
-  }, [ensureSession])
+  }, [ensureSession, isDisabled])
 
   return (
     <div className="asset-upload-panel">
       <div className="asset-upload-row">
-        <input ref={fileRef} type="file" accept="image/*" />
-        <button className="btn btn-primary" disabled={uploading} onClick={() => handleUpload('content')}>
+        <input ref={fileRef} type="file" accept="image/*" disabled={isDisabled} />
+        <button className="btn btn-primary" disabled={uploading || isDisabled} title={disabledReason || ''} onClick={() => handleUpload('content')}>
           {uploading ? '上传中…' : '上传图片'}
         </button>
-        <button className="btn btn-secondary" disabled={uploading} onClick={() => handleUpload('cover')}>
+        <button className="btn btn-secondary" disabled={uploading || isDisabled} title={disabledReason || ''} onClick={() => handleUpload('cover')}>
           上传封面
         </button>
-        <button className="btn btn-ghost" disabled={uploading} onClick={openQrModal}>
+        <button className="btn btn-ghost" disabled={uploading || isDisabled} title={disabledReason || ''} onClick={openQrModal}>
           扫码上传
         </button>
       </div>
       <div className="asset-upload-row">
         <label className="asset-upload-field">
           <span>用途</span>
-          <select value={role} onChange={(e) => setRole(e.target.value as BookAssetRole)}>
+          <select value={role} disabled={isDisabled} onChange={(e) => setRole(e.target.value as BookAssetRole)}>
             <option value="CONTENT">内容证据</option>
             <option value="EVIDENCE">现场证据</option>
           </select>
         </label>
         <label className="asset-upload-field">
           <span>类型</span>
-          <select value={type} onChange={(e) => setType(e.target.value as BookAssetType)}>
+          <select value={type} disabled={isDisabled} onChange={(e) => setType(e.target.value as BookAssetType)}>
             {CONTENT_TYPES.map((option) => (
               <option key={option} value={option}>
                 {TYPE_LABEL[option]}
@@ -400,6 +450,7 @@ function UploadPanel({ taskId, bookId, onUploaded }: UploadPanelProps) {
           <div className="asset-upload-session small">会话有效期至：{new Date(session.expireAt).toLocaleString()}</div>
         )}
       </div>
+      {isDisabled && disabledReason && <div className="small" style={{ color: '#b45309' }}>{disabledReason}</div>}
       {sessionErr && <div className="asset-upload-error small">{sessionErr}</div>}
       {qrOpen && session && (
         <QrUploadModal
@@ -585,6 +636,7 @@ type AnnotationCanvasProps = {
   asset: BookAsset
   annotations: AnnotationPayload[]
   onCreate: (bbox: NormalizedBbox, label?: string, note?: string) => Promise<void>
+  disabledReason?: string | null
 }
 
 function clamp01(value: number) {
@@ -613,13 +665,14 @@ function draftToNormalized(draft: DraftBox): NormalizedBbox {
   }
 }
 
-function AnnotationCanvas({ asset, annotations, onCreate }: AnnotationCanvasProps) {
+function AnnotationCanvas({ asset, annotations, onCreate, disabledReason }: AnnotationCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [draft, setDraft] = useState<DraftBox | null>(null)
   const [pending, setPending] = useState<NormalizedBbox | null>(null)
   const [label, setLabel] = useState('')
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
+  const isDisabled = Boolean(disabledReason)
 
   const toNormalizedPoint = useCallback((clientX: number, clientY: number) => {
     const rect = containerRef.current?.getBoundingClientRect()
@@ -630,20 +683,23 @@ function AnnotationCanvas({ asset, annotations, onCreate }: AnnotationCanvasProp
   }, [])
 
   const handleMouseDown = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (isDisabled) return
     if (pending) return
     const point = toNormalizedPoint(event.clientX, event.clientY)
     if (!point) return
     setDraft({ startX: point.x, startY: point.y, endX: point.x, endY: point.y })
-  }, [pending, toNormalizedPoint])
+  }, [isDisabled, pending, toNormalizedPoint])
 
   const handleMouseMove = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (isDisabled) return
     if (!draft) return
     const point = toNormalizedPoint(event.clientX, event.clientY)
     if (!point) return
     setDraft((prev) => (prev ? { ...prev, endX: point.x, endY: point.y } : prev))
-  }, [draft, toNormalizedPoint])
+  }, [draft, isDisabled, toNormalizedPoint])
 
   const handleMouseUp = useCallback(() => {
+    if (isDisabled) return
     if (!draft) return
     const normalized = draftToNormalized(draft)
     setDraft(null)
@@ -651,9 +707,10 @@ function AnnotationCanvas({ asset, annotations, onCreate }: AnnotationCanvasProp
     setPending(normalized)
     setLabel('')
     setNote('')
-  }, [draft])
+  }, [draft, isDisabled])
 
   const handleSavePending = useCallback(async () => {
+    if (isDisabled) return
     if (!pending) return
     setSaving(true)
     try {
@@ -662,13 +719,15 @@ function AnnotationCanvas({ asset, annotations, onCreate }: AnnotationCanvasProp
     } finally {
       setSaving(false)
     }
-  }, [label, note, onCreate, pending])
+  }, [isDisabled, label, note, onCreate, pending])
 
   return (
     <div className="annotation-canvas">
       <div
         className="annotation-stage"
         ref={containerRef}
+        title={disabledReason || ''}
+        style={isDisabled ? { cursor: 'not-allowed', opacity: 0.9 } : undefined}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
@@ -720,6 +779,7 @@ function AnnotationCanvas({ asset, annotations, onCreate }: AnnotationCanvasProp
           </div>
         </div>
       )}
+      {isDisabled && disabledReason && <div className="small" style={{ color: '#b45309' }}>{disabledReason}</div>}
     </div>
   )
 }
@@ -728,9 +788,10 @@ type AssetViewerProps = {
   state: ViewerState
   onClose: () => void
   onChanged: () => Promise<void> | void
+  disabledReason?: string | null
 }
 
-function AssetViewerModal({ state, onClose, onChanged }: AssetViewerProps) {
+function AssetViewerModal({ state, onClose, onChanged, disabledReason }: AssetViewerProps) {
   const { asset, isMock } = state
   const taskIdForOps = asset.taskId ?? null
   const taskIdQuery = taskIdForOps != null ? `?taskId=${taskIdForOps}` : ''
@@ -738,9 +799,11 @@ function AssetViewerModal({ state, onClose, onChanged }: AssetViewerProps) {
     () => (asset.annotations ?? []).map(parseAnnotation).filter(Boolean) as AnnotationPayload[],
     [asset.annotations],
   )
+  const effectiveDisabledReason = disabledReason && !isMock ? disabledReason : null
+  const isDisabled = Boolean(effectiveDisabledReason)
 
   const createAnnotation = useCallback(async (bbox: NormalizedBbox, label?: string, note?: string) => {
-    if (isMock) return
+    if (isMock || isDisabled) return
     await apiPost(`/api/assets/${asset.id}/annotations${taskIdQuery}`, {
       kind: 'BOX',
       bbox,
@@ -748,16 +811,16 @@ function AssetViewerModal({ state, onClose, onChanged }: AssetViewerProps) {
       note,
     })
     await onChanged()
-  }, [asset.id, isMock, onChanged, taskIdQuery])
+  }, [asset.id, isDisabled, isMock, onChanged, taskIdQuery])
 
   const handleDelete = useCallback(async (annotation: AnnotationPayload) => {
-    if (isMock) return
+    if (isMock || isDisabled) return
     await apiDelete(`/api/assets/${asset.id}/annotations/${annotation.id}`)
     await onChanged()
-  }, [asset.id, isMock, onChanged])
+  }, [asset.id, isDisabled, isMock, onChanged])
 
   const handleEdit = useCallback(async (annotation: AnnotationPayload) => {
-    if (isMock) return
+    if (isMock || isDisabled) return
     const nextLabel = window.prompt('标签', annotation.label ?? '')
     if (nextLabel == null) return
     const nextNote = window.prompt('备注', annotation.note ?? '')
@@ -767,21 +830,21 @@ function AssetViewerModal({ state, onClose, onChanged }: AssetViewerProps) {
       note: nextNote,
     })
     await onChanged()
-  }, [asset.id, isMock, onChanged])
+  }, [asset.id, isDisabled, isMock, onChanged])
 
   const handleUpgrade = useCallback(async (annotation: AnnotationPayload) => {
-    if (isMock) return
+    if (isMock || isDisabled) return
     await apiPost(`/api/assets/${asset.id}/annotations/${annotation.id}/to-risk-fact${taskIdQuery}`, {
       level: 'MEDIUM',
     })
     await onChanged()
-  }, [asset.id, isMock, onChanged, taskIdQuery])
+  }, [asset.id, isDisabled, isMock, onChanged, taskIdQuery])
 
   const runRecognition = useCallback(async (provider: 'OCR' | 'VISION') => {
-    if (isMock) return
+    if (isMock || isDisabled) return
     await apiPost(`/api/assets/${asset.id}/recognition-jobs${taskIdQuery}`, { provider })
     await onChanged()
-  }, [asset.id, isMock, onChanged, taskIdQuery])
+  }, [asset.id, isDisabled, isMock, onChanged, taskIdQuery])
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true">
@@ -789,32 +852,37 @@ function AssetViewerModal({ state, onClose, onChanged }: AssetViewerProps) {
         <div className="modal-header">
           <div className="modal-title">{roleTypeText(asset)}</div>
           <div className="modal-actions">
-            <button className="btn btn-secondary" disabled={Boolean(isMock)} onClick={() => runRecognition('OCR')}>
+            <button className="btn btn-secondary" disabled={Boolean(isMock) || isDisabled} title={effectiveDisabledReason || ''} onClick={() => runRecognition('OCR')}>
               运行 OCR
             </button>
-            <button className="btn btn-secondary" disabled={Boolean(isMock)} onClick={() => runRecognition('VISION')}>
+            <button className="btn btn-secondary" disabled={Boolean(isMock) || isDisabled} title={effectiveDisabledReason || ''} onClick={() => runRecognition('VISION')}>
               运行识别
             </button>
             <button className="btn btn-ghost" onClick={onClose}>关闭</button>
           </div>
         </div>
         <div className="modal-body modal-body-split">
-          <AnnotationCanvas asset={asset} annotations={annotations} onCreate={createAnnotation} />
+          <AnnotationCanvas asset={asset} annotations={annotations} onCreate={createAnnotation} disabledReason={effectiveDisabledReason} />
           <div className="asset-annotation-list">
             <div className="asset-annotation-list-title">标注列表</div>
+            {effectiveDisabledReason && (
+              <div className="alert alert-info" style={{ marginBottom: 8 }}>
+                名单自动裁决时不可编辑风险点。
+              </div>
+            )}
             {annotations.length === 0 && <div className="small">暂无标注，可在左侧拖拽画框。</div>}
             {annotations.map((annotation) => (
               <div key={annotation.id} className="asset-annotation-item">
                 <div className="asset-annotation-item-title">{annotation.label || '未命名标注'}</div>
                 {annotation.note && <div className="small">{annotation.note}</div>}
                 <div className="asset-annotation-actions">
-                  <button className="btn btn-ghost" disabled={Boolean(isMock)} onClick={() => handleEdit(annotation)}>
+                  <button className="btn btn-ghost" disabled={Boolean(isMock) || isDisabled} title={effectiveDisabledReason || ''} onClick={() => handleEdit(annotation)}>
                     编辑
                   </button>
-                  <button className="btn btn-ghost" disabled={Boolean(isMock)} onClick={() => handleDelete(annotation)}>
+                  <button className="btn btn-ghost" disabled={Boolean(isMock) || isDisabled} title={effectiveDisabledReason || ''} onClick={() => handleDelete(annotation)}>
                     删除
                   </button>
-                  <button className="btn btn-primary" disabled={Boolean(isMock)} onClick={() => handleUpgrade(annotation)}>
+                  <button className="btn btn-primary" disabled={Boolean(isMock) || isDisabled} title={effectiveDisabledReason || ''} onClick={() => handleUpgrade(annotation)}>
                     升级为风险点
                   </button>
                 </div>
@@ -1199,6 +1267,7 @@ export function NewReviewPage() {
   const [taskErr, setTaskErr] = useState<string | null>(null)
   const [scanHits, setScanHits] = useState<ScanHit[]>([])
   const [scanConfigVersion, setScanConfigVersion] = useState<string | null>(null)
+  const [decision, setDecision] = useState<DecisionLayer | null>(null)
   const [scanErr, setScanErr] = useState<string | null>(null)
   const [ruleMetaMap, setRuleMetaMap] = useState<Map<string, RuleMetaItem>>(new Map())
   const [ruleMetaErr, setRuleMetaErr] = useState<string | null>(null)
@@ -1210,9 +1279,19 @@ export function NewReviewPage() {
   const [riskErr, setRiskErr] = useState<string | null>(null)
   const [viewer, setViewer] = useState<ViewerState | null>(null)
   const [loadingAssets, setLoadingAssets] = useState(false)
+  const [decisionEvents, setDecisionEvents] = useState<ReviewDecisionEventItem[]>([])
+  const [decisionEventsOpen, setDecisionEventsOpen] = useState(false)
+  const [decisionEventsLoading, setDecisionEventsLoading] = useState(false)
+  const [decisionEventsErr, setDecisionEventsErr] = useState<string | null>(null)
 
   const bookIdFromQuery = query.get('bookId')
   const bookId = task?.isbn || bookIdFromQuery || ''
+  const listHits = useMemo(() => scanHits.filter((hit) => isListSignal(hit)), [scanHits])
+  const hitsWithoutList = useMemo(() => scanHits.filter((hit) => !isListSignal(hit)), [scanHits])
+  const listDecisionActive = decision?.action === 'AUTO_PASS' || decision?.action === 'AUTO_BLOCK'
+  const onlyListDecision = listDecisionActive && hitsWithoutList.length === 0 && listHits.length > 0
+  const listDecisionWithOther = listDecisionActive && hitsWithoutList.length > 0
+  const decisionDisabledReason = onlyListDecision ? '名单自动裁决时不可编辑风险点' : null
 
   const reloadTask = useCallback(async () => {
     if (!Number.isFinite(taskId)) return
@@ -1270,23 +1349,58 @@ export function NewReviewPage() {
     const runScan = async () => {
       try {
         const segments = buildMetadataSegments(task)
-        const resp = await apiPost<ScanResponse>(`/api/machine-review/scan?dryRun=true`, {
+        const resp = await apiPost<ScanResponse>(`/api/machine-review/scan?dryRun=true&includeDecision=1`, {
           taskId: task.id,
           segments,
         })
         setScanHits(resp.scanResult.hits)
         setScanConfigVersion(resp.configVersion ?? resp.scanResult.configVersion ?? null)
+        setDecision(resp.decision ?? null)
+        setDecisionEvents([])
+        setDecisionEventsOpen(false)
+        setDecisionEventsErr(null)
         setScanErr(null)
       } catch (error) {
         setScanConfigVersion(null)
+        setDecision(null)
         setScanErr(error instanceof Error ? error.message : '机审加载失败')
       }
     }
     runScan()
   }, [task])
 
+  useEffect(() => {
+    setDecisionEvents([])
+    setDecisionEventsOpen(false)
+    setDecisionEventsErr(null)
+  }, [bookId, decision?.configVersion, decision?.action])
+
+  const loadDecisionEvents = useCallback(async () => {
+    if (!bookId || !listDecisionActive) return
+    setDecisionEventsLoading(true)
+    setDecisionEventsErr(null)
+    try {
+      const resp = await apiGet<DecisionEventsResponse>(`/api/books/${bookId}/decision-events?kind=LIST_DECISION&limit=5`)
+      setDecisionEvents(resp.items)
+    } catch (error) {
+      setDecisionEventsErr(error instanceof Error ? error.message : '历史记录加载失败')
+    } finally {
+      setDecisionEventsLoading(false)
+    }
+  }, [bookId, listDecisionActive])
+
+  const toggleDecisionEvents = useCallback(async () => {
+    const nextOpen = !decisionEventsOpen
+    setDecisionEventsOpen(nextOpen)
+    if (nextOpen && decisionEvents.length === 0 && !decisionEventsLoading) {
+      await loadDecisionEvents()
+    }
+  }, [decisionEvents.length, decisionEventsLoading, decisionEventsOpen, loadDecisionEvents])
+
   const scanRuleIds = useMemo(() => normalizeStringArray(scanHits.map((hit) => getHitRuleId(hit))), [scanHits])
   const scanRuleVersions = useMemo(() => normalizeStringArray([scanConfigVersion]), [scanConfigVersion])
+  const listRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith('LIST_GROUP_')), [scanRuleIds])
+  const otherRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => !ruleId.startsWith('LIST_GROUP_')), [scanRuleIds])
 
   useEffect(() => {
     if (scanRuleIds.length === 0 || scanRuleVersions.length === 0) {
@@ -1299,12 +1413,20 @@ export function NewReviewPage() {
     const run = async () => {
       setLoadingRuleMeta(true)
       try {
-        const url = buildMetaQuery(scanRuleIds, scanRuleVersions)
-        const resp = await apiGet<RuleMetaResponse>(url)
+        const requests: Array<Promise<RuleMetaResponse>> = []
+        if (otherRuleIds.length > 0) {
+          requests.push(apiGet<RuleMetaResponse>(buildMetaQuery(otherRuleIds, scanRuleVersions)))
+        }
+        if (listRuleIds.length > 0) {
+          requests.push(apiGet<RuleMetaResponse>(buildMetaQuery(listRuleIds, scanRuleVersions, 'LIST')))
+        }
+        const responses = requests.length > 0 ? await Promise.all(requests) : []
         if (cancelled) return
         const next = new Map<string, RuleMetaItem>()
-        resp.items.forEach((item) => {
-          next.set(item.ruleId, item)
+        responses.forEach((resp) => {
+          resp.items.forEach((item) => {
+            next.set(item.ruleId, item)
+          })
         })
         setRuleMetaMap(next)
         setRuleMetaErr(null)
@@ -1320,7 +1442,7 @@ export function NewReviewPage() {
     return () => {
       cancelled = true
     }
-  }, [scanRuleIds, scanRuleVersions])
+  }, [listRuleIds, otherRuleIds, scanRuleIds.length, scanRuleVersions])
 
   const scanHitsWithMeta = useMemo(
     () =>
@@ -1356,6 +1478,18 @@ export function NewReviewPage() {
   const mockContentAssets = useMemo(() => filterContentAssets(mockAssets), [mockAssets])
 
   const profileFacts = useMemo(() => riskFacts.filter((fact) => fact.type === 'IMAGE'), [riskFacts])
+  const decisionGroups = decision?.list?.groupsSummary ?? []
+  const decisionListType = decision?.list?.listType ?? null
+  const decisionCardTone = decision?.action === 'AUTO_PASS'
+    ? { border: '#34d399', background: '#ecfdf5', color: '#065f46' }
+    : decision?.action === 'AUTO_BLOCK'
+      ? { border: '#f87171', background: '#fef2f2', color: '#991b1b' }
+      : null
+  const decisionHint = listDecisionWithOther
+    ? decision?.action === 'AUTO_BLOCK'
+      ? '已命中黑名单，以下风险点仅供参考'
+      : '已命中白名单，以下风险点仅供参考'
+    : decision?.reason || ''
 
   const openViewer = useCallback((asset: BookAsset, isMock?: boolean) => {
     setViewer({ asset, isMock })
@@ -1364,6 +1498,103 @@ export function NewReviewPage() {
   const handleViewerChanged = useCallback(async () => {
     await reloadAll()
   }, [reloadAll])
+
+  const renderRiskSections = () => (
+    <>
+      <section className="review-section">
+        <div className="section-title">文本机审命中（ScanResult.hits）</div>
+        {scanErr && <div className="small page-error">{scanErr}</div>}
+        {ruleMetaErr && <div className="small page-error">{ruleMetaErr}</div>}
+        {loadingRuleMeta && <div className="small">规则元信息加载中…</div>}
+        {deprecatedHitCount > 0 && (
+          <div className="assessment-meta-tip" style={{ marginBottom: 8 }}>
+            ⚠️ 该版本包含 {deprecatedHitCount} 条已停用规则命中项，请结合发布时间判断有效性。
+          </div>
+        )}
+        {onlyListDecision && (
+          <div className="assessment-meta-tip" style={{ marginBottom: 8 }}>
+            当前仅命中名单信号，文本风险点为空。
+          </div>
+        )}
+        <div className="scan-hit-list">
+          {scanHitsWithMeta.map(({ hit, ruleId, ruleMeta }, index) => {
+            const displayTerm = hit.term || hit.termMain || '命中项'
+            const ruleStatusDeprecated = ruleMeta?.status === 'DEPRECATED'
+            return (
+              <div key={`${ruleId || displayTerm}-${index}`} className={`scan-hit-item ${ruleStatusDeprecated ? 'is-deprecated' : ''}`}>
+                <div className="scan-hit-header">
+                  <div className="scan-hit-title">
+                    <span>{displayTerm}</span>
+                    {hit.level && <span className={`scan-hit-level level-${String(hit.level).toLowerCase()}`}>{hit.level}</span>}
+                    {isListSignal(hit) && <span className="scan-hit-badge">LIST</span>}
+                  </div>
+                  <div className="small muted">{hit.field || 'unknown field'}</div>
+                </div>
+                {ruleStatusDeprecated && (
+                  <div className="small" style={{ color: '#b45309', marginTop: 4 }}>
+                    ⚠️ 该敏感元素已于 {formatDate(ruleMeta?.deprecatedAt)} 停用
+                  </div>
+                )}
+                {ruleMeta?.configVersion && (
+                  <div className="small muted" style={{ marginTop: 4 }}>
+                    规则版本：{ruleMeta.configVersion} · 发布时间：{formatDateTime(ruleMeta.publishedAt)}
+                  </div>
+                )}
+                {hit.snippet && <div className="scan-hit-snippet">{hit.snippet}</div>}
+                <details className="scan-hit-details">
+                  <summary>查看结构化解释</summary>
+                  <div className="scan-hit-meta">
+                    <div className="scan-hit-meta-row">
+                      <span className="meta-label">ruleId</span>
+                      <span className="meta-value">{ruleId || '—'}</span>
+                    </div>
+                    {ruleMeta && (
+                      <div className="scan-hit-meta-row">
+                        <span className="meta-label">当前状态</span>
+                        <span className="meta-value">{formatRuleStatus(ruleMeta.status)}</span>
+                      </div>
+                    )}
+                  </div>
+                  {hit.explain && (
+                    <pre className="decision-history-json">{JSON.stringify(hit.explain, null, 2)}</pre>
+                  )}
+                </details>
+              </div>
+            )
+          })}
+          {scanHits.length === 0 && <div className="small">暂无文本命中。</div>}
+        </div>
+      </section>
+
+      <section className="review-section">
+        <div className="section-title">已确认风险点（Profile Preview）</div>
+        {riskErr && <div className="small page-error">{riskErr}</div>}
+        {onlyListDecision && (
+          <div className="assessment-meta-tip" style={{ marginBottom: 8 }}>
+            名单自动裁决时风险点不可编辑。
+          </div>
+        )}
+        <div className="profile-list">
+          {profileFacts.map((fact) => (
+            <div key={fact.id} className="profile-item">
+              <div className="profile-item-title">IMAGE · {fact.termMain || '未命名风险点'}</div>
+              <div className="small">等级：{fact.level || '未标注'}</div>
+            </div>
+          ))}
+          {scanHits.slice(0, 5).map((hit, index) => {
+            const displayTerm = hit.term || hit.termMain || '机审命中'
+            return (
+              <div key={`scan-${index}`} className="profile-item is-machine">
+                <div className="profile-item-title">{isListSignal(hit) ? 'LIST' : 'TEXT'} · {displayTerm}</div>
+                <div className="small">来源：machine-review/scan</div>
+              </div>
+            )
+          })}
+          {profileFacts.length === 0 && scanHits.length === 0 && <div className="small">暂无风险点。</div>}
+        </div>
+      </section>
+    </>
+  )
 
   return (
     <div className="review-new-page">
@@ -1377,6 +1608,48 @@ export function NewReviewPage() {
 
       <div className="review-new-layout">
         <main className="review-new-main">
+          {listDecisionActive && decisionCardTone && decisionListType && (
+            <section
+              className="review-section"
+              style={{
+                borderColor: decisionCardTone.border,
+                background: decisionCardTone.background,
+                color: decisionCardTone.color,
+              }}
+            >
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                <div>
+                  <div className="section-title" style={{ marginBottom: 6 }}>
+                    名单自动裁决 · {formatDecisionAction(decision?.action)}
+                  </div>
+                  <div className="small" style={{ marginBottom: 6 }}>命中类型：{decisionListType === 'WHITE' ? '白名单' : '黑名单'}</div>
+                  {decisionHint && <div className="small" style={{ marginBottom: 6 }}>{decisionHint}</div>}
+                </div>
+                <button className="ghostButton" disabled={!bookId} onClick={toggleDecisionEvents} title={bookId ? '查看最近名单裁决历史' : ''}>
+                  🕘 历史
+                </button>
+              </div>
+              <div className="row" style={{ gap: 16, flexWrap: 'wrap', marginTop: 8 }}>
+                <div className="small">ISBN：{bookId || '—'}</div>
+                <div className="small">配置版本：{decision?.configVersion || scanConfigVersion || '—'}</div>
+                <div className="small">命中分组：{decisionGroups.map((group) => group.groupName).join('、') || '—'}</div>
+              </div>
+              {decisionEventsOpen && (
+                <div className="card" style={{ marginTop: 12 }}>
+                  <div className="section-title" style={{ marginBottom: 6 }}>最近 5 条运行时事件</div>
+                  {decisionEventsLoading && <div className="small">加载中…</div>}
+                  {decisionEventsErr && <div className="small page-error">{decisionEventsErr}</div>}
+                  {!decisionEventsLoading && decisionEvents.length === 0 && <div className="small">暂无历史事件</div>}
+                  {decisionEvents.map((event) => (
+                    <div key={event.id} className="small" style={{ marginBottom: 4 }}>
+                      {formatDecisionEventLine(event)}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
           <section className="review-section metadata-card">
             <div className="metadata-cover">
               {coverAsset ? (
@@ -1411,93 +1684,14 @@ export function NewReviewPage() {
             </div>
           </section>
 
-          <section className="review-section">
-            <div className="section-title">文本机审命中（ScanResult.hits）</div>
-            <div className="small" style={{ marginBottom: 6 }}>
-              configVersion：{scanConfigVersion || '未发布'}
-            </div>
-            {scanErr && <div className="small page-error">{scanErr}</div>}
-            {deprecatedHitCount > 0 && (
-              <div className="assessment-meta-tip">ℹ️ 本次审读结果包含基于历史规则的命中项，供审读参考。</div>
-            )}
-            {ruleMetaErr && <div className="small page-error">{ruleMetaErr}</div>}
-            {loadingRuleMeta && scanRuleIds.length > 0 && <div className="small">规则元信息加载中…</div>}
-            <div className="scan-hit-list">
-              {scanHitsWithMeta.map(({ hit, ruleId, ruleMeta }, index) => {
-                const displayTerm = hit.term || hit.termMain || '未命中词'
-                const deprecated = ruleMeta?.status === 'DEPRECATED'
-                const versionText = ruleMeta?.configVersion || scanConfigVersion || '未发布'
-                return (
-                  <div key={`${displayTerm}-${index}`} className="scan-hit-item">
-                    <div className="scan-hit-term">{displayTerm}</div>
-                    <div className="small">
-                      {hit.category || '未知分类'} · 字段：{hit.field || 'metadata'}
-                      {hit.level ? ` · 等级：${hit.level}` : ''}
-                    </div>
-                    {hit.snippet && <div className="scan-hit-snippet">{hit.snippet}</div>}
-                    {deprecated && (
-                      <div className="scan-hit-deprecated">
-                        ⚠️ 该敏感元素已于 {formatDate(ruleMeta?.deprecatedAt)} 停用
-                        <div className="scan-hit-deprecated-sub">命中基于历史规则（版本：{versionText}）</div>
-                      </div>
-                    )}
-                    <details className="scan-hit-details">
-                      <summary>规则详情</summary>
-                      <div className="scan-hit-meta-grid">
-                        {ruleId && (
-                          <div className="scan-hit-meta-row">
-                            <span className="meta-label">规则 ID</span>
-                            <span className="meta-value">{ruleId}</span>
-                          </div>
-                        )}
-                        <div className="scan-hit-meta-row">
-                          <span className="meta-label">规则版本</span>
-                          <span className="meta-value">{versionText}</span>
-                        </div>
-                        <div className="scan-hit-meta-row">
-                          <span className="meta-label">发布时间</span>
-                          <span className="meta-value">{formatDateTime(ruleMeta?.publishedAt)}</span>
-                        </div>
-                        {ruleMeta && (
-                          <div className="scan-hit-meta-row">
-                            <span className="meta-label">当前状态</span>
-                            <span className="meta-value">{formatRuleStatus(ruleMeta.status)}</span>
-                          </div>
-                        )}
-                      </div>
-                      {hit.explain && (
-                        <pre className="decision-history-json">{JSON.stringify(hit.explain, null, 2)}</pre>
-                      )}
-                    </details>
-                  </div>
-                )
-              })}
-              {scanHits.length === 0 && <div className="small">暂无文本命中。</div>}
-            </div>
-          </section>
-
-          <section className="review-section">
-            <div className="section-title">已确认风险点（Profile Preview）</div>
-            {riskErr && <div className="small page-error">{riskErr}</div>}
-            <div className="profile-list">
-              {profileFacts.map((fact) => (
-                <div key={fact.id} className="profile-item">
-                  <div className="profile-item-title">IMAGE · {fact.termMain || '未命名风险点'}</div>
-                  <div className="small">等级：{fact.level || '未标注'}</div>
-                </div>
-              ))}
-              {scanHits.slice(0, 5).map((hit, index) => {
-                const displayTerm = hit.term || hit.termMain || '机审命中'
-                return (
-                  <div key={`scan-${index}`} className="profile-item is-machine">
-                    <div className="profile-item-title">TEXT · {displayTerm}</div>
-                    <div className="small">来源：machine-review/scan</div>
-                  </div>
-                )
-              })}
-              {profileFacts.length === 0 && scanHits.length === 0 && <div className="small">暂无风险点。</div>}
-            </div>
-          </section>
+          {listDecisionWithOther ? (
+            <details className="review-section" style={{ borderStyle: 'dashed' }}>
+              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>名单命中 + 其它风险点（默认折叠，点击展开）</summary>
+              <div style={{ marginTop: 12 }}>{renderRiskSections()}</div>
+            </details>
+          ) : (
+            renderRiskSections()
+          )}
         </main>
 
         <aside className="review-new-side">
@@ -1507,7 +1701,7 @@ export function NewReviewPage() {
               <div className="alert alert-info">Mock Data：当前环境注入了示例图片资产与标注。</div>
             )}
             {Number.isFinite(taskId) && bookId && (
-              <UploadPanel taskId={taskId} bookId={bookId} onUploaded={reloadAll} />
+              <UploadPanel taskId={taskId} bookId={bookId} onUploaded={reloadAll} disabledReason={decisionDisabledReason} />
             )}
             {assetsErr && <div className="small page-error">{assetsErr}</div>}
             {loadingAssets && <div className="small">加载中…</div>}
@@ -1521,7 +1715,7 @@ export function NewReviewPage() {
       </div>
 
       {viewer && (
-        <AssetViewerModal state={viewer} onClose={() => setViewer(null)} onChanged={handleViewerChanged} />
+        <AssetViewerModal state={viewer} onClose={() => setViewer(null)} onChanged={handleViewerChanged} disabledReason={decisionDisabledReason} />
       )}
     </div>
   )
