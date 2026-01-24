@@ -14,6 +14,7 @@ import { ConfigCenterPage } from './ui/pages/ConfigCenterPage'
 import { AccountManagementPage } from './ui/pages/AccountManagementPage'
 import { PlatformRiskFactorsPage, UserSensitiveElementsPage } from './ui/pages/RiskFactorsPage'
 import { ExtensionsPanelPage } from './ui/pages/ExtensionsPanelPage'
+import { NewReviewPage } from './ui/pages/review-new/NewReviewPage'
 import { RequireAuth } from './router/RequireAuth'
 import { RequireOps } from './router/RequireOps'
 import { RequireTenantUser } from './router/RequireTenantUser'
@@ -39,6 +40,7 @@ export function AppRouter() {
             <Route path="order" element={<OrderPage />} />
             <Route path="physical" element={<PhysicalPage />} />
             <Route path="review/:taskId" element={<ReviewPage />} />
+            <Route path="review/tasks/:taskId/new" element={<NewReviewPage />} />
             <Route path="sensitive-elements" element={<Navigate to="/app/sensitive-elements/content" replace />} />
             <Route path="sensitive-elements/:section" element={<UserSensitiveElementsPage />} />
             <Route path="account" element={<AccountManagementPage />} />

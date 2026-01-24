@@ -1,4 +1,7 @@
 import { createAttachmentRepo } from "./attachmentRepo.prisma.js";
+import { createAssetRepo } from "./assetRepo.prisma.js";
+import { createAssetAnnotationRepo } from "./assetAnnotationRepo.prisma.js";
+import { createAssetRecognitionJobRepo } from "./assetRecognitionJobRepo.prisma.js";
 import { createAuditLogRepo } from "./auditLogRepo.prisma.js";
 import { createBookRepo } from "./bookRepo.prisma.js";
 import { createDictRepo } from "./dictRepo.prisma.js";
@@ -12,6 +15,7 @@ import { createMachineReviewJobWriteRepo } from "./machineReviewJobWriteRepo.pri
 import { createPlatformMatrixRepo } from "./platformMatrixRepo.prisma.js";
 import { createRecordRepo } from "./recordRepo.prisma.js";
 import { createReviewRecordRepo } from "./reviewRecordRepo.prisma.js";
+import { createRiskFactRepo } from "./riskFactRepo.prisma.js";
 import { createRiskSignalRepo } from "./riskSignalRepo.prisma.js";
 import { createSensitiveTermRepo } from "./sensitiveTermRepo.prisma.js";
 import { createSignalRepo } from "./signalRepo.prisma.js";
@@ -32,6 +36,9 @@ export function createPrismaRepos(prisma) {
   const recordRepo = createRecordRepo(prisma);
   const reviewRecordRepo = createReviewRecordRepo(prisma);
   const attachmentRepo = createAttachmentRepo(prisma);
+  const assetRepo = createAssetRepo(prisma);
+  const assetAnnotationRepo = createAssetAnnotationRepo(prisma);
+  const assetRecognitionJobRepo = createAssetRecognitionJobRepo(prisma);
   const decisionRepo = createDecisionRepo(prisma);
   const signalRepo = createSignalRepo(prisma);
   const auditLogRepo = createAuditLogRepo(prisma);
@@ -46,6 +53,7 @@ export function createPrismaRepos(prisma) {
   const machineReviewFindingWriteRepo = createMachineReviewFindingWriteRepo(prisma);
   const tenantEntitlementRepo = createTenantEntitlementRepo(prisma);
   const sensitiveTermRepo = createSensitiveTermRepo(prisma);
+  const riskFactRepo = createRiskFactRepo(prisma);
   const riskSignalRepo = createRiskSignalRepo(prisma);
   const platformMatrixRepo = createPlatformMatrixRepo(prisma);
   const userMatrixRepo = createUserMatrixRepo(prisma);
@@ -61,6 +69,9 @@ export function createPrismaRepos(prisma) {
     recordRepo,
     reviewRecordRepo,
     attachmentRepo,
+    assetRepo,
+    assetAnnotationRepo,
+    assetRecognitionJobRepo,
     decisionRepo,
     signalRepo,
     auditLogRepo,
@@ -75,6 +86,7 @@ export function createPrismaRepos(prisma) {
     machineReviewFindingWriteRepo,
     tenantEntitlementRepo,
     sensitiveTermRepo,
+    riskFactRepo,
     riskSignalRepo,
     platformMatrixRepo,
     userMatrixRepo,

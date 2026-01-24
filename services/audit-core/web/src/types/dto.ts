@@ -146,3 +146,88 @@ export type EntitlementsResponse = {
   tenant: TenantInfo
   entitlements: TenantEntitlement[]
 }
+
+export type BookAssetRole = 'METADATA' | 'CONTENT' | 'EVIDENCE'
+export type BookAssetType = 'COVER' | 'ILLUSTRATION' | 'TOC' | 'COPYRIGHT' | 'OTHER'
+export type BookAssetSource = 'UPLOAD' | 'QR_UPLOAD' | 'IMPORT'
+export type BookAssetStatus = 'ACTIVE' | 'DELETED'
+
+export type AssetAnnotationKind = 'BOX' | 'POLYGON'
+
+export type NormalizedBbox = {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export type AssetAnnotation = {
+  id: string
+  assetId: string
+  tenantId: number
+  kind: AssetAnnotationKind
+  label?: string | null
+  bbox: string
+  note?: string | null
+  createdBy?: number | null
+  createdAt: string
+}
+
+export type AssetRecognitionJob = {
+  id: string
+  assetId: string
+  tenantId: number
+  provider: 'OCR' | 'VISION'
+  status: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'
+  errorMessage?: string | null
+  resultJson?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type BookAsset = {
+  id: string
+  tenantId: number
+  bookId: string
+  bookVersion?: string | null
+  taskId?: number | null
+  role: BookAssetRole
+  type: BookAssetType
+  source: BookAssetSource
+  url: string
+  storageKey?: string | null
+  width?: number | null
+  height?: number | null
+  status: BookAssetStatus
+  createdBy?: number | null
+  createdAt: string
+  annotations?: AssetAnnotation[]
+  recognition?: {
+    latestJob?: {
+      id: string
+      provider: 'OCR' | 'VISION'
+      status: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'
+      updatedAt: string
+    }
+  }
+}
+
+export type RiskFactLevel = 'HIGH' | 'MEDIUM' | 'LOW'
+
+export type RiskFact = {
+  id: string
+  tenantId: number
+  bookId: string
+  bookVersion?: string | null
+  taskId?: number | null
+  source: 'MACHINE' | 'HUMAN'
+  type: 'TEXT' | 'IMAGE'
+  level?: RiskFactLevel | null
+  termMain?: string | null
+  termCompanions?: any
+  locationJson: any
+  evidenceJson?: any
+  explainJson?: any
+  createdBy?: number | null
+  createdAt: string
+}

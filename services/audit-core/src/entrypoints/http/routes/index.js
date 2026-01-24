@@ -8,6 +8,7 @@ import tasks from "./tasks.js";
 import records from "./records.js";
 import physical from "./physical.js";
 import books from "./books.js";
+import assets from "./assets.js";
 import decisions from "./decisions.js";
 import signals from "./signals.js";
 import uploadSessions from "./uploadSessions.js";
@@ -49,6 +50,7 @@ export function createRoutesRouter({ createRequestDeps }) {
   router.use("/decisions", decisions);
   router.use("/signals", signals);
   router.use("/books", books);
+  router.use("/assets", assets);
   router.use("/physical", physical);
   router.use("/upload-sessions", uploadSessions);
   router.use("/files", files);
