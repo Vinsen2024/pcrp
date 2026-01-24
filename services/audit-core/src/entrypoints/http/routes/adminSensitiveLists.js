@@ -213,7 +213,7 @@ router.post("/items/batch", async (req, res) => {
     });
     return res.json({ ok: true, count: result.count, matchValues });
   } catch (error) {
-    return handleRouteError(res, error, "批量导入失败");
+    return handleRouteError(res, error, "批量创建失败");
   }
 });
 

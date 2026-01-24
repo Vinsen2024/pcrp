@@ -230,6 +230,7 @@ export type ReviewDecisionEventItem = {
   configVersion: string
   occurredAt: string
   details?: Record<string, unknown> | null
+  stillMatches?: boolean
 }
 
 export type AiConfig = {

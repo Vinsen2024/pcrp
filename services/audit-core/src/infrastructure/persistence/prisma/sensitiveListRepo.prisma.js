@@ -70,7 +70,7 @@ function buildItemWhere({ tenantId, groupId, enabled, matchValue }) {
 }
 
 function mapSnapshotGroup(group) {
-  return { id: group.id, name: group.name, listType: group.listType };
+  return { id: group.id, name: group.name, groupName: group.name, listType: group.listType };
 }
 
 function mapSnapshotItem(item) {
