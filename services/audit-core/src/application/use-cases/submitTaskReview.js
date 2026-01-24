@@ -1,7 +1,17 @@
+import { encodeJson } from "../services/reviewDecisionService.js";
+
+function mapDecisionType({ decision, passType }) {
+  if (decision === "REJECT") return "REJECT";
+  if (decision === "PASS_AFTER_HANDLE") return "PASS_WITH_ACTION";
+  return passType === "PERMANENT" ? "PASS_FOREVER" : "PASS_ONCE";
+}
+
 export async function submitTaskReview({ deps, req }) {
   const { taskRepo, recordRepo, decisionRepo, signalRepo, attachmentRepo, auditLogRepo } = deps;
   const taskId = Number(req.params.taskId);
-  const userId = String(req.user.id);
+  const userIdRaw = req.user.id;
+  const userId = Number(userIdRaw);
+  const safeUserId = Number.isFinite(userId) ? userId : 0;
 
   const task = await taskRepo.findTaskById({ id: taskId });
   if (!task) return { status: 404, error: "task not found" };
@@ -49,21 +59,36 @@ export async function submitTaskReview({ deps, req }) {
       handleActions: handleActions || {},
       passType,
       remark: remark || null,
-      reviewer: userId
+      reviewer: String(userIdRaw)
     }
   });
 
-  // create canonical decision for this ISBN (2.0)
-  await decisionRepo.createDecision({
+  const ensuredBook = await deps.bookRepo.ensureBookByIsbn({ isbn: task.isbn });
+  const decisionType = mapDecisionType({ decision, passType });
+  const actionDetails =
+    decisionType === "PASS_WITH_ACTION"
+      ? handleActions && typeof handleActions === "object"
+        ? handleActions
+        : null
+      : null;
+
+  if (decisionType === "PASS_WITH_ACTION" && !actionDetails) {
+    return { status: 400, error: "PASS_AFTER_HANDLE requires handleActions" };
+  }
+
+  await decisionRepo.createSubmitted({
     data: {
-      isbn: task.isbn,
-      decision,
-      passType,
-      actions: handleActions || {},
+      taskId,
+      bookId: ensuredBook.id,
+      decisionType,
+      scopeType: "GLOBAL",
+      scopeCustomerIds: null,
+      actionDetails: actionDetails ? encodeJson(actionDetails) : null,
       remark: remark || null,
-      reviewer: userId,
-      recordId: record.id
-    }
+      decidedBy: safeUserId,
+      decidedAt: new Date(),
+      consumedAt: null,
+    },
   });
 
   // create risk signals (2.0)
@@ -140,7 +165,13 @@ export async function submitTaskReview({ deps, req }) {
 
   await taskRepo.updateTask({
     id: taskId,
-    data: { status: "DONE", lockedBy: null, lockedAt: null, machineResult: machineResult || task.machineResult }
+    data: {
+      status: "DONE",
+      lockedBy: null,
+      lockedAt: null,
+      machineResult: machineResult || task.machineResult,
+      bookId: ensuredBook.id,
+    }
   });
 
   await auditLogRepo.createAuditLog({
@@ -150,7 +181,7 @@ export async function submitTaskReview({ deps, req }) {
       action: "SUBMIT",
       before: task,
       after: { status: "DONE" },
-      operator: userId
+      operator: String(userIdRaw)
     }
   });
 

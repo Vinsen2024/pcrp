@@ -1,10 +1,11 @@
 import { toInt } from "../../shared/http/params.js";
 
 export async function listTasks({ deps, req }) {
-  const { bookRepo, taskRepo, recordRepo } = deps;
+  const { bookRepo, taskRepo, recordRepo, decisionRepo } = deps;
   const taskType = (req.query.taskType || "").toString();
   const source = (req.query.source || "").toString();
   const status = (req.query.status || "").toString();
+  const statusDetail = (req.query.statusDetail || "ALL").toString().toUpperCase();
 
   const isbn = (req.query.isbn || "").toString();
   const title = (req.query.title || "").toString();
@@ -26,7 +27,7 @@ export async function listTasks({ deps, req }) {
 
   const statusFilter =
     status === "PENDING"
-      ? { in: ["PENDING", "IN_PROGRESS"] }
+      ? { in: ["PENDING", "IN_PROGRESS", "IN_REVIEW"] }
       : status
       ? status
       : undefined;
@@ -42,31 +43,85 @@ export async function listTasks({ deps, req }) {
   };
 
   const total = await taskRepo.countTasks({ where });
-  const tasks = await taskRepo.findTasks({
-    where,
-    orderBy: [{ createdAt: "desc" }],
-    skip: (page - 1) * pageSize,
-    take: pageSize
-  });
+
+  let tasks = [];
+  let filteredTotal = total;
+
+  const shouldFilterByStatusDetail = statusDetail && statusDetail !== "ALL";
+  if (shouldFilterByStatusDetail) {
+    const allTasks = await taskRepo.findTasks({
+      where,
+      orderBy: [{ createdAt: "desc" }],
+      skip: 0,
+      take: 10000,
+    });
+    const taskIdsAll = allTasks.map((t) => t.id);
+    const draftsAll = await decisionRepo.findDraftsByTaskIds({ taskIds: taskIdsAll });
+    const submittedAll = await decisionRepo.findLatestSubmittedByTaskIds({ taskIds: taskIdsAll });
+    const draftSetAll = new Set(draftsAll.map((d) => d.taskId));
+    const submittedSetAll = new Set();
+    for (const s of submittedAll) {
+      if (!submittedSetAll.has(s.taskId)) submittedSetAll.add(s.taskId);
+    }
+
+    const computeStatusDetail = (task) => {
+      if (task.status === "AUTO_APPROVED") return "AUTO_APPROVED";
+      if (task.status === "DONE") return "SUBMITTED";
+      if (draftSetAll.has(task.id)) return "DRAFT";
+      if (submittedSetAll.has(task.id)) return "SUBMITTED";
+      return "PENDING_DECISION";
+    };
+
+    const filtered = allTasks.filter((task) => computeStatusDetail(task) === statusDetail);
+    filteredTotal = filtered.length;
+    tasks = filtered.slice((page - 1) * pageSize, (page - 1) * pageSize + pageSize);
+  } else {
+    tasks = await taskRepo.findTasks({
+      where,
+      orderBy: [{ createdAt: "desc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize
+    });
+  }
 
   const isbns = [...new Set(tasks.map(t => t.isbn))];
   const books = await bookRepo.findBooksByIsbns({ isbns });
   const bookMap = new Map(books.map(b => [b.isbn, b]));
 
+  const taskIds = tasks.map((t) => t.id);
+  const drafts = await decisionRepo.findDraftsByTaskIds({ taskIds });
+  const submitted = await decisionRepo.findLatestSubmittedByTaskIds({ taskIds });
+  const draftSet = new Set(drafts.map((d) => d.taskId));
+  const submittedSet = new Set();
+  for (const s of submitted) {
+    if (!submittedSet.has(s.taskId)) submittedSet.add(s.taskId);
+  }
+
   // Attach book and latest record (if DONE)
-  const taskIds = tasks.map(t => t.id);
   const latestRecords = await recordRepo.findLatestRecordsByTaskIds({ taskIds });
   const latestMap = new Map();
   for (const r of latestRecords) {
     if (!latestMap.has(r.taskId)) latestMap.set(r.taskId, r);
   }
 
+  const computeStatusDetail = (task) => {
+    if (task.status === "AUTO_APPROVED") return "AUTO_APPROVED";
+    if (task.status === "DONE") return "SUBMITTED";
+    if (draftSet.has(task.id)) return "DRAFT";
+    if (submittedSet.has(task.id)) return "SUBMITTED";
+    return "PENDING_DECISION";
+  };
+
   const items = tasks.map(t => ({
     id: t.id,
     taskType: t.taskType,
     source: t.source,
     status: t.status,
+    statusDetail: computeStatusDetail(t),
     isbn: t.isbn,
+    bookId: t.bookId,
+    customerId: t.customerId,
+    referenceTaskId: t.referenceTaskId,
     usePlatformData: t.usePlatformData,
     book: bookMap.get(t.isbn) ? {
       title: bookMap.get(t.isbn).title,
@@ -89,5 +144,5 @@ export async function listTasks({ deps, req }) {
     } : null
   }));
 
-  return { page, pageSize, total, items };
+  return { page, pageSize, total: shouldFilterByStatusDetail ? filteredTotal : total, items };
 }

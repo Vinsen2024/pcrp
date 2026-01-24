@@ -1,3 +1,8 @@
+import {
+  consumeDecisionIfNeeded,
+  resolveReusablePassForeverDecision,
+} from "../../services/reviewDecisionService.js";
+
 export async function searchPhysical({ deps, req }) {
   const code = (req.body.code || "").toString().trim();
   if (!code) return { status: 400, body: { error: "code required" } };
@@ -23,50 +28,33 @@ export async function searchPhysical({ deps, req }) {
     where: {
       taskType: "PHYSICAL",
       isbn,
-      status: { in: ["PENDING", "IN_PROGRESS"] }
+      status: { in: ["PENDING", "IN_PROGRESS", "AUTO_APPROVED"] }
     },
     orderBy: [{ createdAt: "desc" }]
   });
 
   let ensuredTask = openTask;
   if (!ensuredTask) {
-    const latestDecision = await deps.decisionRepo.findLatestByIsbn({ isbn });
-    const autoPass = !!(
-      latestDecision &&
-      latestDecision.decision === "PASS" &&
-      latestDecision.passType === "PERMANENT"
-    );
+    const ensuredBook = await deps.bookRepo.ensureBookByIsbn({ isbn, title: book?.title });
+    const reusableDecision = await resolveReusablePassForeverDecision({
+      deps,
+      bookId: ensuredBook.id,
+      customerId: null,
+    });
+    const autoPass = Boolean(reusableDecision);
 
     ensuredTask = await deps.taskRepo.createTask({
-      data: { taskType: "PHYSICAL", source: "PHYSICAL", status: autoPass ? "DONE" : "PENDING", isbn }
+      data: {
+        taskType: "PHYSICAL",
+        source: "PHYSICAL",
+        status: autoPass ? "AUTO_APPROVED" : "PENDING",
+        isbn,
+        bookId: ensuredBook.id,
+      }
     });
 
     if (autoPass) {
-      const record = await deps.recordRepo.createRecord({
-        data: {
-          taskId: ensuredTask.id,
-          isbn,
-          humanResult: "AUTO",
-          decision: "PASS",
-          passType: "PERMANENT",
-          handleActions: {},
-          sensitiveTerms: [],
-          sensitiveReason: null,
-          remark: "永久通过（系统自动放行）",
-          reviewer: "SYSTEM",
-        }
-      });
-      await deps.decisionRepo.createDecision({
-        data: {
-          isbn,
-          decision: "PASS",
-          passType: "PERMANENT",
-          actions: {},
-          remark: "永久通过（系统自动放行）",
-          reviewer: "SYSTEM",
-          recordId: record.id,
-        }
-      });
+      await consumeDecisionIfNeeded({ deps, decisionId: reusableDecision.id, reason: "AUTO_APPROVED" });
     }
   }
 

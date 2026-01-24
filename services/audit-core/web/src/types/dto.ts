@@ -4,8 +4,12 @@ export type TaskItem = {
   id: number
   taskType: 'ORDER' | 'PHYSICAL'
   source: 'RBS' | 'ERP' | 'PHYSICAL'
-  status: 'PENDING' | 'IN_PROGRESS' | 'DONE'
+  status: 'PENDING' | 'IN_PROGRESS' | 'IN_REVIEW' | 'DONE' | 'AUTO_APPROVED'
+  statusDetail?: 'PENDING_DECISION' | 'DRAFT' | 'SUBMITTED' | 'AUTO_APPROVED'
   isbn: string
+  bookId?: number | null
+  customerId?: number | null
+  referenceTaskId?: number | null
   usePlatformData?: boolean
   book: { title: string; author?: string | null; publisher?: string | null; publishDate?: string | null; binding?: string | null; coverUrl?: string | null } | null
   machineResult?: string | null
@@ -13,9 +17,47 @@ export type TaskItem = {
   lockedAt?: string | null
   createdAt: string
   latestRecord?: { id: number; humanResult: string; passType: string; reviewer: string; createdAt: string } | null
+  autoApproved?: boolean
+  autoApprovedDecision?: ReviewDecision | null
 }
 
 export type Paged<T> = { page: number; pageSize: number; total: number; items: T[] }
+
+export type DecisionType = 'PASS_ONCE' | 'PASS_FOREVER' | 'PASS_WITH_ACTION' | 'REJECT'
+export type DecisionScopeType = 'GLOBAL' | 'CUSTOMER'
+export type DecisionStatus = 'DRAFT' | 'SUBMITTED'
+
+export type ReviewDecision = {
+  id: number
+  taskId: number
+  bookId: number
+  decisionType: DecisionType
+  scopeType: DecisionScopeType
+  scopeCustomerIds: number[]
+  actionDetails: Record<string, unknown> | null
+  remark?: string | null
+  status: DecisionStatus
+  decidedBy: number
+  decidedAt?: string | null
+  consumedAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type ReviewDecisionHistoryItem = {
+  id: number
+  decisionId: number
+  taskId: number
+  bookId: number
+  decisionType: DecisionType
+  scopeType: DecisionScopeType
+  scopeCustomerIds: number[]
+  actionDetails: Record<string, unknown> | null
+  remark?: string | null
+  operation: 'CREATE' | 'UPDATE' | 'SUBMIT' | string
+  operatedBy: number
+  operatedAt: string
+}
 
 export type RecordItem = {
   id: number

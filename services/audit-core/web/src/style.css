@@ -169,6 +169,14 @@ mark{background:#FEF08A;color:#7C2D12;padding:0 2px;border-radius:4px}
 .scan-hit-term{font-weight:700}
 .scan-hit-snippet{font-size:13px;background:#F8FAFC;border-radius:8px;padding:6px;color:#334155}
 .profile-item.is-machine{background:#F8FAFC}
+.decision-dock{gap:8px}
+.decision-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.decision-field{display:flex;flex-direction:column;gap:4px}
+.decision-history{display:flex;flex-direction:column;gap:6px}
+.decision-history-list{display:flex;flex-direction:column;gap:6px}
+.decision-history-item{border:1px solid var(--border);border-radius:10px;padding:8px;background:#fff}
+.decision-history-item summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px;font-weight:600}
+.decision-history-json{margin:6px 0;padding:8px;border-radius:8px;background:#F8FAFC;border:1px solid var(--border);font-size:12px;overflow:auto}
 .asset-upload-panel{display:flex;flex-direction:column;gap:8px}
 .asset-upload-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .asset-upload-field{display:flex;align-items:center;gap:6px;font-size:13px}

@@ -10,54 +10,63 @@ export async function getPermanentPassBooks({ deps, req }) {
   const pageSize = Math.min(100, Math.max(1, toInt(req.query.pageSize, 20)));
 
   let bookIsbns = null;
+  let bookIds = null;
   if (title || author || publisher) {
     bookIsbns = await deps.bookRepo.findIsbnsByBookSearch({ title, author, publisher });
     if (bookIsbns.length === 0) {
       return { page, pageSize, total: 0, items: [] };
     }
+    const matchedBooks = await deps.bookRepo.findBooksByIsbns({ isbns: bookIsbns });
+    bookIds = matchedBooks.map((b) => b.id);
+    if (bookIds.length === 0) {
+      return { page, pageSize, total: 0, items: [] };
+    }
   }
 
   const where = {
-    decision: "PASS",
-    passType: "PERMANENT",
-    ...(isbn ? { isbn: { contains: isbn } } : {}),
-    ...(bookIsbns ? { isbn: { in: bookIsbns } } : {}),
+    decisionType: "PASS_FOREVER",
+    scopeType: "GLOBAL",
+    status: "SUBMITTED",
+    ...(bookIds ? { bookId: { in: bookIds } } : {}),
   };
 
   const rows = await deps.decisionRepo.findMany({
     where,
-    orderBy: [{ createdAt: "desc" }],
+    orderBy: [{ decidedAt: "desc" }, { createdAt: "desc" }],
     take: 10000,
-    select: {
-      id: true,
-      isbn: true,
-      decision: true,
-      passType: true,
-      reviewer: true,
-      createdAt: true,
-      remark: true,
-    },
   });
 
   const seen = new Set();
   const latest = [];
   for (const r of rows) {
-    if (seen.has(r.isbn)) continue;
-    seen.add(r.isbn);
+    if (seen.has(r.bookId)) continue;
+    seen.add(r.bookId);
     latest.push(r);
   }
 
-  const total = latest.length;
-  const slice = latest.slice((page - 1) * pageSize, (page - 1) * pageSize + pageSize);
+  const allBookIds = latest.map((d) => d.bookId);
+  const allBooks = await deps.bookRepo.findBooksByIds({ ids: allBookIds });
+  const allBookMap = new Map(allBooks.map((b) => [b.id, b]));
 
-  const isbns = slice.map((x) => x.isbn);
-  const books = await deps.bookRepo.findBooksByIsbns({ isbns });
-  const bookMap = new Map(books.map((b) => [b.isbn, b]));
+  const isbnFilter = isbn ? isbn.toLowerCase() : null;
+  const filteredByIsbn = isbnFilter
+    ? latest.filter((d) => {
+        const b = allBookMap.get(d.bookId);
+        return b?.isbn?.toLowerCase().includes(isbnFilter);
+      })
+    : latest;
+
+  const total = filteredByIsbn.length;
+  const slice = filteredByIsbn.slice((page - 1) * pageSize, (page - 1) * pageSize + pageSize);
+
+  const bookIdsForPage = slice.map((x) => x.bookId);
+  const books = await deps.bookRepo.findBooksByIds({ ids: bookIdsForPage });
+  const bookMap = new Map(books.map((b) => [b.id, b]));
 
   const items = slice.map((r) => {
-    const b = bookMap.get(r.isbn);
+    const b = bookMap.get(r.bookId);
     return {
-      isbn: r.isbn,
+      isbn: b?.isbn || "-",
       book: b
         ? {
             title: b.title,
@@ -70,10 +79,10 @@ export async function getPermanentPassBooks({ deps, req }) {
         : null,
       latestDecision: {
         id: r.id,
-        decision: r.decision,
-        passType: r.passType,
-        reviewer: r.reviewer,
-        createdAt: r.createdAt,
+        decisionType: r.decisionType,
+        scopeType: r.scopeType,
+        decidedBy: r.decidedBy,
+        decidedAt: r.decidedAt,
         remark: r.remark,
       }
     };
