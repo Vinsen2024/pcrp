@@ -155,7 +155,8 @@ model SensitiveLibraryCooccurrence {
 
 model SensitiveLibraryRelease {
   id               Int       @id @default(autoincrement())
-  status           String    @default("draft")
+  status           String    @default("DRAFT")
+  isActive         Boolean   @default(false)
   configVersion    String?   @unique
   termsJson        String?
   cooccurrencesJson String?
@@ -167,6 +168,7 @@ model SensitiveLibraryRelease {
   publishedBy User? @relation(fields: [publishedById], references: [id])
 
   @@index([status, publishedAt])
+  @@index([isActive, publishedAt])
 }
 
 model TenantTerm {

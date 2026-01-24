@@ -1,4 +1,5 @@
 import express from "express";
+import crypto from "crypto";
 import { requireRole } from "../middleware/auth.js";
 
 const router = express.Router();
@@ -33,10 +34,36 @@ function normalizeSlop(slop) {
   return parsed;
 }
 
-function buildNextConfigVersion(latest) {
-  const current = Number.parseInt(String(latest?.configVersion || "0"), 10);
-  if (!Number.isFinite(current) || current < 0) return "1";
-  return String(current + 1);
+function formatTimestamp(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return [
+    date.getFullYear(),
+    pad(date.getMonth() + 1),
+    pad(date.getDate()),
+    pad(date.getHours()),
+    pad(date.getMinutes()),
+    pad(date.getSeconds()),
+  ].join("");
+}
+
+function generateConfigVersion() {
+  const stamp = formatTimestamp(new Date());
+  const random = crypto.randomBytes(3).toString("hex");
+  return `${stamp}-${random}`;
+}
+
+async function buildSnapshot(deps) {
+  const [terms, cooccurrences] = await Promise.all([
+    deps.sensitiveLibraryRepo.getEnabledTermsSnapshot(),
+    deps.sensitiveLibraryRepo.getEnabledCooccurrenceSnapshot(),
+  ]);
+  return { terms, cooccurrences };
+}
+
+function handleRouteError(res, error, fallbackMessage) {
+  const status = Number(error?.status) || 500;
+  const message = String(error?.message || fallbackMessage);
+  return res.status(status).json({ ok: false, message });
 }
 
 router.get("/terms", async (req, res) => {
@@ -183,6 +210,13 @@ router.get("/releases", async (req, res) => {
   return res.json({ ok: true, ...payload });
 });
 
+router.get("/releases/preview", async (req, res) => {
+  const deps = req.deps;
+  const nextConfigVersion = generateConfigVersion();
+  const preview = await deps.sensitiveLibraryRepo.previewDiff({ nextConfigVersion });
+  return res.json({ ok: true, ...preview });
+});
+
 router.get("/releases/active", async (req, res) => {
   const deps = req.deps;
   const active = await deps.sensitiveLibraryRepo.findActivePublishedRelease();
@@ -191,31 +225,45 @@ router.get("/releases/active", async (req, res) => {
 
 router.post("/releases/draft", async (req, res) => {
   const deps = req.deps;
-  const existing = await deps.sensitiveLibraryRepo.findLatestDraftRelease();
-  if (existing) return res.json({ ok: true, item: existing });
   const draft = await deps.sensitiveLibraryRepo.createDraftRelease();
   return res.json({ ok: true, item: draft });
 });
 
-router.post("/releases/publish", async (req, res) => {
+router.get("/releases/:id", async (req, res) => {
   const deps = req.deps;
-  const latestPublished = await deps.sensitiveLibraryRepo.findActivePublishedRelease();
-  const configVersion = buildNextConfigVersion(latestPublished);
-  const [terms, cooccurrences] = await Promise.all([
-    deps.sensitiveLibraryRepo.getEnabledTermsSnapshot(),
-    deps.sensitiveLibraryRepo.getEnabledCooccurrenceSnapshot(),
-  ]);
+  const id = Number(req.params.id);
+  const item = await deps.sensitiveLibraryRepo.findReleaseById({ id });
+  if (!item) return res.status(404).json({ ok: false, message: "release not found" });
+  return res.json({ ok: true, item });
+});
 
-  const published = await deps.sensitiveLibraryRepo.publishRelease({
-    publishedById: req.user.id,
-    configVersion,
-    snapshot: {
-      terms,
-      cooccurrences,
-    },
-  });
+router.post("/releases/:id/publish", async (req, res) => {
+  const deps = req.deps;
+  const id = Number(req.params.id);
+  const configVersion = generateConfigVersion();
+  try {
+    const snapshot = await buildSnapshot(deps);
+    const published = await deps.sensitiveLibraryRepo.publishDraftRelease({
+      draftId: id,
+      publishedById: req.user.id,
+      configVersion,
+      snapshot,
+    });
+    return res.json({ ok: true, item: published });
+  } catch (error) {
+    return handleRouteError(res, error, "publish failed");
+  }
+});
 
-  return res.json({ ok: true, item: published });
+router.post("/releases/:id/activate", async (req, res) => {
+  const deps = req.deps;
+  const id = Number(req.params.id);
+  try {
+    const activated = await deps.sensitiveLibraryRepo.activateRelease({ id });
+    return res.json({ ok: true, item: activated });
+  } catch (error) {
+    return handleRouteError(res, error, "activate failed");
+  }
 });
 
 export default router;

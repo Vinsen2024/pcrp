@@ -127,6 +127,7 @@ export type SensitiveLibraryCooccurrenceItem = {
 export type SensitiveLibraryReleaseItem = {
   id: number
   status: 'draft' | 'published' | string
+  isActive?: boolean
   configVersion?: string | null
   publishedAt?: string | null
   publishedById?: number | null
@@ -135,6 +136,18 @@ export type SensitiveLibraryReleaseItem = {
   updatedAt: string
   terms?: SensitiveLibraryTermItem[]
   cooccurrences?: SensitiveLibraryCooccurrenceItem[]
+}
+
+export type SensitiveLibraryPreview = {
+  nextConfigVersion: string
+  counts: {
+    termsEnabled: number
+    cooccurrencesEnabled: number
+  }
+  diffSummary: {
+    terms: { added: number; removed: number; changed: number }
+    cooccurrences: { added: number; removed: number; changed: number }
+  }
 }
 
 export type AiConfig = {
