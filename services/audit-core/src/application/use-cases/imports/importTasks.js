@@ -104,7 +104,7 @@ export async function importTasks({ deps, req }) {
     });
 
     if (autoPass) {
-      await consumeDecisionIfNeeded({ deps, decisionId: reusableDecision.id });
+      await consumeDecisionIfNeeded({ deps, decisionId: reusableDecision.id, reason: "AUTO_APPROVED" });
     }
     created++;
   }

@@ -21,6 +21,6 @@ export async function getBookDecision({ deps, req }) {
     return { status: 200, body: { decision: null } };
   }
 
-  const consumed = await consumeDecisionIfNeeded({ deps, decisionId: decision.id });
+  const consumed = await consumeDecisionIfNeeded({ deps, decisionId: decision.id, reason: "API_USED" });
   return { status: 200, body: { decision: toDecisionDto(consumed ?? decision) } };
 }

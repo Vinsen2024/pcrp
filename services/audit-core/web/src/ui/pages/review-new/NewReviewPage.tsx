@@ -10,6 +10,7 @@ import type {
   NormalizedBbox,
   RiskFact,
   ReviewDecision,
+  ReviewDecisionHistoryItem,
   TaskItem,
   UploadSessionResp,
 } from '../../../types/dto'
@@ -90,6 +91,10 @@ const SCOPE_TYPE_OPTIONS = [
 type DecisionResponse = {
   decision: ReviewDecision | null
   taskStatus?: string
+}
+
+type DecisionHistoryResponse = {
+  items: ReviewDecisionHistoryItem[]
 }
 
 type DecisionFormState = {
@@ -773,13 +778,15 @@ function decisionHint(decision: ReviewDecision | null) {
   if (!decision) return { badge: '⚪ 未裁决', locked: false, editable: true, message: '请选择裁决并暂存/提交' }
   if (decision.status === 'DRAFT') return { badge: '🟡 暂存', locked: false, editable: true, message: '当前为暂存裁决' }
   if (decision.consumedAt) {
-    return { badge: '🔒 已生效', locked: true, editable: false, message: '裁决已被消费，已锁定不可修改' }
+    return { badge: '🔒 已生效', locked: true, editable: false, message: '已生效（裁决已被使用，需重新发起审读）' }
   }
-  return { badge: '🟢 可修改', locked: false, editable: true, message: '裁决已提交但未生效，可继续修订' }
+  return { badge: '🟢 已提交', locked: false, editable: true, message: '已提交（尚未生效，可修改）' }
 }
 
 function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
   const [decision, setDecision] = useState<ReviewDecision | null>(null)
+  const [history, setHistory] = useState<ReviewDecisionHistoryItem[]>([])
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [form, setForm] = useState<DecisionFormState>(DEFAULT_DECISION_FORM)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -801,6 +808,16 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
     })
   }, [])
 
+  const loadHistory = useCallback(async () => {
+    if (!Number.isFinite(taskId)) return
+    try {
+      const resp = await apiGet<DecisionHistoryResponse>(`/api/review-tasks/${taskId}/decision/history`)
+      setHistory(resp.items || [])
+    } catch (_err) {
+      setHistory([])
+    }
+  }, [taskId])
+
   const loadDecision = useCallback(async () => {
     if (!Number.isFinite(taskId)) return
     setLoading(true)
@@ -809,12 +826,13 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
       setDecision(resp.decision)
       applyDecisionToForm(resp.decision)
       setError(null)
+      await loadHistory()
     } catch (err) {
       setError(err instanceof Error ? err.message : '裁决加载失败')
     } finally {
       setLoading(false)
     }
-  }, [applyDecisionToForm, taskId])
+  }, [applyDecisionToForm, loadHistory, taskId])
 
   useEffect(() => {
     loadDecision()
@@ -830,6 +848,32 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
   const isSubmitted = decision?.status === 'SUBMITTED'
   const isLocked = Boolean(decision?.consumedAt)
   const editable = hint.editable && !isLocked
+
+  const formatDecisionType = useCallback((value: ReviewDecision['decisionType'] | undefined) => {
+    switch (value) {
+      case 'PASS_ONCE':
+        return '通过一次'
+      case 'PASS_FOREVER':
+        return '永久通过'
+      case 'PASS_WITH_ACTION':
+        return '通过但需动作'
+      case 'REJECT':
+        return '拒绝'
+      default:
+        return value || '-'
+    }
+  }, [])
+
+  const formatScopeType = useCallback((value: ReviewDecision['scopeType'] | undefined) => {
+    if (value === 'GLOBAL') return '全局'
+    if (value === 'CUSTOMER') return '客户'
+    return value || '-'
+  }, [])
+
+  const formatDateTime = useCallback((value?: string | null) => {
+    if (!value) return '-'
+    return String(value).slice(0, 19).replace('T', ' ')
+  }, [])
 
   const buildPayload = useCallback(() => {
     const scopeCustomerIds = form.scopeType === 'CUSTOMER' ? parseScopeCustomerIds(form.scopeCustomerIdsText) : []
@@ -926,7 +970,15 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
       <div className="section-title">审读裁决 Dock</div>
       <div className="small" style={{ marginBottom: 8 }}>{hint.badge} · {hint.message}</div>
       {task?.status === 'AUTO_APPROVED' && (
-        <div className="alert alert-info" style={{ marginBottom: 8 }}>因历史裁决命中 PASS_FOREVER，已免人审。</div>
+        <div className="alert alert-info" style={{ marginBottom: 8 }}>
+          <div style={{ fontWeight: 600 }}>本次审读因历史裁决免审</div>
+          <div className="small" style={{ marginTop: 4 }}>
+            裁决：{formatDecisionType(task.autoApprovedDecision?.decisionType)} · 作用域：{formatScopeType(task.autoApprovedDecision?.scopeType)}
+          </div>
+          <div className="small">
+            提交时间：{formatDateTime(task.autoApprovedDecision?.decidedAt)} · 提交人：{task.autoApprovedDecision?.decidedBy ?? '-'}
+          </div>
+        </div>
       )}
       {task?.autoApproved && task?.status !== 'AUTO_APPROVED' && (
         <div className="alert alert-info" style={{ marginBottom: 8 }}>因历史裁决命中 PASS_FOREVER，任务已自动免审。</div>
@@ -1024,6 +1076,39 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
           </button>
         )}
         {isSubmitted && isLocked && <div className="small">已锁定</div>}
+      </div>
+
+      <div className="decision-history" style={{ marginTop: 12 }}>
+        <button className="btn btn-ghost" type="button" onClick={() => setHistoryOpen((prev) => !prev)}>
+          历史裁决记录 {historyOpen ? '▲' : '▼'}
+        </button>
+        {historyOpen && (
+          <div className="decision-history-list">
+            {history.length === 0 && <div className="small muted">暂无历史记录</div>}
+            {history.map((item) => (
+              <details key={item.id} className="decision-history-item">
+                <summary>
+                  <span>{formatDateTime(item.operatedAt)}</span>
+                  <span style={{ marginLeft: 8 }}>
+                    {item.operation === 'SUBMIT' ? '提交' : item.operation === 'UPDATE' ? '修订' : '创建'}
+                  </span>
+                  <span style={{ marginLeft: 8 }}>操作人：{item.operatedBy}</span>
+                  <span style={{ marginLeft: 8 }}>裁决：{formatDecisionType(item.decisionType)}</span>
+                </summary>
+                <div className="small" style={{ marginTop: 6 }}>
+                  作用域：{formatScopeType(item.scopeType)}
+                  {item.scopeType === 'CUSTOMER' && item.scopeCustomerIds.length > 0 && (
+                    <> · 客户：{item.scopeCustomerIds.join(',')}</>
+                  )}
+                </div>
+                {item.actionDetails && (
+                  <pre className="decision-history-json">{JSON.stringify(item.actionDetails, null, 2)}</pre>
+                )}
+                {item.remark && <div className="small">备注：{item.remark}</div>}
+              </details>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   )

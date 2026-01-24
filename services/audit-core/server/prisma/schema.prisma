@@ -48,10 +48,11 @@ model ReviewTask {
   id              Int       @id @default(autoincrement())
   taskType        String // ORDER / PHYSICAL
   source          String // RBS / ERP / PHYSICAL
-  status          String // PENDING / IN_PROGRESS / DONE / AUTO_APPROVED
+  status          String // PENDING / IN_PROGRESS / IN_REVIEW / DONE / AUTO_APPROVED
   isbn            String
   bookId          Int?
   customerId      Int?
+  referenceTaskId Int?
   machineResult   String?
   usePlatformData Boolean   @default(false)
   orderItemId     Int?
@@ -114,6 +115,25 @@ model ReviewDecision {
   @@index([taskId])
   @@index([bookId])
   @@index([status])
+}
+
+model ReviewDecisionHistory {
+  id               Int      @id @default(autoincrement())
+  decisionId       Int
+  taskId           Int
+  bookId           Int
+  decisionType     String
+  scopeType        String
+  scopeCustomerIds String?
+  actionDetails    String?
+  remark           String?
+  operation        String   // CREATE | UPDATE | SUBMIT
+  operatedBy       Int
+  operatedAt       DateTime @default(now())
+
+  @@index([decisionId])
+  @@index([taskId])
+  @@index([bookId])
 }
 
 model RiskSignal {

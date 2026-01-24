@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { getStoredUser } from '../../utils/auth'
-import { apiDownload, apiGet, apiUpload } from '../../api/client'
+import { apiDownload, apiGet, apiPost, apiUpload } from '../../api/client'
 import type { Paged, TaskItem, RecordItem } from '../../types/dto'
 import { EditRecordModal } from '../review/EditRecordModal'
 import { isAssessmentEnabled } from '../../utils/assessmentFlag'
@@ -200,6 +200,17 @@ export function OrderPage() {
     toast('审读结果已导出', 'success')
   }
 
+  async function reviewAgain(task: TaskItem) {
+    if (task.status !== 'DONE' && task.status !== 'AUTO_APPROVED') {
+      toast('仅已裁决或免审通过的任务可重新审读', 'error')
+      return
+    }
+    const resp = await apiPost<{ taskId: number }>(`/api/review-tasks/${task.id}/review-again`, {})
+    toast('已创建复审任务', 'success')
+    await load()
+    nav(`/app/review/tasks/${resp.taskId}/assessment`)
+  }
+
   return (
     <div className="page">
       <div className="page-header">
@@ -356,6 +367,15 @@ export function OrderPage() {
                           onClick={() => nav(`/app/review/tasks/${t.id}/assessment`)}
                         >
                           风险评估（新）
+                        </button>
+                      )}
+                      {(t.status === 'DONE' || t.status === 'AUTO_APPROVED') && (
+                        <button
+                          className="btn btn-ghost"
+                          style={{ marginLeft: 8 }}
+                          onClick={() => reviewAgain(t)}
+                        >
+                          重新审读
                         </button>
                       )}
                     </td>

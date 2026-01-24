@@ -1,4 +1,4 @@
-import { toDecisionDto } from "../../services/reviewDecisionService.js";
+import { recordDecisionHistory, toDecisionDto } from "../../services/reviewDecisionService.js";
 import { buildDecisionData, ensureTaskWithBook, parseUserId } from "./helpers.js";
 
 export async function saveDecisionDraft({ deps, req }) {
@@ -11,7 +11,7 @@ export async function saveDecisionDraft({ deps, req }) {
 
   const userId = parseUserId(req);
 
-  const draft = await deps.decisionRepo.upsertDraftByTaskId({
+  const result = await deps.decisionRepo.upsertDraftByTaskId({
     taskId,
     create: {
       ...base.data,
@@ -26,5 +26,15 @@ export async function saveDecisionDraft({ deps, req }) {
     },
   });
 
-  return { status: 200, body: { decision: toDecisionDto(draft) } };
+  if (result.created) {
+    await recordDecisionHistory({
+      deps,
+      decision: result.decision,
+      operation: "CREATE",
+      operatedBy: userId,
+      reason: "DRAFT_CREATED",
+    });
+  }
+
+  return { status: 200, body: { decision: toDecisionDto(result.decision) } };
 }

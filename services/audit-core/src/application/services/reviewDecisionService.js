@@ -25,8 +25,36 @@ export function encodeJson(value) {
   return JSON.stringify(value);
 }
 
-export async function consumeDecisionIfNeeded({ deps, decisionId }) {
-  return deps.decisionRepo.markConsumedIfNeeded({ id: decisionId });
+export async function recordDecisionHistory({ deps, decision, operation, operatedBy, reason }) {
+  if (!decision) return null;
+  const historyPayload = {
+    decisionId: decision.id,
+    taskId: decision.taskId,
+    bookId: decision.bookId,
+    decisionType: decision.decisionType,
+    scopeType: decision.scopeType,
+    scopeCustomerIds: decision.scopeCustomerIds,
+    actionDetails: decision.actionDetails,
+    remark: decision.remark ?? null,
+    operation,
+    operatedBy,
+  };
+  if (reason) {
+    console.info("[decision:history]", { decisionId: decision.id, operation, reason });
+  }
+  return deps.decisionHistoryRepo.createHistory({ data: historyPayload });
+}
+
+export async function consumeDecisionIfNeeded({ deps, decisionId, reason, operatorId }) {
+  const before = await deps.decisionRepo.findById({ id: decisionId });
+  if (!before) return null;
+  if (before.consumedAt) {
+    console.info("[decision:consume:noop]", { decisionId, reason: reason || "UNKNOWN", operatorId: operatorId ?? null });
+    return before;
+  }
+  const consumed = await deps.decisionRepo.markConsumedIfNeeded({ id: decisionId });
+  console.info("[decision:consume]", { decisionId, reason: reason || "UNKNOWN", operatorId: operatorId ?? null });
+  return consumed;
 }
 
 function matchCustomerScope(decision, customerId) {
@@ -84,7 +112,7 @@ export async function maybeAutoApproveTask({ deps, task, customerId }) {
     id: task.id,
     data: { status: "AUTO_APPROVED" },
   });
-  await consumeDecisionIfNeeded({ deps, decisionId: reusable.id });
+  await consumeDecisionIfNeeded({ deps, decisionId: reusable.id, reason: "AUTO_APPROVED", operatorId: null });
   return { task: updatedTask, autoApproved: true, decision: reusable };
 }
 
@@ -105,5 +133,22 @@ export function toDecisionDto(decision) {
     consumedAt: decision.consumedAt,
     createdAt: decision.createdAt,
     updatedAt: decision.updatedAt,
+  };
+}
+
+export function toDecisionHistoryDto(history) {
+  return {
+    id: history.id,
+    decisionId: history.decisionId,
+    taskId: history.taskId,
+    bookId: history.bookId,
+    decisionType: history.decisionType,
+    scopeType: history.scopeType,
+    scopeCustomerIds: parseScopeCustomerIds(history.scopeCustomerIds),
+    actionDetails: parseActionDetails(history.actionDetails),
+    remark: history.remark,
+    operation: history.operation,
+    operatedBy: history.operatedBy,
+    operatedAt: history.operatedAt,
   };
 }

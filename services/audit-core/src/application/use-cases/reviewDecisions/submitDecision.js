@@ -1,4 +1,4 @@
-import { toDecisionDto } from "../../services/reviewDecisionService.js";
+import { recordDecisionHistory, toDecisionDto } from "../../services/reviewDecisionService.js";
 import { buildDecisionData, ensureTaskWithBook, parseUserId } from "./helpers.js";
 
 export async function submitDecision({ deps, req }) {
@@ -40,6 +40,14 @@ export async function submitDecision({ deps, req }) {
     });
 
     return finalDecision;
+  });
+
+  await recordDecisionHistory({
+    deps,
+    decision,
+    operation: "SUBMIT",
+    operatedBy: userId,
+    reason: "SUBMITTED",
   });
 
   return { status: 200, body: { decision: toDecisionDto(decision) } };

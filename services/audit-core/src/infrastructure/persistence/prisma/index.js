@@ -6,6 +6,7 @@ import { createAuditLogRepo } from "./auditLogRepo.prisma.js";
 import { createBookRepo } from "./bookRepo.prisma.js";
 import { createDictRepo } from "./dictRepo.prisma.js";
 import { createDecisionRepo } from "./decisionRepo.prisma.js";
+import { createDecisionHistoryRepo } from "./decisionHistoryRepo.prisma.js";
 import { createMachineReviewConfigRepo } from "./machineReviewConfigRepo.prisma.js";
 import { createMachineReviewFeedbackRepo } from "./machineReviewFeedbackRepo.prisma.js";
 import { createMachineReviewFindingRepo } from "./machineReviewFindingRepo.prisma.js";
@@ -41,6 +42,7 @@ export function createPrismaRepos(prisma) {
   const assetAnnotationRepo = createAssetAnnotationRepo(prisma);
   const assetRecognitionJobRepo = createAssetRecognitionJobRepo(prisma);
   const decisionRepo = createDecisionRepo(prisma);
+  const decisionHistoryRepo = createDecisionHistoryRepo(prisma);
   const signalRepo = createSignalRepo(prisma);
   const auditLogRepo = createAuditLogRepo(prisma);
   const tenantPatternRepo = createTenantPatternRepo(prisma);
@@ -75,6 +77,7 @@ export function createPrismaRepos(prisma) {
     assetAnnotationRepo,
     assetRecognitionJobRepo,
     decisionRepo,
+    decisionHistoryRepo,
     signalRepo,
     auditLogRepo,
     tenantPatternRepo,

@@ -3,9 +3,11 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { listTasks } from "../../../application/use-cases/listTasks.js";
 import { getTask } from "../../../application/use-cases/getTask.js";
 import { getTaskDecision } from "../../../application/use-cases/reviewDecisions/getTaskDecision.js";
+import { getDecisionHistory } from "../../../application/use-cases/reviewDecisions/getDecisionHistory.js";
 import { saveDecisionDraft } from "../../../application/use-cases/reviewDecisions/saveDecisionDraft.js";
 import { submitDecision } from "../../../application/use-cases/reviewDecisions/submitDecision.js";
 import { reviseSubmittedDecision } from "../../../application/use-cases/reviewDecisions/reviseSubmittedDecision.js";
+import { reviewAgainTask } from "../../../application/use-cases/reviewDecisions/reviewAgainTask.js";
 
 const router = express.Router();
 
@@ -34,6 +36,14 @@ router.get(
   }),
 );
 
+router.get(
+  "/:taskId/decision/history",
+  asyncHandler(async (req, res) => {
+    const payload = await getDecisionHistory({ deps: req.deps, req });
+    return res.status(payload.status).json(payload.body);
+  }),
+);
+
 router.post(
   "/:taskId/decision/draft",
   asyncHandler(async (req, res) => {
@@ -54,6 +64,14 @@ router.put(
   "/:taskId/decision/submitted",
   asyncHandler(async (req, res) => {
     const payload = await reviseSubmittedDecision({ deps: req.deps, req });
+    return res.status(payload.status).json(payload.body);
+  }),
+);
+
+router.post(
+  "/:taskId/review-again",
+  asyncHandler(async (req, res) => {
+    const payload = await reviewAgainTask({ deps: req.deps, req });
     return res.status(payload.status).json(payload.body);
   }),
 );

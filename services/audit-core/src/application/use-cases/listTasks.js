@@ -27,7 +27,7 @@ export async function listTasks({ deps, req }) {
 
   const statusFilter =
     status === "PENDING"
-      ? { in: ["PENDING", "IN_PROGRESS"] }
+      ? { in: ["PENDING", "IN_PROGRESS", "IN_REVIEW"] }
       : status
       ? status
       : undefined;
@@ -120,6 +120,8 @@ export async function listTasks({ deps, req }) {
     statusDetail: computeStatusDetail(t),
     isbn: t.isbn,
     bookId: t.bookId,
+    customerId: t.customerId,
+    referenceTaskId: t.referenceTaskId,
     usePlatformData: t.usePlatformData,
     book: bookMap.get(t.isbn) ? {
       title: bookMap.get(t.isbn).title,

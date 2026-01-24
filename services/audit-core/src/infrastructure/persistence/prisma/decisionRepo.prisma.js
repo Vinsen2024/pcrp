@@ -46,18 +46,20 @@ export function createDecisionRepo(prisma) {
         where: { taskId, status: "DRAFT" },
       });
       if (existing) {
-        return prisma.reviewDecision.update({
+        const decision = await prisma.reviewDecision.update({
           where: { id: existing.id },
           data: update,
         });
+        return { decision, created: false };
       }
-      return prisma.reviewDecision.create({
+      const decision = await prisma.reviewDecision.create({
         data: {
           ...create,
           taskId,
           status: "DRAFT",
         }
       });
+      return { decision, created: true };
     },
     async submitDraft({ taskId, data }) {
       const draft = await prisma.reviewDecision.findFirst({

@@ -8,7 +8,7 @@
  * @property {(args: { taskId: number }) => Promise<object|null>} findLatestSubmittedByTaskId
  * @property {(args: { taskIds: number[] }) => Promise<Array<object>>} findLatestSubmittedByTaskIds
  * @property {(args: { taskIds: number[] }) => Promise<Array<object>>} findDraftsByTaskIds
- * @property {(args: { taskId: number, create: object, update: object }) => Promise<object>} upsertDraftByTaskId
+ * @property {(args: { taskId: number, create: object, update: object }) => Promise<{decision: object, created: boolean}>} upsertDraftByTaskId
  * @property {(args: { taskId: number, data: object }) => Promise<object|null>} submitDraft
  * @property {(args: { taskId: number, data: object }) => Promise<{error?: string, decision?: object}>} updateSubmittedUnlocked
  * @property {(args: { id: number }) => Promise<object|null>} findById

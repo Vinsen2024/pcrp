@@ -4,10 +4,12 @@ export type TaskItem = {
   id: number
   taskType: 'ORDER' | 'PHYSICAL'
   source: 'RBS' | 'ERP' | 'PHYSICAL'
-  status: 'PENDING' | 'IN_PROGRESS' | 'DONE' | 'AUTO_APPROVED'
+  status: 'PENDING' | 'IN_PROGRESS' | 'IN_REVIEW' | 'DONE' | 'AUTO_APPROVED'
   statusDetail?: 'PENDING_DECISION' | 'DRAFT' | 'SUBMITTED' | 'AUTO_APPROVED'
   isbn: string
   bookId?: number | null
+  customerId?: number | null
+  referenceTaskId?: number | null
   usePlatformData?: boolean
   book: { title: string; author?: string | null; publisher?: string | null; publishDate?: string | null; binding?: string | null; coverUrl?: string | null } | null
   machineResult?: string | null
@@ -16,6 +18,7 @@ export type TaskItem = {
   createdAt: string
   latestRecord?: { id: number; humanResult: string; passType: string; reviewer: string; createdAt: string } | null
   autoApproved?: boolean
+  autoApprovedDecision?: ReviewDecision | null
 }
 
 export type Paged<T> = { page: number; pageSize: number; total: number; items: T[] }
@@ -39,6 +42,21 @@ export type ReviewDecision = {
   consumedAt?: string | null
   createdAt: string
   updatedAt: string
+}
+
+export type ReviewDecisionHistoryItem = {
+  id: number
+  decisionId: number
+  taskId: number
+  bookId: number
+  decisionType: DecisionType
+  scopeType: DecisionScopeType
+  scopeCustomerIds: number[]
+  actionDetails: Record<string, unknown> | null
+  remark?: string | null
+  operation: 'CREATE' | 'UPDATE' | 'SUBMIT' | string
+  operatedBy: number
+  operatedAt: string
 }
 
 export type RecordItem = {

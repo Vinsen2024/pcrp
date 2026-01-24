@@ -1,4 +1,8 @@
-import { maybeAutoApproveTask } from "../services/reviewDecisionService.js";
+import {
+  maybeAutoApproveTask,
+  resolveReusablePassForeverDecision,
+  toDecisionDto,
+} from "../services/reviewDecisionService.js";
 
 export async function getTask({ deps, req }) {
   const { taskRepo, bookRepo } = deps;
@@ -25,6 +29,17 @@ export async function getTask({ deps, req }) {
   task = autoApproveResult.task;
 
   const book = ensuredBook;
+  let autoApprovedDecision = autoApproveResult.decision
+    ? toDecisionDto(autoApproveResult.decision)
+    : null;
+  if (!autoApprovedDecision && task.status === "AUTO_APPROVED" && task.bookId) {
+    const reused = await resolveReusablePassForeverDecision({
+      deps,
+      bookId: task.bookId,
+      customerId: Number.isFinite(customerId) ? customerId : null,
+    });
+    autoApprovedDecision = toDecisionDto(reused);
+  }
   return {
     id: task.id,
     taskType: task.taskType,
@@ -32,6 +47,8 @@ export async function getTask({ deps, req }) {
     status: task.status,
     bookId: task.bookId,
     isbn: task.isbn,
+    customerId: task.customerId,
+    referenceTaskId: task.referenceTaskId,
     usePlatformData: task.usePlatformData,
     book: book ? {
       title: book.title,
@@ -47,5 +64,6 @@ export async function getTask({ deps, req }) {
     createdAt: task.createdAt,
     latestRecord: null,
     autoApproved: autoApproveResult.autoApproved,
+    autoApprovedDecision,
   };
 }
