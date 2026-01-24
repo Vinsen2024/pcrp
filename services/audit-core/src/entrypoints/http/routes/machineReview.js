@@ -68,9 +68,9 @@ router.post("/run", asyncHandler(async (req, res) => {
 
 router.post("/scan", asyncHandler(async (req, res) => {
   const deps = req.deps;
-  const payload = await scanMachineReview({ deps, req });
-  if (payload?.error) return res.status(payload.status).json({ error: payload.error });
-  return res.json(payload);
+  const result = await scanMachineReview({ deps, req });
+  if (result.status !== 200) return res.status(result.status).json(result.body);
+  return res.json(result.body);
 }));
 
 export default router;

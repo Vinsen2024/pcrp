@@ -105,6 +105,25 @@ async function loadPlatformMatrixGroups(deps, tenantCode) {
   return { groups, activeVersion };
 }
 
+function buildEmptyPlatformScanResult({ tenantCode, segments }) {
+  return scanCore({
+    tenantId: tenantCode,
+    provider: SCAN_PROVIDER.PLATFORM,
+    segments,
+    rulesSnapshot: {
+      configVersion: null,
+      matrixGroups: [],
+      terms: [],
+      meta: {
+        origin: "PLATFORM",
+        publishedAt: null,
+        distributedAt: null,
+      },
+    },
+    options: { mode: "matrix" },
+  });
+}
+
 export async function scanPlatformMachineReview({ deps, req }) {
   const { taskId, segments, triggeredBy } = req.body || {};
   const normalizedSegments = normalizeSegments(segments);
@@ -115,51 +134,45 @@ export async function scanPlatformMachineReview({ deps, req }) {
   const task = await deps.taskRepo.findTaskById({ id: toInt(taskId, null) });
   if (!task) return { status: 404, body: { error: "task not found" } };
 
+  const dryRun = String(req.query?.dryRun || "").toLowerCase() === "true";
+  const includeLegacy = String(req.query?.includeLegacy || "") === "1";
   const tenantCode = String(req.user?.tenantCode || "");
   const { groups, activeVersion } = await loadPlatformMatrixGroups(deps, tenantCode);
   if (!groups.length || !activeVersion) {
-    const scanResult = scanCore({
-      tenantId: tenantCode,
-      provider: SCAN_PROVIDER.PLATFORM,
-      segments: normalizedSegments,
-      rulesSnapshot: {
-        configVersion: null,
-        matrixGroups: [],
-        terms: [],
-        meta: {
-          origin: "PLATFORM",
-          publishedAt: null,
-          distributedAt: null,
-        },
-      },
-      options: { mode: "matrix" },
-    });
-    return {
-      status: 200,
-      body: {
-        ok: true,
-        jobId: null,
-        taskId: task.id,
-        provider: scanResult.provider,
-        configVersion: scanResult.configVersion,
-        scanResult,
-        totalHits: 0,
-        findingsCount: 0,
-        charged: false,
-      },
+    const scanResult = buildEmptyPlatformScanResult({ tenantCode, segments: normalizedSegments });
+    const body = {
+      ok: true,
+      jobId: null,
+      taskId: task.id,
+      provider: scanResult.provider,
+      configVersion: scanResult.configVersion,
+      scanResult,
     };
+    if (includeLegacy) {
+      body.meta = {
+        charged: false,
+        dryRun,
+        legacy: {
+          totalHits: 0,
+          findingsCount: 0,
+        },
+      };
+    }
+    return { status: 200, body };
   }
 
-  const job = await deps.machineReviewJobRepo.create({
-    data: {
-      taskId: task.id,
-      status: "RUNNING",
-      triggeredBy: triggeredBy ? String(triggeredBy) : req.user.id,
-      ruleVersion: activeVersion.ruleVersion,
-      model: "PLATFORM_MATRIX",
-      startedAt: new Date(),
-    },
-  });
+  const job = dryRun
+    ? null
+    : await deps.machineReviewJobRepo.create({
+        data: {
+          taskId: task.id,
+          status: "RUNNING",
+          triggeredBy: triggeredBy ? String(triggeredBy) : req.user.id,
+          ruleVersion: activeVersion.ruleVersion,
+          model: "PLATFORM_MATRIX",
+          startedAt: new Date(),
+        },
+      });
 
   const rulesSnapshot = {
     configVersion: activeVersion.ruleVersion,
@@ -169,6 +182,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
       origin: "PLATFORM",
       publishedAt: activeVersion.publishedAt,
       distributedAt: activeVersion.distributedAt,
+      dryRun,
     },
   };
 
@@ -180,10 +194,12 @@ export async function scanPlatformMachineReview({ deps, req }) {
     options: { mode: "matrix" },
   });
 
-  const findings = scanResult.hits.map((hit) => toFindingFromPlatformHit(hit)).filter((f) => f.term);
-  const signals = buildSignals({ findings, isbn: task.isbn });
+  const findings = job
+    ? scanResult.hits.map((hit) => toFindingFromPlatformHit(hit)).filter((f) => f.term)
+    : [];
+  const signals = job ? buildSignals({ findings, isbn: task.isbn }) : [];
 
-  if (findings.length > 0) {
+  if (job && findings.length > 0) {
     await deps.machineReviewFindingRepo.createMany({
       data: findings.map((finding) => ({
         ...finding,
@@ -193,59 +209,72 @@ export async function scanPlatformMachineReview({ deps, req }) {
     });
   }
 
-  if (signals.length > 0) {
+  if (job && signals.length > 0) {
     await deps.riskSignalRepo.createManySignals({ data: signals });
   }
 
-  await deps.machineReviewJobRepo.update({
-    where: { id: job.id },
-    data: {
-      status: "DONE",
-      finishedAt: new Date(),
-      summary: JSON.stringify({
-        totalHits: findings.length,
-        categories: findings.reduce((acc, finding) => {
-          const key = finding.category || "UNKNOWN";
-          acc[key] = (acc[key] || 0) + 1;
-          return acc;
-        }, {}),
-        context: {
-          origin: "PLATFORM",
-          ruleVersion: activeVersion.ruleVersion,
-          publishedAt: activeVersion.publishedAt,
-          distributedAt: activeVersion.distributedAt,
-        },
-      }),
-    },
-  });
+  const legacyTotals = {
+    totalHits: scanResult.hits.length,
+    findingsCount: scanResult.hits.length,
+  };
+
+  if (job) {
+    await deps.machineReviewJobRepo.update({
+      where: { id: job.id },
+      data: {
+        status: "DONE",
+        finishedAt: new Date(),
+        summary: JSON.stringify({
+          totalHits: legacyTotals.totalHits,
+          categories: findings.reduce((acc, finding) => {
+            const key = finding.category || "UNKNOWN";
+            acc[key] = (acc[key] || 0) + 1;
+            return acc;
+          }, {}),
+          context: {
+            origin: "PLATFORM",
+            ruleVersion: activeVersion.ruleVersion,
+            publishedAt: activeVersion.publishedAt,
+            distributedAt: activeVersion.distributedAt,
+            dryRun,
+          },
+        }),
+      },
+    });
+  }
 
   const billingKey = `run:${task.id}`;
   const windowStart = new Date(Date.now() - BILLING_WINDOW_MS);
-  const existingUsage = await deps.usageLogRepo.findFirst({
-    where: {
-      tenantId: tenantCode,
-      serviceName: "PLATFORM_MACHINE_REVIEW",
-      mode: billingKey,
-      createdAt: { gte: windowStart },
-    },
-  });
-  const charged = !existingUsage;
+  const existingUsage = job
+    ? await deps.usageLogRepo.findFirst({
+        where: {
+          tenantId: tenantCode,
+          serviceName: "PLATFORM_MACHINE_REVIEW",
+          mode: billingKey,
+          createdAt: { gte: windowStart },
+        },
+      })
+    : null;
+  const charged = job ? !existingUsage : false;
   if (charged) {
     await deps.meteringService.recordUsage({ req, serviceName: "PLATFORM_MACHINE_REVIEW", mode: billingKey });
   }
 
-  return {
-    status: 200,
-    body: {
-      ok: true,
-      jobId: job.id,
-      taskId: task.id,
-      provider: scanResult.provider,
-      configVersion: scanResult.configVersion,
-      scanResult,
-      totalHits: findings.length,
-      findingsCount: findings.length,
-      charged,
-    },
+  const body = {
+    ok: true,
+    jobId: job?.id ?? null,
+    taskId: task.id,
+    provider: scanResult.provider,
+    configVersion: scanResult.configVersion,
+    scanResult,
   };
+  if (includeLegacy) {
+    body.meta = {
+      charged,
+      dryRun,
+      legacy: legacyTotals,
+    };
+  }
+
+  return { status: 200, body };
 }

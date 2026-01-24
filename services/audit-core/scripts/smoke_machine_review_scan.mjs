@@ -1,6 +1,7 @@
 const PORT = Number(process.env.PORT || 3000);
 const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
 const AUTH_TOKEN = process.env.AUTH_TOKEN || "";
+const TASK_ID_RAW = process.env.SMOKE_TASK_ID;
 
 function authHeaders() {
   if (!AUTH_TOKEN) return {};
@@ -11,15 +12,26 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+function printServerHint() {
+  console.error(`[HINT] BASE_URL=${BASE_URL}`);
+  console.error("[HINT] Start the server first, e.g.: npm run dev -w services/audit-core/server");
+}
+
 async function postJson(path, body, { allowFailure = false } = {}) {
-  const res = await fetch(`${BASE_URL}${path}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...authHeaders(),
-    },
-    body: JSON.stringify(body),
-  });
+  let res;
+  try {
+    res = await fetch(`${BASE_URL}${path}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders(),
+      },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    printServerHint();
+    throw new Error(`fetch failed for ${path}: ${error.message}`);
+  }
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok && !allowFailure) {
@@ -42,11 +54,18 @@ function checkRunShape(data) {
   }
 }
 
-function checkScanShape(data, expectedField) {
+function checkScanShape(data, { expectedField, expectJobId }) {
   assert(data && typeof data === "object", "/scan response must be object");
   assert(data.ok === true, "/scan response.ok must be true");
-  assert(data.jobId != null, "/scan response.jobId required");
+  if (expectJobId) {
+    assert(data.jobId != null, "/scan response.jobId required when not dryRun");
+  } else {
+    assert(data.jobId == null, "/scan response.jobId should be null in dryRun");
+  }
   assert(data.scanResult && typeof data.scanResult === "object", "/scan response.scanResult required");
+  assert(!Object.prototype.hasOwnProperty.call(data, "summary"), "/scan must not include legacy summary by default");
+  assert(!Object.prototype.hasOwnProperty.call(data, "machineResult"), "/scan must not include machineResult by default");
+  assert(!Object.prototype.hasOwnProperty.call(data, "usageId"), "/scan must not include usageId by default");
 
   const scanResult = data.scanResult;
   assert(scanResult.provider, "scanResult.provider required");
@@ -64,12 +83,17 @@ function checkScanShape(data, expectedField) {
   }
 }
 
+function checkScanLegacyMeta(data) {
+  assert(data.meta && typeof data.meta === "object", "includeLegacy=1 must return meta");
+  assert(Object.prototype.hasOwnProperty.call(data.meta, "legacy"), "meta.legacy required when includeLegacy=1");
+}
+
 async function main() {
-  const taskId = process.env.SMOKE_TASK_ID;
-  if (!taskId) {
+  if (!TASK_ID_RAW) {
     console.error("[FAIL] Missing SMOKE_TASK_ID environment variable");
     process.exit(1);
   }
+  const taskId = Number(TASK_ID_RAW);
 
   const segments = [
     {
@@ -82,8 +106,8 @@ async function main() {
     },
   ];
 
-  const runBody = { taskId: Number(taskId), segments };
-  const scanBody = { taskId: Number(taskId), segments };
+  const runBody = { taskId, segments };
+  const scanBody = { taskId, segments };
 
   console.log(`[INFO] BASE_URL=${BASE_URL}`);
 
@@ -92,8 +116,17 @@ async function main() {
   console.log("[PASS] /api/machine-review/run shape is valid and scanResult is absent");
 
   const scanResp = await postJson("/api/machine-review/scan", scanBody);
-  checkScanShape(scanResp.data, "title");
-  console.log("[PASS] /api/machine-review/scan shape is valid and field/explain checks passed");
+  checkScanShape(scanResp.data, { expectedField: "title", expectJobId: true });
+  console.log("[PASS] /api/machine-review/scan default contract is valid");
+
+  const scanDryRunResp = await postJson("/api/machine-review/scan?dryRun=true", scanBody);
+  checkScanShape(scanDryRunResp.data, { expectedField: "title", expectJobId: false });
+  console.log("[PASS] /api/machine-review/scan?dryRun=true contract is valid");
+
+  const scanLegacyResp = await postJson("/api/machine-review/scan?includeLegacy=1", scanBody);
+  checkScanShape(scanLegacyResp.data, { expectedField: "title", expectJobId: true });
+  checkScanLegacyMeta(scanLegacyResp.data);
+  console.log("[PASS] /api/machine-review/scan?includeLegacy=1 returns meta.legacy");
 
   if (!AUTH_TOKEN) {
     console.log("[SKIP] Platform /scan skipped: AUTH_TOKEN not provided");
@@ -105,8 +138,8 @@ async function main() {
     console.log(`[SKIP] Platform /scan returned ${platformResp.status}: ${JSON.stringify(platformResp.data)}`);
     return;
   }
-  checkScanShape(platformResp.data, "title");
-  console.log("[PASS] /api/platform-machine-review/scan shape is valid");
+  checkScanShape(platformResp.data, { expectedField: "title", expectJobId: true });
+  console.log("[PASS] /api/platform-machine-review/scan default contract is valid");
 }
 
 main().catch((error) => {

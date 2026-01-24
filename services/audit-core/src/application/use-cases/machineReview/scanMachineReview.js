@@ -67,11 +67,11 @@ function buildCategorySummary(findings) {
 export async function scanMachineReview({ deps, req }) {
   const { taskId, segments, ruleVersion, model, triggeredBy } = req.body || {};
   if (!taskId || !Array.isArray(segments)) {
-    return { status: 400, error: "taskId and segments are required" };
+    return { status: 400, body: { error: "taskId and segments are required" } };
   }
 
   const task = await deps.taskRepo.findTaskById({ id: Number(taskId) });
-  if (!task) return { status: 404, error: "task not found" };
+  if (!task) return { status: 404, body: { error: "task not found" } };
 
   const entitlement = req.user?.tenantId
     ? await deps.tenantEntitlementRepo.findByTenantAndFeature({
@@ -82,23 +82,25 @@ export async function scanMachineReview({ deps, req }) {
 
   if (entitlement) {
     if (!entitlement.enabled) {
-      return { status: 403, error: "machine review disabled" };
+      return { status: 403, body: { error: "machine review disabled" } };
     }
     if (entitlement.quota > 0 && entitlement.usedCount >= entitlement.quota) {
-      return { status: 403, error: "machine review quota exceeded" };
+      return { status: 403, body: { error: "machine review quota exceeded" } };
     }
   } else {
     const config = await ensureConfig(deps);
     if (!config.enabled) {
-      return { status: 403, error: "machine review disabled" };
+      return { status: 403, body: { error: "machine review disabled" } };
     }
     if (config.quota > 0 && config.usedCount >= config.quota) {
-      return { status: 403, error: "machine review quota exceeded" };
+      return { status: 403, body: { error: "machine review quota exceeded" } };
     }
   }
 
   const tenantId = req.user?.tenantId || null;
   const tenantCode = String(req.user?.tenantCode || "");
+  const dryRun = String(req.query?.dryRun || "").toLowerCase() === "true";
+  const includeLegacy = String(req.query?.includeLegacy || "") === "1";
   const matrixEnabled = String(process.env.FEATURE_SENSITIVE_MATRIX || "").toLowerCase() === "true";
   const requestedRuleVersion = ruleVersion ? String(ruleVersion) : null;
   let effectiveRuleVersion = requestedRuleVersion;
@@ -112,16 +114,18 @@ export async function scanMachineReview({ deps, req }) {
   const tenantPatterns = await loadTenantPatternData(tenantId);
   const patternSnapshot = computePatternsSnapshot(tenantPatterns);
 
-  const job = await deps.machineReviewJobWriteRepo.createJob({
-    data: {
-      taskId: task.id,
-      status: "RUNNING",
-      triggeredBy: triggeredBy ? String(triggeredBy) : req.user.id,
-      ruleVersion: effectiveRuleVersion,
-      model: model ? String(model) : null,
-      startedAt: new Date(),
-    },
-  });
+  const job = dryRun
+    ? null
+    : await deps.machineReviewJobWriteRepo.createJob({
+        data: {
+          taskId: task.id,
+          status: "RUNNING",
+          triggeredBy: triggeredBy ? String(triggeredBy) : req.user.id,
+          ruleVersion: effectiveRuleVersion,
+          model: model ? String(model) : null,
+          startedAt: new Date(),
+        },
+      });
 
   try {
     const useMatrix = matrixEnabled && matrixGroups.length > 0;
@@ -145,35 +149,39 @@ export async function scanMachineReview({ deps, req }) {
       options: { mode: useMatrix ? "matrix" : "terms" },
     });
 
-    const findings = scanResult.hits
-      .map((hit) => toFindingFromHit({ hit, jobId: job.id, taskId: task.id, useMatrix }))
-      .filter((finding) => finding.term);
+    const findings = job
+      ? scanResult.hits
+          .map((hit) => toFindingFromHit({ hit, jobId: job.id, taskId: task.id, useMatrix }))
+          .filter((finding) => finding.term)
+      : [];
 
     const summary = {
-      totalHits: findings.length,
-      categories: buildCategorySummary(findings),
+      totalHits: scanResult.hits.length,
+      categories: job ? buildCategorySummary(findings) : {},
     };
 
-    for (let index = 0; index < segments.length; index += 1) {
-      const segment = segments[index];
-      if (tenantPatterns.length === 0) continue;
-      const matched = matchTenantPatterns({
-        segments: [segment],
-        tenantPatterns,
-        jobId: job.id,
-        taskId: task.id,
-        baseIndex: index,
-      });
-      if (matched.findings.length > 0) {
-        findings.push(...matched.findings);
-        summary.totalHits += matched.summary.totalHits;
-        Object.entries(matched.summary.categories).forEach(([tag, count]) => {
-          summary.categories[tag] = (summary.categories[tag] || 0) + count;
+    if (job) {
+      for (let index = 0; index < segments.length; index += 1) {
+        const segment = segments[index];
+        if (tenantPatterns.length === 0) continue;
+        const matched = matchTenantPatterns({
+          segments: [segment],
+          tenantPatterns,
+          jobId: job.id,
+          taskId: task.id,
+          baseIndex: index,
         });
+        if (matched.findings.length > 0) {
+          findings.push(...matched.findings);
+          summary.totalHits += matched.summary.totalHits;
+          Object.entries(matched.summary.categories).forEach(([tag, count]) => {
+            summary.categories[tag] = (summary.categories[tag] || 0) + count;
+          });
+        }
       }
     }
 
-    if (findings.length > 0) {
+    if (job && findings.length > 0) {
       await deps.machineReviewFindingWriteRepo.createManyFindings({ data: findings });
 
       const signals = findings.map((f) => ({
@@ -224,70 +232,88 @@ export async function scanMachineReview({ deps, req }) {
       context: {
         patternSnapshot,
         engineVersion: "tenant-pattern-v1",
+        dryRun,
       },
     };
 
-    await deps.machineReviewJobWriteRepo.updateJob({
-      id: job.id,
-      data: {
-        status: "DONE",
-        finishedAt: new Date(),
-        summary: JSON.stringify(summaryPayload),
-      },
-    });
-
-    const machineResult = normalizeMachineResult(summary.totalHits || 0);
-    await deps.taskRepo.updateTask({
-      id: task.id,
-      data: { machineResult },
-    });
-
-    let usageId = null;
-    if (entitlement) {
-      usageId = await deps.meteringService.recordUsage({
-        req,
-        serviceName: "MACHINE_REVIEW",
-        mode: "run",
-      });
-    } else {
-      const config = await ensureConfig(deps);
-      await deps.machineReviewConfigRepo.updateById({
-        id: config.id,
-        data: { usedCount: config.usedCount + 1 },
-      });
-      usageId = await deps.meteringService.recordUsage({
-        req,
-        serviceName: "MACHINE_REVIEW",
-        mode: "run",
+    if (job) {
+      await deps.machineReviewJobWriteRepo.updateJob({
+        id: job.id,
+        data: {
+          status: "DONE",
+          finishedAt: new Date(),
+          summary: JSON.stringify(summaryPayload),
+        },
       });
     }
 
-    return {
+    const machineResult = normalizeMachineResult(summary.totalHits || 0);
+    if (job) {
+      await deps.taskRepo.updateTask({
+        id: task.id,
+        data: { machineResult },
+      });
+    }
+
+    let usageId = null;
+    if (job) {
+      if (entitlement) {
+        usageId = await deps.meteringService.recordUsage({
+          req,
+          serviceName: "MACHINE_REVIEW",
+          mode: "run",
+        });
+      } else {
+        const config = await ensureConfig(deps);
+        await deps.machineReviewConfigRepo.updateById({
+          id: config.id,
+          data: { usedCount: config.usedCount + 1 },
+        });
+        usageId = await deps.meteringService.recordUsage({
+          req,
+          serviceName: "MACHINE_REVIEW",
+          mode: "run",
+        });
+      }
+    }
+
+    const body = {
       ok: true,
-      jobId: job.id,
+      jobId: job?.id ?? null,
       taskId: task.id,
       provider: scanResult.provider,
       configVersion: scanResult.configVersion,
       scanResult,
-      summary: summaryPayload,
-      machineResult,
-      usageId,
     };
+    if (includeLegacy) {
+      body.meta = {
+        usageId,
+        dryRun,
+        legacy: {
+          summary: summaryPayload,
+          machineResult,
+        },
+      };
+    }
+
+    return { status: 200, body };
   } catch (error) {
-    await deps.machineReviewJobWriteRepo.updateJob({
-      id: job.id,
-      data: {
-        status: "FAILED",
-        finishedAt: new Date(),
-        error: String(error?.message || error),
-      },
-    });
+    if (job) {
+      await deps.machineReviewJobWriteRepo.updateJob({
+        id: job.id,
+        data: {
+          status: "FAILED",
+          finishedAt: new Date(),
+          error: String(error?.message || error),
+        },
+      });
 
-    await deps.taskRepo.updateTask({
-      id: task.id,
-      data: { machineResult: "GRAY_2" },
-    });
+      await deps.taskRepo.updateTask({
+        id: task.id,
+        data: { machineResult: "GRAY_2" },
+      });
+    }
 
-    return { status: 500, error: String(error?.message || error) };
+    return { status: 500, body: { error: String(error?.message || error) } };
   }
 }
