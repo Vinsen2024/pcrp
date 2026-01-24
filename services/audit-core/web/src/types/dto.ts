@@ -100,6 +100,43 @@ export type MachineReviewConfig = {
   updatedAt: string
 }
 
+export type SensitiveLevel = 'HIGH' | 'MEDIUM' | 'LOW'
+
+export type SensitiveLibraryTermItem = {
+  id: number
+  term: string
+  language?: string | null
+  category: string
+  level: SensitiveLevel
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type SensitiveLibraryCooccurrenceItem = {
+  id: number
+  anchor: string
+  companions: string[]
+  slop: number
+  level: SensitiveLevel
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type SensitiveLibraryReleaseItem = {
+  id: number
+  status: 'draft' | 'published' | string
+  configVersion?: string | null
+  publishedAt?: string | null
+  publishedById?: number | null
+  publishedByName?: string | null
+  createdAt: string
+  updatedAt: string
+  terms?: SensitiveLibraryTermItem[]
+  cooccurrences?: SensitiveLibraryCooccurrenceItem[]
+}
+
 export type AiConfig = {
   apiUrl: string
   apiKey: string

@@ -1,0 +1,285 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
+import type { Paged, SensitiveLevel, SensitiveLibraryCooccurrenceItem } from '../../../types/dto'
+
+const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
+
+const emptyForm = {
+  anchor: '',
+  companionsText: '',
+  slop: '',
+  level: 'MEDIUM' as SensitiveLevel,
+  enabled: true,
+}
+
+type CooccurrenceResponse = Paged<SensitiveLibraryCooccurrenceItem> & { ok: true }
+
+function companionsToText(companions: string[]) {
+  return companions.join('\n')
+}
+
+export function SensitiveCooccurrencePage() {
+  const [data, setData] = useState<CooccurrenceResponse | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
+  const [ok, setOk] = useState('')
+
+  const [page, setPage] = useState(1)
+  const [query, setQuery] = useState('')
+  const [enabled, setEnabled] = useState('')
+
+  const [form, setForm] = useState(emptyForm)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
+
+  async function load(targetPage = page) {
+    setLoading(true)
+    setErr('')
+    try {
+      const params = new URLSearchParams()
+      params.set('page', String(targetPage))
+      params.set('pageSize', '20')
+      if (query.trim()) params.set('query', query.trim())
+      if (enabled) params.set('enabled', enabled)
+      const resp = await apiGet<CooccurrenceResponse>(`/api/admin/sensitive/cooccurrence?${params.toString()}`)
+      setData(resp)
+      setPage(resp.page)
+    } catch (error: any) {
+      setErr(error?.message || '加载失败')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load(1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  function startEdit(item: SensitiveLibraryCooccurrenceItem) {
+    setEditingId(item.id)
+    setForm({
+      anchor: item.anchor,
+      companionsText: companionsToText(item.companions),
+      slop: String(item.slop ?? 60),
+      level: item.level,
+      enabled: item.enabled,
+    })
+    setOk('')
+    setErr('')
+  }
+
+  function resetForm() {
+    setEditingId(null)
+    setForm(emptyForm)
+  }
+
+  async function save() {
+    const anchor = form.anchor.trim()
+    const companions = form.companionsText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+
+    if (!anchor || companions.length === 0) {
+      setErr('请填写 anchor 与 companions（多行）')
+      return
+    }
+
+    const slopValue = form.slop.trim() ? Number(form.slop) : undefined
+    const payload = {
+      anchor,
+      companions,
+      slop: Number.isFinite(slopValue as number) ? slopValue : undefined,
+      level: form.level,
+      enabled: form.enabled,
+    }
+
+    setSaving(true)
+    setErr('')
+    setOk('')
+    try {
+      if (editingId) {
+        await apiPut(`/api/admin/sensitive/cooccurrence/${editingId}`, payload)
+        setOk('组合要素已更新')
+      } else {
+        await apiPost('/api/admin/sensitive/cooccurrence', payload)
+        setOk('组合要素已新增')
+      }
+      resetForm()
+      await load(page)
+    } catch (error: any) {
+      setErr(error?.message || '保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function toggleEnabled(item: SensitiveLibraryCooccurrenceItem) {
+    setErr('')
+    setOk('')
+    try {
+      await apiPatch(`/api/admin/sensitive/cooccurrence/${item.id}/enabled`, { enabled: !item.enabled })
+      setOk(item.enabled ? '已停用' : '已启用')
+      await load(page)
+    } catch (error: any) {
+      setErr(error?.message || '操作失败')
+    }
+  }
+
+  return (
+    <div>
+      <div className="pageHeader">
+        <div>
+          <div className="title">敏感要素库 · 组合要素</div>
+          <div className="small">anchor 与 companions 强区分展示，触发条件可一眼识别。</div>
+        </div>
+        <div className="row">
+          <button onClick={() => load(page)}>刷新</button>
+        </div>
+      </div>
+
+      {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
+      {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
+
+      <div className="card">
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <input placeholder="搜索 anchor" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <select value={enabled} onChange={(e) => setEnabled(e.target.value)}>
+            <option value="">全部状态</option>
+            <option value="true">启用</option>
+            <option value="false">停用</option>
+          </select>
+          <button className="primary" onClick={() => load(1)}>筛选</button>
+          <button
+            onClick={() => {
+              setQuery('')
+              setEnabled('')
+              load(1)
+            }}
+          >
+            重置
+          </button>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="sectionTitle">新增 / 编辑</div>
+        <div className="grid2" style={{ marginTop: 10 }}>
+          <div>
+            <div className="small">Anchor</div>
+            <input
+              placeholder="anchor"
+              value={form.anchor}
+              onChange={(e) => setForm((prev) => ({ ...prev, anchor: e.target.value }))}
+            />
+          </div>
+          <div>
+            <div className="small">Slop（默认 60，可留空）</div>
+            <input
+              type="number"
+              min={0}
+              placeholder="60"
+              value={form.slop}
+              onChange={(e) => setForm((prev) => ({ ...prev, slop: e.target.value }))}
+            />
+          </div>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <div className="small">Companions（多行，每行一个）</div>
+            <textarea
+              rows={6}
+              placeholder={'companion A\ncompanion B'}
+              value={form.companionsText}
+              onChange={(e) => setForm((prev) => ({ ...prev, companionsText: e.target.value }))}
+            />
+          </div>
+          <div>
+            <div className="small">Level</div>
+            <select
+              value={form.level}
+              onChange={(e) => setForm((prev) => ({ ...prev, level: e.target.value as SensitiveLevel }))}
+            >
+              {LEVEL_OPTIONS.map((level) => (
+                <option key={level} value={level}>{level}</option>
+              ))}
+            </select>
+          </div>
+          <div className="row" style={{ alignItems: 'flex-end', gap: 12 }}>
+            <label className="row" style={{ gap: 6 }}>
+              <input
+                type="checkbox"
+                checked={form.enabled}
+                onChange={(e) => setForm((prev) => ({ ...prev, enabled: e.target.checked }))}
+              />
+              <span>启用</span>
+            </label>
+            <button className="primary" disabled={saving} onClick={save}>{saving ? '保存中…' : editingId ? '更新' : '新增'}</button>
+            {editingId && <button onClick={resetForm}>取消编辑</button>}
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="sectionTitle">触发条件列表</div>
+        {loading && <div className="small" style={{ marginTop: 8 }}>加载中…</div>}
+        <table style={{ marginTop: 10 }}>
+          <thead>
+            <tr>
+              <th style={{ width: 80 }}>ID</th>
+              <th style={{ width: 220 }}>Anchor</th>
+              <th>Companions</th>
+              <th style={{ width: 90 }}>Slop</th>
+              <th style={{ width: 120 }}>Level</th>
+              <th style={{ width: 120 }}>状态</th>
+              <th style={{ width: 200 }}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data?.items.map((item) => (
+              <tr key={item.id}>
+                <td>{item.id}</td>
+                <td>
+                  <div style={{ fontWeight: 800 }}>{item.anchor}</div>
+                  <div className="small">anchor</div>
+                </td>
+                <td>
+                  <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                    {item.companions.map((companion) => (
+                      <span key={`${item.id}-${companion}`} className="badge">{companion}</span>
+                    ))}
+                  </div>
+                </td>
+                <td>{item.slop ?? 60}</td>
+                <td><span className="badge">{item.level}</span></td>
+                <td><span className="badge">{item.enabled ? '启用' : '停用'}</span></td>
+                <td>
+                  <div className="row" style={{ gap: 8 }}>
+                    <button onClick={() => startEdit(item)}>编辑</button>
+                    <button onClick={() => toggleEnabled(item)}>{item.enabled ? '停用' : '启用'}</button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {!loading && data && data.items.length === 0 && (
+              <tr>
+                <td colSpan={7} style={{ padding: 16 }}>
+                  <div className="small">暂无数据。</div>
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+
+        <div className="row" style={{ marginTop: 12, justifyContent: 'flex-end', gap: 8 }}>
+          <button disabled={page <= 1} onClick={() => load(page - 1)}>上一页</button>
+          <span className="small">第 {page} / {totalPages} 页</span>
+          <button disabled={page >= totalPages} onClick={() => load(page + 1)}>下一页</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default SensitiveCooccurrencePage

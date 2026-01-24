@@ -14,6 +14,7 @@ import {
 } from "../../../domain/machineReview/scanCore.js";
 import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
 import { ensureConfig, resolveMatrixRules } from "./helpers.js";
+import { resolveSensitiveLibrarySnapshot } from "./sensitiveLibrarySnapshot.js";
 
 const IDEMPOTENCY_WINDOW_MS = 10 * 60 * 1000;
 
@@ -305,15 +306,23 @@ export async function scanMachineReview({ deps, req }) {
   const patternSnapshot = computePatternsSnapshot(tenantPatterns);
 
   const useMatrix = matrixEnabled && matrixGroups.length > 0;
-  const terms = useMatrix ? [] : await deps.sensitiveTermRepo.listEnabledTerms();
+  const sensitiveSnapshot = useMatrix
+    ? { configVersion: effectiveRuleVersion, terms: [], cooccurrences: [], source: "matrix", publishedAt: null }
+    : await resolveSensitiveLibrarySnapshot(deps);
+  if (!effectiveRuleVersion && sensitiveSnapshot.configVersion) {
+    effectiveRuleVersion = sensitiveSnapshot.configVersion;
+  }
 
   const rulesSnapshot = {
-    configVersion: effectiveRuleVersion,
+    configVersion: useMatrix ? effectiveRuleVersion : sensitiveSnapshot.configVersion,
     matrixGroups,
-    terms,
+    terms: sensitiveSnapshot.terms,
+    cooccurrences: sensitiveSnapshot.cooccurrences,
     meta: {
       mode: useMatrix ? "matrix" : "terms",
       matrixScope: matrixRules?.scope || null,
+      sensitiveSource: sensitiveSnapshot.source,
+      sensitivePublishedAt: sensitiveSnapshot.publishedAt,
       dryRun,
     },
   };

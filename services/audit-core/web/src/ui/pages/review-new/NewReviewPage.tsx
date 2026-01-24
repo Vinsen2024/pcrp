@@ -25,10 +25,12 @@ type ScanHit = {
 
 type ScanResult = {
   hits: ScanHit[]
+  configVersion?: string | null
 }
 
 type ScanResponse = {
   ok: true
+  configVersion?: string | null
   scanResult: ScanResult
 }
 
@@ -716,6 +718,7 @@ export function NewReviewPage() {
   const [task, setTask] = useState<TaskItem | null>(null)
   const [taskErr, setTaskErr] = useState<string | null>(null)
   const [scanHits, setScanHits] = useState<ScanHit[]>([])
+  const [scanConfigVersion, setScanConfigVersion] = useState<string | null>(null)
   const [scanErr, setScanErr] = useState<string | null>(null)
   const [taskAssets, setTaskAssets] = useState<BookAsset[]>([])
   const [bookAssets, setBookAssets] = useState<BookAsset[]>([])
@@ -789,8 +792,10 @@ export function NewReviewPage() {
           segments,
         })
         setScanHits(resp.scanResult.hits)
+        setScanConfigVersion(resp.configVersion ?? resp.scanResult.configVersion ?? null)
         setScanErr(null)
       } catch (error) {
+        setScanConfigVersion(null)
         setScanErr(error instanceof Error ? error.message : '机审加载失败')
       }
     }
@@ -873,6 +878,9 @@ export function NewReviewPage() {
 
           <section className="review-section">
             <div className="section-title">文本机审命中（ScanResult.hits）</div>
+            <div className="small" style={{ marginBottom: 6 }}>
+              configVersion：{scanConfigVersion || '未发布'}
+            </div>
             {scanErr && <div className="small page-error">{scanErr}</div>}
             <div className="scan-hit-list">
               {scanHits.map((hit, index) => (

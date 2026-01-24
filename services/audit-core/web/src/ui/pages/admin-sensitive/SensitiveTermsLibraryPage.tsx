@@ -1,0 +1,251 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
+import type { Paged, SensitiveLevel, SensitiveLibraryTermItem } from '../../../types/dto'
+
+const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
+
+const emptyForm = {
+  term: '',
+  language: 'EN',
+  category: '',
+  level: 'MEDIUM' as SensitiveLevel,
+  enabled: true,
+}
+
+type TermsResponse = Paged<SensitiveLibraryTermItem> & { ok: true }
+
+export function SensitiveTermsLibraryPage() {
+  const [data, setData] = useState<TermsResponse | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
+  const [ok, setOk] = useState('')
+
+  const [page, setPage] = useState(1)
+  const [query, setQuery] = useState('')
+  const [enabled, setEnabled] = useState('')
+
+  const [form, setForm] = useState(emptyForm)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
+
+  async function load(targetPage = page) {
+    setLoading(true)
+    setErr('')
+    try {
+      const params = new URLSearchParams()
+      params.set('page', String(targetPage))
+      params.set('pageSize', '20')
+      if (query.trim()) params.set('query', query.trim())
+      if (enabled) params.set('enabled', enabled)
+      const resp = await apiGet<TermsResponse>(`/api/admin/sensitive/terms?${params.toString()}`)
+      setData(resp)
+      setPage(resp.page)
+    } catch (error: any) {
+      setErr(error?.message || '加载失败')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load(1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  function startEdit(item: SensitiveLibraryTermItem) {
+    setEditingId(item.id)
+    setForm({
+      term: item.term,
+      language: item.language || 'EN',
+      category: item.category,
+      level: item.level,
+      enabled: item.enabled,
+    })
+    setOk('')
+    setErr('')
+  }
+
+  function resetForm() {
+    setEditingId(null)
+    setForm(emptyForm)
+  }
+
+  async function save() {
+    const payload = {
+      term: form.term.trim(),
+      language: form.language.trim() || 'EN',
+      category: form.category.trim(),
+      level: form.level,
+      enabled: form.enabled,
+    }
+    if (!payload.term || !payload.category) {
+      setErr('请填写 term 与 category')
+      return
+    }
+    setSaving(true)
+    setErr('')
+    setOk('')
+    try {
+      if (editingId) {
+        await apiPut(`/api/admin/sensitive/terms/${editingId}`, payload)
+        setOk('要素已更新')
+      } else {
+        await apiPost('/api/admin/sensitive/terms', payload)
+        setOk('要素已新增')
+      }
+      resetForm()
+      await load(page)
+    } catch (error: any) {
+      setErr(error?.message || '保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function toggleEnabled(item: SensitiveLibraryTermItem) {
+    setErr('')
+    setOk('')
+    try {
+      await apiPatch(`/api/admin/sensitive/terms/${item.id}/enabled`, { enabled: !item.enabled })
+      setOk(item.enabled ? '已停用' : '已启用')
+      await load(page)
+    } catch (error: any) {
+      setErr(error?.message || '操作失败')
+    }
+  }
+
+  return (
+    <div>
+      <div className="pageHeader">
+        <div>
+          <div className="title">敏感要素库 · 单词要素</div>
+          <div className="small">为 scan 提供可维护、可发布、可回滚的词级配置来源。</div>
+        </div>
+        <div className="row">
+          <button onClick={() => load(page)}>刷新</button>
+        </div>
+      </div>
+
+      {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
+      {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
+
+      <div className="card">
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <input placeholder="搜索 term" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <select value={enabled} onChange={(e) => setEnabled(e.target.value)}>
+            <option value="">全部状态</option>
+            <option value="true">启用</option>
+            <option value="false">停用</option>
+          </select>
+          <button className="primary" onClick={() => load(1)}>筛选</button>
+          <button
+            onClick={() => {
+              setQuery('')
+              setEnabled('')
+              load(1)
+            }}
+          >
+            重置
+          </button>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="sectionTitle">新增 / 编辑</div>
+        <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
+          <input
+            style={{ width: 220 }}
+            placeholder="term"
+            value={form.term}
+            onChange={(e) => setForm((prev) => ({ ...prev, term: e.target.value }))}
+          />
+          <input
+            style={{ width: 120 }}
+            placeholder="language"
+            value={form.language}
+            onChange={(e) => setForm((prev) => ({ ...prev, language: e.target.value }))}
+          />
+          <input
+            style={{ width: 160 }}
+            placeholder="category"
+            value={form.category}
+            onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value }))}
+          />
+          <select
+            value={form.level}
+            onChange={(e) => setForm((prev) => ({ ...prev, level: e.target.value as SensitiveLevel }))}
+          >
+            {LEVEL_OPTIONS.map((level) => (
+              <option key={level} value={level}>{level}</option>
+            ))}
+          </select>
+          <label className="row" style={{ gap: 6 }}>
+            <input
+              type="checkbox"
+              checked={form.enabled}
+              onChange={(e) => setForm((prev) => ({ ...prev, enabled: e.target.checked }))}
+            />
+            <span>启用</span>
+          </label>
+          <button className="primary" disabled={saving} onClick={save}>{saving ? '保存中…' : editingId ? '更新' : '新增'}</button>
+          {editingId && <button onClick={resetForm}>取消编辑</button>}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="sectionTitle">要素列表</div>
+        {loading && <div className="small" style={{ marginTop: 8 }}>加载中…</div>}
+        <table style={{ marginTop: 10 }}>
+          <thead>
+            <tr>
+              <th style={{ width: 80 }}>ID</th>
+              <th>Term</th>
+              <th style={{ width: 100 }}>Lang</th>
+              <th style={{ width: 160 }}>Category</th>
+              <th style={{ width: 120 }}>Level</th>
+              <th style={{ width: 120 }}>状态</th>
+              <th style={{ width: 200 }}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data?.items.map((item) => (
+              <tr key={item.id}>
+                <td>{item.id}</td>
+                <td style={{ fontWeight: 700 }}>{item.term}</td>
+                <td>{item.language || 'EN'}</td>
+                <td>{item.category}</td>
+                <td><span className="badge">{item.level}</span></td>
+                <td>
+                  <span className="badge">{item.enabled ? '启用' : '停用'}</span>
+                </td>
+                <td>
+                  <div className="row" style={{ gap: 8 }}>
+                    <button onClick={() => startEdit(item)}>编辑</button>
+                    <button onClick={() => toggleEnabled(item)}>{item.enabled ? '停用' : '启用'}</button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {!loading && data && data.items.length === 0 && (
+              <tr>
+                <td colSpan={7} style={{ padding: 16 }}>
+                  <div className="small">暂无数据。</div>
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+
+        <div className="row" style={{ marginTop: 12, justifyContent: 'flex-end', gap: 8 }}>
+          <button disabled={page <= 1} onClick={() => load(page - 1)}>上一页</button>
+          <span className="small">第 {page} / {totalPages} 页</span>
+          <button disabled={page >= totalPages} onClick={() => load(page + 1)}>下一页</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default SensitiveTermsLibraryPage

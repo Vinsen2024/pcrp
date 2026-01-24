@@ -7,6 +7,7 @@ import {
 import { scanMachineReview } from "../../../domain/machineReview/scanCore.js";
 import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
 import { ensureConfig, resolveMatrixRules } from "./helpers.js";
+import { resolveSensitiveLibrarySnapshot } from "./sensitiveLibrarySnapshot.js";
 
 function toFindingFromHit({ hit, jobId, taskId, useMatrix }) {
   const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
@@ -125,15 +126,29 @@ export async function runMachineReview({ deps, req }) {
 
   try {
     const useMatrix = matrixEnabled && matrixGroups.length > 0;
-    const terms = useMatrix ? [] : await deps.sensitiveTermRepo.listEnabledTerms();
+    const sensitiveSnapshot = useMatrix
+      ? { configVersion: effectiveRuleVersion, terms: [], cooccurrences: [], source: "matrix", publishedAt: null }
+      : await resolveSensitiveLibrarySnapshot(deps);
+    if (!effectiveRuleVersion && sensitiveSnapshot.configVersion) {
+      effectiveRuleVersion = sensitiveSnapshot.configVersion;
+    }
+    if (job.ruleVersion !== effectiveRuleVersion) {
+      await deps.machineReviewJobWriteRepo.updateJob({
+        id: job.id,
+        data: { ruleVersion: effectiveRuleVersion },
+      });
+    }
 
     const rulesSnapshot = {
-      configVersion: effectiveRuleVersion,
+      configVersion: useMatrix ? effectiveRuleVersion : sensitiveSnapshot.configVersion,
       matrixGroups,
-      terms,
+      terms: sensitiveSnapshot.terms,
+      cooccurrences: sensitiveSnapshot.cooccurrences,
       meta: {
         mode: useMatrix ? "matrix" : "terms",
         matrixScope: matrixRules?.scope || null,
+        sensitiveSource: sensitiveSnapshot.source,
+        sensitivePublishedAt: sensitiveSnapshot.publishedAt,
       },
     };
 

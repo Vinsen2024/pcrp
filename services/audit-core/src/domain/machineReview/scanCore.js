@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import {
   buildContext,
+  buildMatrixRegex,
   buildMatrixPatterns,
   buildVariantRegex,
 } from "./rules.js";
@@ -106,6 +107,7 @@ function scanSingleTerms({ result, segments, terms }) {
   const compiledTerms = terms.map((t) => ({
     term: t.term,
     category: t.category,
+    level: t.level || null,
     regex: buildVariantRegex(t.term),
   }));
 
@@ -141,12 +143,91 @@ function scanSingleTerms({ result, segments, terms }) {
             paragraph: segment.paragraph,
           },
         });
+        hit.level = item.level;
         if (matchText.toLowerCase() !== String(item.term).toLowerCase()) {
           hit.termCompanions = [matchText];
         }
         pushHit(result, hit);
         match = item.regex.exec(text);
       }
+    });
+  });
+}
+
+function distanceBetween(a, b) {
+  if (!a || !b) return Number.POSITIVE_INFINITY;
+  if (a.end <= b.start) return Math.max(0, b.start - a.end);
+  if (b.end <= a.start) return Math.max(0, a.start - b.end);
+  return 0;
+}
+
+function buildSpan(a, b) {
+  return {
+    start: Math.min(a.start, b.start),
+    end: Math.max(a.end, b.end),
+  };
+}
+
+function scanCooccurrences({ result, segments, cooccurrences }) {
+  if (!cooccurrences.length) return;
+  const compiled = cooccurrences.flatMap((rule) => {
+    if (!rule?.enabled) return [];
+    if (!rule?.anchor || !Array.isArray(rule?.companions) || rule.companions.length === 0) {
+      return [];
+    }
+    const slop = Number.isFinite(Number(rule.slop)) ? Number(rule.slop) : 60;
+    return rule.companions.map((companion) => ({
+      anchor: String(rule.anchor),
+      companion: String(companion),
+      slop,
+      level: rule.level || null,
+      regexes: buildMatrixRegex(String(rule.anchor), String(companion), slop),
+    }));
+  });
+
+  segments.forEach((segment) => {
+    const text = segment.text;
+    if (!text) return;
+
+    compiled.forEach((pattern) => {
+      const anchorHits = findOccurrences(text, pattern.anchor);
+      const companionHits = findOccurrences(text, pattern.companion);
+      if (!anchorHits.length || !companionHits.length) return;
+
+      anchorHits.forEach((anchorHit) => {
+        companionHits.forEach((companionHit) => {
+          const gap = distanceBetween(anchorHit, companionHit);
+          if (gap > pattern.slop) return;
+          const span = buildSpan(anchorHit, companionHit);
+          const snippet = buildContext(text, span.start, span.end - span.start, 20);
+          const explain = {
+            slop: pattern.slop,
+            segmentIndex: segment.segmentIndex,
+            evidence: {
+              anchor: pattern.anchor,
+              companion: pattern.companion,
+              gap,
+            },
+          };
+          const hit = createBaseHit({
+            type: SCAN_HIT_TYPE.COMPOSITE,
+            termMain: pattern.anchor,
+            span,
+            snippet,
+            explain,
+            location: {
+              source: segment.source,
+              field: segment.field,
+              chapter: segment.chapter,
+              page: segment.page,
+              paragraph: segment.paragraph,
+            },
+          });
+          hit.level = pattern.level;
+          hit.termCompanions = [pattern.companion];
+          pushHit(result, hit);
+        });
+      });
     });
   });
 }
@@ -309,6 +390,7 @@ export function scanMachineReview({
 
   const snapshot = rulesSnapshot || {};
   const matrixGroups = Array.isArray(snapshot.matrixGroups) ? snapshot.matrixGroups : [];
+  const cooccurrences = Array.isArray(snapshot.cooccurrences) ? snapshot.cooccurrences : [];
   const terms = Array.isArray(snapshot.terms) ? snapshot.terms : [];
 
   if (normalizedProvider === SCAN_PROVIDER.PLATFORM) {
@@ -319,6 +401,7 @@ export function scanMachineReview({
     if (useMatrix) {
       scanMatrixPatterns({ result, segments: normalizedSegments, matrixGroups });
     } else {
+      scanCooccurrences({ result, segments: normalizedSegments, cooccurrences });
       scanSingleTerms({ result, segments: normalizedSegments, terms });
     }
   }
