@@ -15,6 +15,7 @@ import { AccountManagementPage } from './ui/pages/AccountManagementPage'
 import { PlatformRiskFactorsPage, UserSensitiveElementsPage } from './ui/pages/RiskFactorsPage'
 import { ExtensionsPanelPage } from './ui/pages/ExtensionsPanelPage'
 import { NewReviewPage } from './ui/pages/review-new/NewReviewPage'
+import { AssessmentPlaygroundPage } from './ui/pages/review-new/AssessmentPlaygroundPage'
 import { RequireAuth } from './router/RequireAuth'
 import { RequireOps } from './router/RequireOps'
 import { RequireTenantUser } from './router/RequireTenantUser'
@@ -22,6 +23,28 @@ import { RequireTenantUser } from './router/RequireTenantUser'
 function LegacyReviewRedirect() {
   const { taskId } = useParams()
   return <Navigate to={`/app/review/${taskId}`} replace />
+}
+
+function isDevLikeEnv() {
+  if (typeof import.meta === 'undefined') return false
+  return Boolean(import.meta.env?.DEV) || ['development', 'test'].includes(String(import.meta.env?.MODE || ''))
+}
+
+function isAssessmentEnabled() {
+  const envEnabled = typeof process !== 'undefined' && process.env?.ENABLE_ASSESSMENT === '1'
+  const storageEnabled =
+    typeof window !== 'undefined' && window.localStorage.getItem('ENABLE_ASSESSMENT') === '1'
+  return Boolean(envEnabled || storageEnabled)
+}
+
+function AssessmentRouteGuard({ children }: { children: React.ReactElement }) {
+  if (isAssessmentEnabled()) return children
+  return <Navigate to="/app/order" replace />
+}
+
+function AssessmentPlaygroundGuard({ children }: { children: React.ReactElement }) {
+  if (isDevLikeEnv()) return children
+  return <Navigate to="/app/order" replace />
 }
 
 export function AppRouter() {
@@ -40,7 +63,24 @@ export function AppRouter() {
             <Route path="order" element={<OrderPage />} />
             <Route path="physical" element={<PhysicalPage />} />
             <Route path="review/:taskId" element={<ReviewPage />} />
-            <Route path="review/tasks/:taskId/new" element={<NewReviewPage />} />
+            <Route
+              path="review/tasks/:taskId/assessment"
+              element={
+                <AssessmentRouteGuard>
+                  <NewReviewPage />
+                </AssessmentRouteGuard>
+              }
+            />
+            <Route path="review/tasks/:taskId/new" element={<Navigate to="../assessment" replace />} />
+            <Route path="review/tasks/:taskId/v2" element={<Navigate to="../assessment" replace />} />
+            <Route
+              path="review/assessment-playground"
+              element={
+                <AssessmentPlaygroundGuard>
+                  <AssessmentPlaygroundPage />
+                </AssessmentPlaygroundGuard>
+              }
+            />
             <Route path="sensitive-elements" element={<Navigate to="/app/sensitive-elements/content" replace />} />
             <Route path="sensitive-elements/:section" element={<UserSensitiveElementsPage />} />
             <Route path="account" element={<AccountManagementPage />} />

@@ -7,6 +7,10 @@ import { EditRecordModal } from '../review/EditRecordModal'
 
 type Tab = 'PENDING' | 'DONE'
 
+const ENABLE_ASSESSMENT =
+  (typeof process !== 'undefined' && process.env?.ENABLE_ASSESSMENT === '1') ||
+  (typeof window !== 'undefined' && window.localStorage.getItem('ENABLE_ASSESSMENT') === '1')
+
 export function OrderPage() {
   const me = getStoredUser()
   const nav = useNavigate()
@@ -309,6 +313,15 @@ export function OrderPage() {
                     <td>{t.book?.publisher || '-'}</td>
                     <td>
                       <button className="btn btn-primary" onClick={() => nav(`/app/review/${t.id}`)}>去审读</button>
+                      {ENABLE_ASSESSMENT && (
+                        <button
+                          className="btn btn-ghost"
+                          style={{ marginLeft: 8 }}
+                          onClick={() => nav(`/app/review/tasks/${t.id}/assessment`)}
+                        >
+                          风险评估（新）
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
