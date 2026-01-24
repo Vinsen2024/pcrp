@@ -110,9 +110,9 @@ function buildMetadataSegments(task: TaskItem | null) {
     }))
 }
 
-function getCoverAsset(taskAssets: BookAsset[], bookAssets: BookAsset[]) {
+function getCoverAsset(taskAssets: BookAsset[], bookAssets: BookAsset[], mockAssets: BookAsset[]) {
   const isCover = (asset: BookAsset) => asset.role === 'METADATA' && asset.type === 'COVER' && asset.status === 'ACTIVE'
-  return taskAssets.find(isCover) || bookAssets.find(isCover) || null
+  return taskAssets.find(isCover) || bookAssets.find(isCover) || mockAssets.find(isCover) || null
 }
 
 function filterContentAssets(assets: BookAsset[]) {
@@ -121,7 +121,13 @@ function filterContentAssets(assets: BookAsset[]) {
 
 function createMockAssets(bookId: string, taskId: number) {
   const createdAt = new Date().toISOString()
-  const mock = (id: string, role: BookAssetRole, type: BookAssetType, url: string): BookAsset => ({
+  const mock = (
+    id: string,
+    role: BookAssetRole,
+    type: BookAssetType,
+    url: string,
+    annotations: AssetAnnotation[] = [],
+  ): BookAsset => ({
     id,
     tenantId: -1,
     bookId,
@@ -132,11 +138,35 @@ function createMockAssets(bookId: string, taskId: number) {
     url,
     status: 'ACTIVE',
     createdAt,
-    annotations: [],
+    annotations,
     recognition: {},
   })
+
+  const annotatedContentId = 'mock-content-annotated'
+  const annotatedAssetAnnotations: AssetAnnotation[] = [
+    {
+      id: 'mock-annotation-1',
+      assetId: annotatedContentId,
+      tenantId: -1,
+      kind: 'BOX',
+      label: 'Mock Data · 敏感图像',
+      bbox: JSON.stringify({ x: 0.18, y: 0.22, w: 0.46, h: 0.38 }),
+      note: 'Mock Data：示例标注框',
+      createdBy: -1,
+      createdAt,
+    },
+  ]
+
   return [
-    mock('mock-content-1', 'CONTENT', 'ILLUSTRATION', 'https://dummyimage.com/600x800/edf2f7/475569&text=Mock+Content'),
+    mock('mock-cover-1', 'METADATA', 'COVER', 'https://dummyimage.com/600x800/e2e8f0/0f172a&text=Mock+Cover'),
+    mock(
+      annotatedContentId,
+      'CONTENT',
+      'ILLUSTRATION',
+      'https://dummyimage.com/600x800/edf2f7/475569&text=Mock+Content+A',
+      annotatedAssetAnnotations,
+    ),
+    mock('mock-content-2', 'CONTENT', 'TOC', 'https://dummyimage.com/600x800/e0f2fe/075985&text=Mock+Content+TOC'),
     mock('mock-evidence-1', 'EVIDENCE', 'OTHER', 'https://dummyimage.com/600x800/fef3c7/92400e&text=Mock+Evidence'),
   ]
 }
@@ -368,7 +398,7 @@ function AssetCard({ asset, isMock, onOpen }: AssetCardProps) {
       <div className="asset-card-meta">
         <div className="asset-card-title">
           <span>{roleTypeText(asset)}</span>
-          {isMock && <span className="badge badge-muted">Mock</span>}
+          {isMock && <span className="badge badge-muted">Mock Data</span>}
         </div>
         <div className="asset-card-sub">
           <RecognitionBadge asset={asset} />
@@ -417,7 +447,10 @@ function AssetsPanel({ assets, mockAssets, onOpen }: AssetsPanelProps) {
           {grouped.EVIDENCE.map((asset) => (
             <AssetCard key={asset.id} asset={asset} onOpen={onOpen} />
           ))}
-          {grouped.EVIDENCE.length === 0 && assets.length === 0 && (
+          {grouped.EVIDENCE.length === 0 && mockAssets.map((asset) => (
+            <AssetCard key={`mock-${asset.id}`} asset={asset} isMock onOpen={onOpen} />
+          ))}
+          {grouped.EVIDENCE.length === 0 && mockAssets.length === 0 && assets.length === 0 && (
             <div className="small">暂无现场证据</div>
           )}
         </div>
@@ -762,7 +795,6 @@ export function NewReviewPage() {
     reloadAll()
   }, [reloadAll])
 
-  const coverAsset = useMemo(() => getCoverAsset(taskAssets, bookAssets), [bookAssets, taskAssets])
   const contentAssets = useMemo(() => filterContentAssets(taskAssets), [taskAssets])
   const mockAssets = useMemo(() => {
     if (!isDevEnv()) return []
@@ -770,6 +802,8 @@ export function NewReviewPage() {
     if (contentAssets.length > 0) return []
     return createMockAssets(bookId, taskId)
   }, [bookId, contentAssets.length, taskId])
+  const coverAsset = useMemo(() => getCoverAsset(taskAssets, bookAssets, mockAssets), [bookAssets, mockAssets, taskAssets])
+  const mockContentAssets = useMemo(() => filterContentAssets(mockAssets), [mockAssets])
 
   const profileFacts = useMemo(() => riskFacts.filter((fact) => fact.type === 'IMAGE'), [riskFacts])
 
@@ -866,12 +900,15 @@ export function NewReviewPage() {
         <aside className="review-new-side">
           <section className="review-section">
             <div className="section-title">图片资产（CONTENT / EVIDENCE）</div>
+            {contentAssets.length === 0 && mockContentAssets.length > 0 && (
+              <div className="alert alert-info">Mock Data：当前环境注入了示例图片资产与标注。</div>
+            )}
             {Number.isFinite(taskId) && bookId && (
               <UploadPanel taskId={taskId} bookId={bookId} onUploaded={reloadAll} />
             )}
             {assetsErr && <div className="small page-error">{assetsErr}</div>}
             {loadingAssets && <div className="small">加载中…</div>}
-            <AssetsPanel assets={contentAssets} mockAssets={mockAssets} onOpen={openViewer} />
+            <AssetsPanel assets={contentAssets} mockAssets={mockContentAssets} onOpen={openViewer} />
           </section>
         </aside>
       </div>
