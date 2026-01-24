@@ -1514,7 +1514,7 @@ export function NewReviewPage() {
   const renderRiskSections = () => (
     <>
       <section className="review-section">
-        <div className="section-title">文本机审命中（ScanResult.hits）</div>
+        <div className="section-title">敏感词命中（ScanResult.hits）</div>
         {scanErr && <div className="small page-error">{scanErr}</div>}
         {ruleMetaErr && <div className="small page-error">{ruleMetaErr}</div>}
         {loadingRuleMeta && <div className="small">规则元信息加载中…</div>}
@@ -1525,7 +1525,7 @@ export function NewReviewPage() {
         )}
         {isListAutoDecisionOnly && (
           <div className="assessment-meta-tip" style={{ marginBottom: 8 }}>
-            当前仅命中名单信号，文本风险点为空。
+            当前仅命中名单信号，敏感词命中为空。
           </div>
         )}
         <div className="scan-hit-list">
@@ -1574,7 +1574,7 @@ export function NewReviewPage() {
               </div>
             )
           })}
-          {scanHits.length === 0 && <div className="small">暂无文本命中。</div>}
+          {scanHits.length === 0 && <div className="small">暂无敏感词命中。</div>}
         </div>
       </section>
 
