@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import {
   buildContext,
   buildMatrixPatterns,
@@ -11,12 +12,39 @@ import {
   incrementSummary,
 } from "./dto.js";
 
+const FIELD_ALIAS_MAP = new Map([
+  ["title", "title"],
+  ["book_title", "title"],
+  ["summary", "summary_content"],
+  ["summary_content", "summary_content"],
+  ["content_summary", "summary_content"],
+  ["summarycontent", "summary_content"],
+  ["summary_author", "author_bio"],
+  ["author_intro", "author_bio"],
+  ["author_bio", "author_bio"],
+  ["publisher", "publisher"],
+  ["author", "author"],
+  ["keywords", "keywords"],
+]);
+
+export function normalizeFieldName(field) {
+  if (field == null) return null;
+  const raw = String(field).trim();
+  if (!raw) return null;
+  const key = raw.toLowerCase();
+  const mapped = FIELD_ALIAS_MAP.get(key);
+  if (mapped) return mapped;
+  const safeKey = key.replace(/[^a-z0-9_:-]+/g, "_").replace(/^_+|_+$/g, "");
+  if (!safeKey) return "unknown";
+  return `custom:${safeKey}`;
+}
+
 function normalizeSegments(segments, { includeEmpty = false } = {}) {
   if (!Array.isArray(segments)) return [];
   const normalized = segments.map((segment, segmentIndex) => ({
     segmentIndex,
     source: String(segment?.source || "TEXT").toUpperCase(),
-    field: segment?.field == null || segment.field === "" ? null : String(segment.field),
+    field: normalizeFieldName(segment?.field),
     text: String(segment?.text || ""),
     chapter: segment?.chapter ? String(segment.chapter) : null,
     page: segment?.page ? String(segment.page) : null,
@@ -24,6 +52,32 @@ function normalizeSegments(segments, { includeEmpty = false } = {}) {
   }));
   if (includeEmpty) return normalized;
   return normalized.filter((segment) => segment.text);
+}
+
+export function stableStringify(value) {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableStringify(item)).join(",")}]`;
+  }
+  const keys = Object.keys(value).sort();
+  const entries = keys.map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`);
+  return `{${entries.join(",")}}`;
+}
+
+export function hashNormalizedSegments(segments) {
+  const payload = stableStringify(segments);
+  const hash = crypto.createHash("sha256").update(payload).digest("hex");
+  return hash.slice(0, 32);
+}
+
+export function createIdempotencyKey({ tenantId, taskId, provider, configVersion, segmentsHash }) {
+  const safeTenantId = tenantId ?? "tenant:null";
+  const safeTaskId = taskId ?? "task:null";
+  const safeProvider = provider ?? "provider:unknown";
+  const safeConfigVersion = configVersion ?? "config:null";
+  return `${safeTenantId}:${safeTaskId}:${safeProvider}:${safeConfigVersion}:${segmentsHash}`;
 }
 
 function createBaseHit({ type, termMain, span, snippet, explain, location }) {

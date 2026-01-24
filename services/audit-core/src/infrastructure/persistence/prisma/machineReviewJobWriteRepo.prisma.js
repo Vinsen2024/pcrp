@@ -5,6 +5,10 @@ export function createMachineReviewJobWriteRepo(prisma) {
     },
     async updateJob({ id, data }) {
       return prisma.machineReviewJob.update({ where: { id }, data });
+    },
+    async findByIdempotencyKey({ idempotencyKey }) {
+      if (!idempotencyKey) return null;
+      return prisma.machineReviewJob.findUnique({ where: { idempotencyKey } });
     }
   };
 }

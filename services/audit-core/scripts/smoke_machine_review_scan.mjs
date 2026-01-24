@@ -97,9 +97,9 @@ async function main() {
 
   const segments = [
     {
-      field: "title",
+      field: "SUMMARYContent",
       source: "TEXT",
-      text: "This title contains a sensitive keyword",
+      text: "This summary contains a sensitive keyword",
       chapter: "1",
       page: "1",
       paragraph: "1",
@@ -116,17 +116,27 @@ async function main() {
   console.log("[PASS] /api/machine-review/run shape is valid and scanResult is absent");
 
   const scanResp = await postJson("/api/machine-review/scan", scanBody);
-  checkScanShape(scanResp.data, { expectedField: "title", expectJobId: true });
-  console.log("[PASS] /api/machine-review/scan default contract is valid");
+  checkScanShape(scanResp.data, { expectedField: "summary_content", expectJobId: true });
+  console.log("[PASS] /api/machine-review/scan default contract is valid with normalized field");
 
   const scanDryRunResp = await postJson("/api/machine-review/scan?dryRun=true", scanBody);
-  checkScanShape(scanDryRunResp.data, { expectedField: "title", expectJobId: false });
+  checkScanShape(scanDryRunResp.data, { expectedField: "summary_content", expectJobId: false });
   console.log("[PASS] /api/machine-review/scan?dryRun=true contract is valid");
 
   const scanLegacyResp = await postJson("/api/machine-review/scan?includeLegacy=1", scanBody);
-  checkScanShape(scanLegacyResp.data, { expectedField: "title", expectJobId: true });
+  checkScanShape(scanLegacyResp.data, { expectedField: "summary_content", expectJobId: true });
   checkScanLegacyMeta(scanLegacyResp.data);
   console.log("[PASS] /api/machine-review/scan?includeLegacy=1 returns meta.legacy");
+
+  const tooManySegments = Array.from({ length: 101 }).map((_v, idx) => ({
+    field: "title",
+    source: "TEXT",
+    text: `segment-${idx}`,
+  }));
+  const tooManyResp = await postJson("/api/machine-review/scan", { taskId, segments: tooManySegments }, { allowFailure: true });
+  assert(tooManyResp.status === 400, "segments too many should return 400");
+  assert(tooManyResp.data?.error?.code === "SEGMENTS_TOO_MANY", "segments too many code mismatch");
+  console.log("[PASS] /api/machine-review/scan enforces segment count limit");
 
   if (!AUTH_TOKEN) {
     console.log("[SKIP] Platform /scan skipped: AUTH_TOKEN not provided");
@@ -138,7 +148,7 @@ async function main() {
     console.log(`[SKIP] Platform /scan returned ${platformResp.status}: ${JSON.stringify(platformResp.data)}`);
     return;
   }
-  checkScanShape(platformResp.data, { expectedField: "title", expectJobId: true });
+  checkScanShape(platformResp.data, { expectedField: "summary_content", expectJobId: true });
   console.log("[PASS] /api/platform-machine-review/scan default contract is valid");
 }
 

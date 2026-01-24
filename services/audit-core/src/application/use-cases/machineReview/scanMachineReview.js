@@ -1,12 +1,87 @@
+import crypto from "crypto";
 import {
   computePatternsSnapshot,
   loadTenantPatternData,
   matchTenantPatterns,
   normalizeMachineResult,
 } from "../../../domain/machineReview/rules.js";
-import { scanMachineReview as scanCore } from "../../../domain/machineReview/scanCore.js";
+import {
+  createIdempotencyKey,
+  hashNormalizedSegments,
+  normalizeFieldName,
+  scanMachineReview as scanCore,
+  stableStringify,
+} from "../../../domain/machineReview/scanCore.js";
 import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
 import { ensureConfig, resolveMatrixRules } from "./helpers.js";
+
+const IDEMPOTENCY_WINDOW_MS = 10 * 60 * 1000;
+const MAX_SEGMENTS = 100;
+const MAX_SEGMENT_TEXT_LEN = 10000;
+const MAX_TOTAL_TEXT_LEN = 50000;
+
+function buildError(code, message, details = {}) {
+  return {
+    status: 400,
+    body: {
+      error: {
+        code,
+        message,
+        details,
+      },
+    },
+  };
+}
+
+function normalizeSegmentsForIdempotency(segments) {
+  return (Array.isArray(segments) ? segments : []).map((segment) => ({
+    field: normalizeFieldName(segment?.field),
+    source: String(segment?.source || "TEXT").toUpperCase(),
+    text: String(segment?.text || ""),
+    chapter: segment?.chapter == null ? null : String(segment.chapter),
+    page: segment?.page == null ? null : String(segment.page),
+    paragraph: segment?.paragraph == null ? null : String(segment.paragraph),
+  }));
+}
+
+function computeTextStats(segments) {
+  let totalTextLen = 0;
+  for (let index = 0; index < segments.length; index += 1) {
+    const textLen = segments[index].text.length;
+    totalTextLen += textLen;
+    if (textLen > MAX_SEGMENT_TEXT_LEN) {
+      return {
+        error: buildError("SEGMENT_TEXT_TOO_LONG", "segment text exceeds max length", {
+          index,
+          textLen,
+          maxLen: MAX_SEGMENT_TEXT_LEN,
+        }),
+      };
+    }
+  }
+  if (totalTextLen > MAX_TOTAL_TEXT_LEN) {
+    return {
+      error: buildError("TOTAL_TEXT_TOO_LONG", "total text exceeds max length", {
+        totalTextLen,
+        maxLen: MAX_TOTAL_TEXT_LEN,
+      }),
+    };
+  }
+  return { totalTextLen };
+}
+
+function validateSegments(rawSegments) {
+  if (!Array.isArray(rawSegments)) {
+    return buildError("SEGMENTS_INVALID", "segments must be an array");
+  }
+  if (rawSegments.length > MAX_SEGMENTS) {
+    return buildError("SEGMENTS_TOO_MANY", "segments exceeds max count", {
+      count: rawSegments.length,
+      max: MAX_SEGMENTS,
+    });
+  }
+  return null;
+}
 
 function toFindingFromHit({ hit, jobId, taskId, useMatrix }) {
   const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
@@ -64,11 +139,92 @@ function buildCategorySummary(findings) {
   return categories;
 }
 
+function buildScanResponse({ taskId, jobId, scanResult, includeLegacy, legacyMeta, dryRun }) {
+  const body = {
+    ok: true,
+    jobId,
+    taskId,
+    provider: scanResult.provider,
+    configVersion: scanResult.configVersion,
+    scanResult,
+  };
+  if (includeLegacy) {
+    body.meta = {
+      dryRun,
+      ...legacyMeta,
+    };
+  }
+  return { status: 200, body };
+}
+
+function isUniqueViolation(error) {
+  const message = String(error?.message || "");
+  return message.includes("Unique constraint") || message.includes("unique constraint") || message.includes("idempotencyKey");
+}
+
+async function tryReuseJob({ deps, idempotencyKey }) {
+  const existing = await deps.machineReviewJobWriteRepo.findByIdempotencyKey({ idempotencyKey });
+  if (!existing) return null;
+  const ageMs = Date.now() - new Date(existing.createdAt).getTime();
+  if (ageMs > IDEMPOTENCY_WINDOW_MS) return null;
+  return existing;
+}
+
+function computeSegmentsHashInfo(normalizedSegments) {
+  const segmentsHash = hashNormalizedSegments(normalizedSegments);
+  const segmentsHashFull = crypto
+    .createHash("sha256")
+    .update(stableStringify(normalizedSegments))
+    .digest("hex");
+  return { segmentsHash, segmentsHashFull };
+}
+
+function logScan({
+  tenantId,
+  taskId,
+  provider,
+  configVersion,
+  dryRun,
+  includeLegacy,
+  segmentsCount,
+  totalTextLen,
+  hitsCount,
+  durationMs,
+  idempotencyKey,
+  segmentsHash,
+  idempotencyReused,
+}) {
+  console.info("[machine-review.scan]", {
+    tenantId,
+    taskId,
+    provider,
+    configVersion,
+    dryRun,
+    includeLegacy,
+    segmentsCount,
+    totalTextLen,
+    hitsCount,
+    durationMs,
+    idempotencyKey,
+    segmentsHash,
+    idempotencyReused,
+  });
+}
+
 export async function scanMachineReview({ deps, req }) {
+  const startedAt = Date.now();
   const { taskId, segments, ruleVersion, model, triggeredBy } = req.body || {};
   if (!taskId || !Array.isArray(segments)) {
     return { status: 400, body: { error: "taskId and segments are required" } };
   }
+
+  const segmentValidationError = validateSegments(segments);
+  if (segmentValidationError) return segmentValidationError;
+
+  const normalizedSegments = normalizeSegmentsForIdempotency(segments);
+  const textStats = computeTextStats(normalizedSegments);
+  if (textStats.error) return textStats.error;
+  const totalTextLen = textStats.totalTextLen;
 
   const task = await deps.taskRepo.findTaskById({ id: Number(taskId) });
   if (!task) return { status: 404, body: { error: "task not found" } };
@@ -114,74 +270,178 @@ export async function scanMachineReview({ deps, req }) {
   const tenantPatterns = await loadTenantPatternData(tenantId);
   const patternSnapshot = computePatternsSnapshot(tenantPatterns);
 
-  const job = dryRun
-    ? null
-    : await deps.machineReviewJobWriteRepo.createJob({
-        data: {
+  const useMatrix = matrixEnabled && matrixGroups.length > 0;
+  const terms = useMatrix ? [] : await deps.sensitiveTermRepo.listEnabledTerms();
+
+  const rulesSnapshot = {
+    configVersion: effectiveRuleVersion,
+    matrixGroups,
+    terms,
+    meta: {
+      mode: useMatrix ? "matrix" : "terms",
+      matrixScope: matrixRules?.scope || null,
+      dryRun,
+    },
+  };
+
+  const scanResult = scanCore({
+    tenantId,
+    provider: SCAN_PROVIDER.LOCAL,
+    segments,
+    rulesSnapshot,
+    options: { mode: useMatrix ? "matrix" : "terms" },
+  });
+
+  const { segmentsHash, segmentsHashFull } = computeSegmentsHashInfo(normalizedSegments);
+  const idempotencyKey = createIdempotencyKey({
+    tenantId,
+    taskId: task.id,
+    provider: scanResult.provider,
+    configVersion: scanResult.configVersion,
+    segmentsHash,
+  });
+
+  if (dryRun) {
+    const durationMs = Date.now() - startedAt;
+    logScan({
+      tenantId,
+      taskId: task.id,
+      provider: scanResult.provider,
+      configVersion: scanResult.configVersion,
+      dryRun,
+      includeLegacy,
+      segmentsCount: normalizedSegments.length,
+      totalTextLen,
+      hitsCount: scanResult.hits.length,
+      durationMs,
+      idempotencyKey,
+      segmentsHash,
+      idempotencyReused: false,
+    });
+    return buildScanResponse({
+      taskId: task.id,
+      jobId: null,
+      scanResult,
+      includeLegacy,
+      legacyMeta: {
+        idempotencyKey,
+        segmentsHash,
+        segmentsHashFull,
+      },
+      dryRun,
+    });
+  }
+
+  const reusedJob = await tryReuseJob({ deps, idempotencyKey });
+  if (reusedJob) {
+    const durationMs = Date.now() - startedAt;
+    logScan({
+      tenantId,
+      taskId: task.id,
+      provider: scanResult.provider,
+      configVersion: scanResult.configVersion,
+      dryRun,
+      includeLegacy,
+      segmentsCount: normalizedSegments.length,
+      totalTextLen,
+      hitsCount: scanResult.hits.length,
+      durationMs,
+      idempotencyKey,
+      segmentsHash,
+      idempotencyReused: true,
+    });
+    return buildScanResponse({
+      taskId: task.id,
+      jobId: reusedJob.id,
+      scanResult,
+      includeLegacy,
+      legacyMeta: {
+        idempotencyKey,
+        idempotencyReused: true,
+      },
+      dryRun,
+    });
+  }
+
+  let job;
+  try {
+    job = await deps.machineReviewJobWriteRepo.createJob({
+      data: {
+        taskId: task.id,
+        status: "RUNNING",
+        triggeredBy: triggeredBy ? String(triggeredBy) : req.user.id,
+        ruleVersion: scanResult.configVersion,
+        model: model ? String(model) : null,
+        idempotencyKey,
+        startedAt: new Date(),
+      },
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      const existing = await deps.machineReviewJobWriteRepo.findByIdempotencyKey({ idempotencyKey });
+      if (existing) {
+        const durationMs = Date.now() - startedAt;
+        logScan({
+          tenantId,
           taskId: task.id,
-          status: "RUNNING",
-          triggeredBy: triggeredBy ? String(triggeredBy) : req.user.id,
-          ruleVersion: effectiveRuleVersion,
-          model: model ? String(model) : null,
-          startedAt: new Date(),
-        },
-      });
+          provider: scanResult.provider,
+          configVersion: scanResult.configVersion,
+          dryRun,
+          includeLegacy,
+          segmentsCount: normalizedSegments.length,
+          totalTextLen,
+          hitsCount: scanResult.hits.length,
+          durationMs,
+          idempotencyKey,
+          segmentsHash,
+          idempotencyReused: true,
+        });
+        return buildScanResponse({
+          taskId: task.id,
+          jobId: existing.id,
+          scanResult,
+          includeLegacy,
+          legacyMeta: {
+            idempotencyKey,
+            idempotencyReused: true,
+          },
+          dryRun,
+        });
+      }
+    }
+    throw error;
+  }
 
   try {
-    const useMatrix = matrixEnabled && matrixGroups.length > 0;
-    const terms = useMatrix ? [] : await deps.sensitiveTermRepo.listEnabledTerms();
-
-    const rulesSnapshot = {
-      configVersion: effectiveRuleVersion,
-      matrixGroups,
-      terms,
-      meta: {
-        mode: useMatrix ? "matrix" : "terms",
-        matrixScope: matrixRules?.scope || null,
-      },
-    };
-
-    const scanResult = scanCore({
-      tenantId,
-      provider: SCAN_PROVIDER.LOCAL,
-      segments,
-      rulesSnapshot,
-      options: { mode: useMatrix ? "matrix" : "terms" },
-    });
-
-    const findings = job
-      ? scanResult.hits
-          .map((hit) => toFindingFromHit({ hit, jobId: job.id, taskId: task.id, useMatrix }))
-          .filter((finding) => finding.term)
-      : [];
+    const findings = scanResult.hits
+      .map((hit) => toFindingFromHit({ hit, jobId: job.id, taskId: task.id, useMatrix }))
+      .filter((finding) => finding.term);
 
     const summary = {
       totalHits: scanResult.hits.length,
-      categories: job ? buildCategorySummary(findings) : {},
+      categories: buildCategorySummary(findings),
     };
 
-    if (job) {
-      for (let index = 0; index < segments.length; index += 1) {
-        const segment = segments[index];
-        if (tenantPatterns.length === 0) continue;
-        const matched = matchTenantPatterns({
-          segments: [segment],
-          tenantPatterns,
-          jobId: job.id,
-          taskId: task.id,
-          baseIndex: index,
+    for (let index = 0; index < segments.length; index += 1) {
+      const segment = segments[index];
+      if (tenantPatterns.length === 0) continue;
+      const matched = matchTenantPatterns({
+        segments: [segment],
+        tenantPatterns,
+        jobId: job.id,
+        taskId: task.id,
+        baseIndex: index,
+      });
+      if (matched.findings.length > 0) {
+        findings.push(...matched.findings);
+        summary.totalHits += matched.summary.totalHits;
+        Object.entries(matched.summary.categories).forEach(([tag, count]) => {
+          summary.categories[tag] = (summary.categories[tag] || 0) + count;
         });
-        if (matched.findings.length > 0) {
-          findings.push(...matched.findings);
-          summary.totalHits += matched.summary.totalHits;
-          Object.entries(matched.summary.categories).forEach(([tag, count]) => {
-            summary.categories[tag] = (summary.categories[tag] || 0) + count;
-          });
-        }
       }
     }
 
-    if (job && findings.length > 0) {
+    if (findings.length > 0) {
       await deps.machineReviewFindingWriteRepo.createManyFindings({ data: findings });
 
       const signals = findings.map((f) => ({
@@ -233,86 +493,89 @@ export async function scanMachineReview({ deps, req }) {
         patternSnapshot,
         engineVersion: "tenant-pattern-v1",
         dryRun,
+        idempotencyKey,
+        segmentsHash,
       },
     };
 
-    if (job) {
-      await deps.machineReviewJobWriteRepo.updateJob({
-        id: job.id,
-        data: {
-          status: "DONE",
-          finishedAt: new Date(),
-          summary: JSON.stringify(summaryPayload),
-        },
-      });
-    }
+    await deps.machineReviewJobWriteRepo.updateJob({
+      id: job.id,
+      data: {
+        status: "DONE",
+        finishedAt: new Date(),
+        summary: JSON.stringify(summaryPayload),
+      },
+    });
 
     const machineResult = normalizeMachineResult(summary.totalHits || 0);
-    if (job) {
-      await deps.taskRepo.updateTask({
-        id: task.id,
-        data: { machineResult },
+    await deps.taskRepo.updateTask({
+      id: task.id,
+      data: { machineResult },
+    });
+
+    let usageId = null;
+    if (entitlement) {
+      usageId = await deps.meteringService.recordUsage({
+        req,
+        serviceName: "MACHINE_REVIEW",
+        mode: "run",
+      });
+    } else {
+      const config = await ensureConfig(deps);
+      await deps.machineReviewConfigRepo.updateById({
+        id: config.id,
+        data: { usedCount: config.usedCount + 1 },
+      });
+      usageId = await deps.meteringService.recordUsage({
+        req,
+        serviceName: "MACHINE_REVIEW",
+        mode: "run",
       });
     }
 
-    let usageId = null;
-    if (job) {
-      if (entitlement) {
-        usageId = await deps.meteringService.recordUsage({
-          req,
-          serviceName: "MACHINE_REVIEW",
-          mode: "run",
-        });
-      } else {
-        const config = await ensureConfig(deps);
-        await deps.machineReviewConfigRepo.updateById({
-          id: config.id,
-          data: { usedCount: config.usedCount + 1 },
-        });
-        usageId = await deps.meteringService.recordUsage({
-          req,
-          serviceName: "MACHINE_REVIEW",
-          mode: "run",
-        });
-      }
-    }
-
-    const body = {
-      ok: true,
-      jobId: job?.id ?? null,
+    const durationMs = Date.now() - startedAt;
+    logScan({
+      tenantId,
       taskId: task.id,
       provider: scanResult.provider,
       configVersion: scanResult.configVersion,
+      dryRun,
+      includeLegacy,
+      segmentsCount: normalizedSegments.length,
+      totalTextLen,
+      hitsCount: scanResult.hits.length,
+      durationMs,
+      idempotencyKey,
+      segmentsHash,
+      idempotencyReused: false,
+    });
+
+    return buildScanResponse({
+      taskId: task.id,
+      jobId: job.id,
       scanResult,
-    };
-    if (includeLegacy) {
-      body.meta = {
+      includeLegacy,
+      legacyMeta: {
         usageId,
-        dryRun,
-        legacy: {
-          summary: summaryPayload,
-          machineResult,
-        },
-      };
-    }
-
-    return { status: 200, body };
+        idempotencyKey,
+        idempotencyReused: false,
+      },
+      dryRun,
+    });
   } catch (error) {
-    if (job) {
-      await deps.machineReviewJobWriteRepo.updateJob({
-        id: job.id,
-        data: {
-          status: "FAILED",
-          finishedAt: new Date(),
-          error: String(error?.message || error),
-        },
-      });
+    await deps.machineReviewJobWriteRepo.updateJob({
+      id: job.id,
+      data: {
+        status: "FAILED",
+        finishedAt: new Date(),
+        error: String(error?.message || error),
+      },
+    });
 
-      await deps.taskRepo.updateTask({
-        id: task.id,
-        data: { machineResult: "GRAY_2" },
-      });
-    }
+    await deps.taskRepo.updateTask({
+      id: task.id,
+      data: { machineResult: "GRAY_2" },
+    });
 
     return { status: 500, body: { error: String(error?.message || error) } };
   }
