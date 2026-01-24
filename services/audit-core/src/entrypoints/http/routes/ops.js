@@ -22,8 +22,8 @@ router.get("/extensions", async (req, res) => {
   return res.json(result.body);
 });
 
-router.get("/tenants", async (_req, res) => {
-  const request = { body: {}, params: {}, query: {}, user: null };
+router.get("/tenants", async (req, res) => {
+  const request = { body: req.body, params: req.params, query: req.query, user: req.user };
   const deps = req.deps;
   const result = await listTenants({ deps, req: request });
   if (result.status !== 200) return res.status(result.status).json(result.body);
