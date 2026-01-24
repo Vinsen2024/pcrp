@@ -97,6 +97,79 @@ function canonicalCooccurrenceKeys(rule) {
     .map((companion) => `${anchor}::${companion}::${slop}`);
 }
 
+
+function normalizeStringArray(value) {
+  if (value == null) return [];
+  const list = Array.isArray(value) ? value : [value];
+  const normalized = list
+    .flatMap((item) => String(item || "").split(","))
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return Array.from(new Set(normalized));
+}
+
+function buildRuleAliases(rule, ruleType) {
+  const aliases = new Set();
+  const add = (value) => {
+    if (value == null) return;
+    const normalized = String(value).trim();
+    if (normalized) aliases.add(normalized);
+  };
+  add(rule?.ruleId);
+  add(rule?.id);
+  if (ruleType === "TERM") {
+    add(rule?.term);
+  }
+  if (ruleType === "COOCCURRENCE") {
+    add(rule?.anchor);
+  }
+  return aliases;
+}
+
+function indexCurrentRules({ terms, cooccurrences }) {
+  const index = new Map();
+  const addRule = (ruleType, rule) => {
+    const aliases = buildRuleAliases(rule, ruleType);
+    aliases.forEach((alias) => {
+      const existing = index.get(alias);
+      if (!existing || existing.enabled === false) {
+        index.set(alias, { ruleType, enabled: rule?.enabled !== false });
+      }
+    });
+  };
+  terms.forEach((rule) => addRule("TERM", rule));
+  cooccurrences.forEach((rule) => addRule("COOCCURRENCE", rule));
+  return index;
+}
+
+
+function guessRuleTypeFromRuleId(ruleId) {
+  const raw = String(ruleId || "").toUpperCase();
+  if (raw.startsWith("COO") || raw.startsWith("COOCCURRENCE")) return "COOCCURRENCE";
+  return "TERM";
+}
+
+function resolveDeprecatedMeta(activeRelease) {
+  if (!activeRelease) return { deprecatedAt: null, deprecatedBy: null };
+  const deprecatedBy = activeRelease.publishedBy?.displayName || activeRelease.publishedBy?.username || null;
+  return {
+    deprecatedAt: activeRelease.publishedAt || null,
+    deprecatedBy,
+  };
+}
+
+function createMetaItem({ ruleId, ruleType, release, status, deprecatedMeta }) {
+  return {
+    ruleId,
+    ruleType,
+    configVersion: release?.configVersion || null,
+    publishedAt: release?.publishedAt || null,
+    status,
+    deprecatedAt: status === "DEPRECATED" ? deprecatedMeta.deprecatedAt : null,
+    deprecatedBy: status === "DEPRECATED" ? deprecatedMeta.deprecatedBy : null,
+  };
+}
+
 function diffKeySummary(currentKeys, activeKeys) {
   const activeSet = new Set(activeKeys);
   const currentSet = new Set(currentKeys);
@@ -344,6 +417,95 @@ export function createSensitiveLibraryRepo(prisma) {
         });
       });
       return activated ? toReleaseDto(activated) : null;
+    },
+
+
+    async getRulesMeta({ ruleIds, configVersions } = {}) {
+      const normalizedRuleIds = normalizeStringArray(ruleIds);
+      const normalizedVersions = normalizeStringArray(configVersions);
+
+      const releasesPromise = normalizedVersions.length
+        ? prisma.sensitiveLibraryRelease.findMany({
+            where: { status: "PUBLISHED", configVersion: { in: normalizedVersions } },
+            include: { publishedBy: true },
+            orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+          })
+        : prisma.sensitiveLibraryRelease.findMany({
+            where: { status: "PUBLISHED", isActive: true },
+            include: { publishedBy: true },
+            orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+            take: 1,
+          });
+
+      const [releases, activeRelease, currentTerms, currentCooccurrences] = await Promise.all([
+        releasesPromise,
+        prisma.sensitiveLibraryRelease.findFirst({
+          where: { status: "PUBLISHED", isActive: true },
+          include: { publishedBy: true },
+          orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+        }),
+        prisma.sensitiveLibraryTerm.findMany(),
+        prisma.sensitiveLibraryCooccurrence.findMany(),
+      ]);
+
+      const releaseByVersion = new Map();
+      releases.forEach((release) => {
+        if (release?.configVersion) {
+          releaseByVersion.set(String(release.configVersion), release);
+        }
+      });
+
+      const deprecatedMeta = resolveDeprecatedMeta(activeRelease);
+      const currentIndex = indexCurrentRules({ terms: currentTerms, cooccurrences: currentCooccurrences });
+
+      const versionsToProcess = normalizedVersions.length
+        ? normalizedVersions
+        : activeRelease?.configVersion
+          ? [String(activeRelease.configVersion)]
+          : [];
+
+      const items = [];
+      const seenKeys = new Set();
+      const targetRuleSet = normalizedRuleIds.length ? new Set(normalizedRuleIds) : null;
+
+      const pushItem = (item) => {
+        const key = `${item.ruleId}::${item.configVersion || ""}`;
+        if (seenKeys.has(key)) return;
+        seenKeys.add(key);
+        items.push(item);
+      };
+
+      versionsToProcess.forEach((version) => {
+        const release = releaseByVersion.get(version) || null;
+        const terms = release ? parseJsonArray(release.termsJson) : [];
+        const cooccurrences = release ? parseJsonArray(release.cooccurrencesJson) : [];
+
+        const handleRule = (ruleType, rule) => {
+          const aliases = buildRuleAliases(rule, ruleType);
+          const ruleId = String(rule?.ruleId ?? rule?.id ?? (ruleType === "TERM" ? rule?.term : rule?.anchor) ?? "").trim();
+          if (!ruleId) return;
+          if (targetRuleSet && !Array.from(aliases).some((alias) => targetRuleSet.has(alias))) return;
+          const current = Array.from(aliases).map((alias) => currentIndex.get(alias)).find(Boolean);
+          const status = !current || current.enabled === false ? "DEPRECATED" : "ACTIVE";
+          pushItem(createMetaItem({ ruleId, ruleType, release, status, deprecatedMeta }));
+        };
+
+        terms.forEach((rule) => handleRule("TERM", rule));
+        cooccurrences.forEach((rule) => handleRule("COOCCURRENCE", rule));
+      });
+
+      if (targetRuleSet && versionsToProcess.length) {
+        versionsToProcess.forEach((version) => {
+          const release = releaseByVersion.get(version) || null;
+          targetRuleSet.forEach((ruleId) => {
+            const key = `${ruleId}::${version}`;
+            if (seenKeys.has(key)) return;
+            pushItem(createMetaItem({ ruleId, ruleType: guessRuleTypeFromRuleId(ruleId), release, status: "DEPRECATED", deprecatedMeta }));
+          });
+        });
+      }
+
+      return { items };
     },
 
     async getEnabledTermsSnapshot() {

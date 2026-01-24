@@ -16,13 +16,25 @@ import type {
 } from '../../../types/dto'
 import { resolveAssetUrl } from '../review/utils'
 
+type ScanExplain = {
+  ruleId?: string | null
+  ruleName?: string | null
+  slop?: number | null
+  segmentIndex?: number | null
+  evidence?: Record<string, unknown> | null
+}
+
 type ScanHit = {
   id?: string
+  type?: string
+  level?: string | null
   category?: string
   term?: string
+  termMain?: string
   termCompanions?: string[]
   snippet?: string
   field?: string | null
+  explain?: ScanExplain
 }
 
 type ScanResult = {
@@ -34,6 +46,23 @@ type ScanResponse = {
   ok: true
   configVersion?: string | null
   scanResult: ScanResult
+}
+
+type RuleMetaStatus = 'ACTIVE' | 'DEPRECATED'
+
+type RuleMetaItem = {
+  ruleId: string
+  ruleType: string
+  configVersion: string | null
+  publishedAt: string | null
+  status: RuleMetaStatus
+  deprecatedAt: string | null
+  deprecatedBy: string | null
+}
+
+type RuleMetaResponse = {
+  ok: true
+  items: RuleMetaItem[]
 }
 
 type AssetsResponse = {
@@ -222,6 +251,54 @@ function isDevEnv() {
 
 function roleTypeText(asset: BookAsset) {
   return `${ROLE_LABEL[asset.role]} / ${TYPE_LABEL[asset.type]}`
+}
+
+function normalizeStringArray(value: Array<string | null | undefined>) {
+  const normalized = value.map((item) => String(item || '').trim()).filter(Boolean)
+  return Array.from(new Set(normalized))
+}
+
+function formatDate(dateStr: string | null | undefined) {
+  if (!dateStr) return '—'
+  const date = new Date(dateStr)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date)
+}
+
+function formatDateTime(dateStr: string | null | undefined) {
+  if (!dateStr) return '—'
+  const date = new Date(dateStr)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date)
+}
+
+function formatRuleStatus(status: RuleMetaStatus | undefined) {
+  return status === 'DEPRECATED' ? '已停用' : '生效中'
+}
+
+function getHitRuleId(hit: ScanHit) {
+  const candidate = hit.explain?.ruleId || hit.termMain || hit.term
+  const normalized = String(candidate || '').trim()
+  return normalized || null
+}
+
+function buildMetaQuery(ruleIds: string[], configVersions: string[]) {
+  const params = new URLSearchParams()
+  ruleIds.forEach((ruleId) => params.append('ruleIds', ruleId))
+  configVersions.forEach((version) => params.append('configVersions', version))
+  const query = params.toString()
+  return query ? `/api/sensitive/rules/meta?${query}` : '/api/sensitive/rules/meta'
 }
 
 type UploadActionType = 'cover' | 'content'
@@ -1123,6 +1200,9 @@ export function NewReviewPage() {
   const [scanHits, setScanHits] = useState<ScanHit[]>([])
   const [scanConfigVersion, setScanConfigVersion] = useState<string | null>(null)
   const [scanErr, setScanErr] = useState<string | null>(null)
+  const [ruleMetaMap, setRuleMetaMap] = useState<Map<string, RuleMetaItem>>(new Map())
+  const [ruleMetaErr, setRuleMetaErr] = useState<string | null>(null)
+  const [loadingRuleMeta, setLoadingRuleMeta] = useState(false)
   const [taskAssets, setTaskAssets] = useState<BookAsset[]>([])
   const [bookAssets, setBookAssets] = useState<BookAsset[]>([])
   const [assetsErr, setAssetsErr] = useState<string | null>(null)
@@ -1205,6 +1285,58 @@ export function NewReviewPage() {
     runScan()
   }, [task])
 
+  const scanRuleIds = useMemo(() => normalizeStringArray(scanHits.map((hit) => getHitRuleId(hit))), [scanHits])
+  const scanRuleVersions = useMemo(() => normalizeStringArray([scanConfigVersion]), [scanConfigVersion])
+
+  useEffect(() => {
+    if (scanRuleIds.length === 0 || scanRuleVersions.length === 0) {
+      setRuleMetaMap(new Map())
+      setRuleMetaErr(null)
+      setLoadingRuleMeta(false)
+      return
+    }
+    let cancelled = false
+    const run = async () => {
+      setLoadingRuleMeta(true)
+      try {
+        const url = buildMetaQuery(scanRuleIds, scanRuleVersions)
+        const resp = await apiGet<RuleMetaResponse>(url)
+        if (cancelled) return
+        const next = new Map<string, RuleMetaItem>()
+        resp.items.forEach((item) => {
+          next.set(item.ruleId, item)
+        })
+        setRuleMetaMap(next)
+        setRuleMetaErr(null)
+      } catch (error) {
+        if (cancelled) return
+        setRuleMetaMap(new Map())
+        setRuleMetaErr(error instanceof Error ? error.message : '规则元信息加载失败')
+      } finally {
+        if (!cancelled) setLoadingRuleMeta(false)
+      }
+    }
+    run()
+    return () => {
+      cancelled = true
+    }
+  }, [scanRuleIds, scanRuleVersions])
+
+  const scanHitsWithMeta = useMemo(
+    () =>
+      scanHits.map((hit) => {
+        const ruleId = getHitRuleId(hit)
+        const ruleMeta = ruleId ? ruleMetaMap.get(ruleId) || null : null
+        return { hit, ruleId, ruleMeta }
+      }),
+    [ruleMetaMap, scanHits],
+  )
+
+  const deprecatedHitCount = useMemo(
+    () => scanHitsWithMeta.filter((item) => item.ruleMeta?.status === 'DEPRECATED').length,
+    [scanHitsWithMeta],
+  )
+
   useEffect(() => {
     reloadAll()
   }, [reloadAll])
@@ -1285,14 +1417,61 @@ export function NewReviewPage() {
               configVersion：{scanConfigVersion || '未发布'}
             </div>
             {scanErr && <div className="small page-error">{scanErr}</div>}
+            {deprecatedHitCount > 0 && (
+              <div className="assessment-meta-tip">ℹ️ 本次审读结果包含基于历史规则的命中项，供审读参考。</div>
+            )}
+            {ruleMetaErr && <div className="small page-error">{ruleMetaErr}</div>}
+            {loadingRuleMeta && scanRuleIds.length > 0 && <div className="small">规则元信息加载中…</div>}
             <div className="scan-hit-list">
-              {scanHits.map((hit, index) => (
-                <div key={`${hit.term}-${index}`} className="scan-hit-item">
-                  <div className="scan-hit-term">{hit.term || '未命中词'}</div>
-                  <div className="small">{hit.category || '未知分类'} · 字段：{hit.field || 'metadata'}</div>
-                  {hit.snippet && <div className="scan-hit-snippet">{hit.snippet}</div>}
-                </div>
-              ))}
+              {scanHitsWithMeta.map(({ hit, ruleId, ruleMeta }, index) => {
+                const displayTerm = hit.term || hit.termMain || '未命中词'
+                const deprecated = ruleMeta?.status === 'DEPRECATED'
+                const versionText = ruleMeta?.configVersion || scanConfigVersion || '未发布'
+                return (
+                  <div key={`${displayTerm}-${index}`} className="scan-hit-item">
+                    <div className="scan-hit-term">{displayTerm}</div>
+                    <div className="small">
+                      {hit.category || '未知分类'} · 字段：{hit.field || 'metadata'}
+                      {hit.level ? ` · 等级：${hit.level}` : ''}
+                    </div>
+                    {hit.snippet && <div className="scan-hit-snippet">{hit.snippet}</div>}
+                    {deprecated && (
+                      <div className="scan-hit-deprecated">
+                        ⚠️ 该敏感元素已于 {formatDate(ruleMeta?.deprecatedAt)} 停用
+                        <div className="scan-hit-deprecated-sub">命中基于历史规则（版本：{versionText}）</div>
+                      </div>
+                    )}
+                    <details className="scan-hit-details">
+                      <summary>规则详情</summary>
+                      <div className="scan-hit-meta-grid">
+                        {ruleId && (
+                          <div className="scan-hit-meta-row">
+                            <span className="meta-label">规则 ID</span>
+                            <span className="meta-value">{ruleId}</span>
+                          </div>
+                        )}
+                        <div className="scan-hit-meta-row">
+                          <span className="meta-label">规则版本</span>
+                          <span className="meta-value">{versionText}</span>
+                        </div>
+                        <div className="scan-hit-meta-row">
+                          <span className="meta-label">发布时间</span>
+                          <span className="meta-value">{formatDateTime(ruleMeta?.publishedAt)}</span>
+                        </div>
+                        {ruleMeta && (
+                          <div className="scan-hit-meta-row">
+                            <span className="meta-label">当前状态</span>
+                            <span className="meta-value">{formatRuleStatus(ruleMeta.status)}</span>
+                          </div>
+                        )}
+                      </div>
+                      {hit.explain && (
+                        <pre className="decision-history-json">{JSON.stringify(hit.explain, null, 2)}</pre>
+                      )}
+                    </details>
+                  </div>
+                )
+              })}
               {scanHits.length === 0 && <div className="small">暂无文本命中。</div>}
             </div>
           </section>
@@ -1307,12 +1486,15 @@ export function NewReviewPage() {
                   <div className="small">等级：{fact.level || '未标注'}</div>
                 </div>
               ))}
-              {scanHits.slice(0, 5).map((hit, index) => (
-                <div key={`scan-${index}`} className="profile-item is-machine">
-                  <div className="profile-item-title">TEXT · {hit.term || '机审命中'}</div>
-                  <div className="small">来源：machine-review/scan</div>
-                </div>
-              ))}
+              {scanHits.slice(0, 5).map((hit, index) => {
+                const displayTerm = hit.term || hit.termMain || '机审命中'
+                return (
+                  <div key={`scan-${index}`} className="profile-item is-machine">
+                    <div className="profile-item-title">TEXT · {displayTerm}</div>
+                    <div className="small">来源：machine-review/scan</div>
+                  </div>
+                )
+              })}
               {profileFacts.length === 0 && scanHits.length === 0 && <div className="small">暂无风险点。</div>}
             </div>
           </section>
