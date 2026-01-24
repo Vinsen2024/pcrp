@@ -184,7 +184,6 @@ export async function runPlatformMachineReview({ deps, req }) {
           ruleVersion: activeVersion.ruleVersion,
           publishedAt: activeVersion.publishedAt,
           distributedAt: activeVersion.distributedAt,
-          scanResult,
         },
       }),
     },

@@ -224,7 +224,6 @@ export async function runMachineReview({ deps, req }) {
       context: {
         patternSnapshot,
         engineVersion: "tenant-pattern-v1",
-        scanResult,
       },
     };
 
