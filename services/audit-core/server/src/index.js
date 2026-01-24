@@ -35,6 +35,7 @@ if (process.env.ENABLE_TEST_ROUTES === "true") {
 }
 
 const createRequestDeps = () => ({
+  prisma,
   ...createPrismaRepos(prisma),
   storageService: createStorageService(),
   uploadSessionNotifier: createUploadSessionNotifier(),
