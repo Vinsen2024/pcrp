@@ -21,6 +21,7 @@ export async function listMachineReviewFindings({ deps, req }) {
       jobId: f.jobId,
       taskId: f.taskId,
       source: f.source,
+      field: f.field,
       category: f.category,
       term: f.term,
       variant: f.variant,

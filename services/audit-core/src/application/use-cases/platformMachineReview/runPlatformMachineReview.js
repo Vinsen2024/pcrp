@@ -28,6 +28,7 @@ function toFindingFromPlatformHit(hit) {
   const variant = companions.length > 0 ? String(companions[0]) : null;
   const explain = hit?.explain || {};
   const source = String(hit?.location?.source || "TEXT").toUpperCase();
+  const field = hit?.field == null || hit.field === "" ? null : String(hit.field);
   const chapter = hit?.location?.chapter != null ? String(hit.location.chapter) : null;
   const page = hit?.location?.page != null ? String(hit.location.page) : null;
   const paragraph = hit?.location?.paragraph != null ? String(hit.location.paragraph) : null;
@@ -45,6 +46,7 @@ function toFindingFromPlatformHit(hit) {
 
   return {
     source,
+    field,
     category: String(explain.ruleName || "SENSITIVE_MATRIX"),
     term: String(hit?.termMain || ""),
     variant,

@@ -319,6 +319,7 @@ model MachineReviewFinding {
   jobId       Int
   taskId      Int
   source      String // TEXT / OCR
+  field       String?
   category    String
   term        String
   variant     String?

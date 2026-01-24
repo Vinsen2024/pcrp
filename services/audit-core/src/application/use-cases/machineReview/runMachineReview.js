@@ -14,6 +14,7 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix }) {
   const explain = hit?.explain;
   const snippet = typeof hit?.snippet === "string" ? hit.snippet : null;
   const source = String(hit?.location?.source || "TEXT").toUpperCase();
+  const field = hit?.field == null || hit.field === "" ? null : String(hit.field);
   const chapter = hit?.location?.chapter != null ? String(hit.location.chapter) : null;
   const page = hit?.location?.page != null ? String(hit.location.page) : null;
   const paragraph = hit?.location?.paragraph != null ? String(hit.location.paragraph) : null;
@@ -41,6 +42,7 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix }) {
     jobId,
     taskId,
     source,
+    field,
     category: String(categoryFromExplain || "SENSITIVE"),
     term: String(hit?.termMain || ""),
     variant,

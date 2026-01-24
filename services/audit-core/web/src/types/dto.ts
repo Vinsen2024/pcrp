@@ -63,6 +63,7 @@ export type MachineReviewFinding = {
   jobId: number
   taskId: number
   source: string
+  field?: string | null
   category: string
   term: string
   variant?: string | null

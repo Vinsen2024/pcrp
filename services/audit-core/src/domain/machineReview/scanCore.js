@@ -16,6 +16,7 @@ function normalizeSegments(segments, { includeEmpty = false } = {}) {
   const normalized = segments.map((segment, segmentIndex) => ({
     segmentIndex,
     source: String(segment?.source || "TEXT").toUpperCase(),
+    field: segment?.field == null || segment.field === "" ? null : String(segment.field),
     text: String(segment?.text || ""),
     chapter: segment?.chapter ? String(segment.chapter) : null,
     page: segment?.page ? String(segment.page) : null,
@@ -29,7 +30,7 @@ function createBaseHit({ type, termMain, span, snippet, explain, location }) {
   const hit = {
     type,
     level: null,
-    field: null,
+    field: location?.field ?? null,
     termMain,
     span: span || undefined,
     snippet: snippet || undefined,
@@ -78,6 +79,7 @@ function scanSingleTerms({ result, segments, terms }) {
           explain,
           location: {
             source: segment.source,
+            field: segment.field,
             chapter: segment.chapter,
             page: segment.page,
             paragraph: segment.paragraph,
@@ -128,6 +130,7 @@ function scanMatrixPatterns({ result, segments, matrixGroups }) {
             explain,
             location: {
               source: segment.source,
+              field: segment.field,
               chapter: segment.chapter,
               page: segment.page,
               paragraph: segment.paragraph,
@@ -213,6 +216,7 @@ function scanPlatformMatrix({ result, segments, matrixGroups }) {
                 explain,
                 location: {
                   source: segment.source,
+                  field: segment.field,
                   chapter: segment.chapter,
                   page: segment.page,
                   paragraph: segment.paragraph,
