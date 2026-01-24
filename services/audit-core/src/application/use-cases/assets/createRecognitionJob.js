@@ -1,4 +1,4 @@
-import { buildError, enumValues, normalizeEnum } from "./helpers.js";
+import { buildError, ensureAssetTaskMatch, enumValues, normalizeEnum, readTaskIdFromRequest } from "./helpers.js";
 import { loadAssetForTenant } from "./annotationHelpers.js";
 
 export async function createRecognitionJob({ deps, req }) {
@@ -9,6 +9,10 @@ export async function createRecognitionJob({ deps, req }) {
 
   const { tenantId, asset, error } = await loadAssetForTenant({ deps, req, assetId });
   if (error) return error;
+
+  const requestedTaskId = readTaskIdFromRequest(req);
+  const taskMatchError = ensureAssetTaskMatch(asset, requestedTaskId);
+  if (taskMatchError) return taskMatchError;
 
   const provider = normalizeEnum(req.body?.provider, enumValues.recognitionProviders, {
     field: "provider",

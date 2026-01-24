@@ -19,26 +19,16 @@ import { AssessmentPlaygroundPage } from './ui/pages/review-new/AssessmentPlaygr
 import { RequireAuth } from './router/RequireAuth'
 import { RequireOps } from './router/RequireOps'
 import { RequireTenantUser } from './router/RequireTenantUser'
+import { isAssessmentEnabled, isDevLikeEnv, notifyAssessmentDisabled } from './utils/assessmentFlag'
 
 function LegacyReviewRedirect() {
   const { taskId } = useParams()
   return <Navigate to={`/app/review/${taskId}`} replace />
 }
 
-function isDevLikeEnv() {
-  if (typeof import.meta === 'undefined') return false
-  return Boolean(import.meta.env?.DEV) || ['development', 'test'].includes(String(import.meta.env?.MODE || ''))
-}
-
-function isAssessmentEnabled() {
-  const envEnabled = typeof process !== 'undefined' && process.env?.ENABLE_ASSESSMENT === '1'
-  const storageEnabled =
-    typeof window !== 'undefined' && window.localStorage.getItem('ENABLE_ASSESSMENT') === '1'
-  return Boolean(envEnabled || storageEnabled)
-}
-
 function AssessmentRouteGuard({ children }: { children: React.ReactElement }) {
   if (isAssessmentEnabled()) return children
+  notifyAssessmentDisabled()
   return <Navigate to="/app/order" replace />
 }
 

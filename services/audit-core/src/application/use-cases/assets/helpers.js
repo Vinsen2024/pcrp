@@ -24,6 +24,31 @@ export function parseTaskId(rawTaskId) {
   return Number.isFinite(parsed) ? parsed : NaN;
 }
 
+export function readTaskIdFromRequest(req) {
+  const headerTaskId = req.headers?.["x-task-id"];
+  const queryTaskId = req.query?.taskId;
+  const bodyTaskId = req.body?.taskId;
+  const rawTaskId = headerTaskId ?? queryTaskId ?? bodyTaskId ?? null;
+  return parseTaskId(rawTaskId);
+}
+
+export function ensureAssetTaskMatch(asset, requestedTaskId) {
+  if (requestedTaskId == null) return null;
+  if (!Number.isFinite(requestedTaskId)) {
+    return buildError("TASK_ID_INVALID", "taskId must be a number");
+  }
+  const assetTaskId = asset?.taskId == null ? null : Number(asset.taskId);
+  if (assetTaskId !== requestedTaskId) {
+    return buildError(
+      "ASSET_TASK_MISMATCH",
+      "asset does not belong to the requested task",
+      { requestedTaskId, assetTaskId },
+      403
+    );
+  }
+  return null;
+}
+
 export async function validateTaskContext({ taskRepo, taskId, bookId, tenantId }) {
   if (taskId == null) return { task: null };
   if (!Number.isFinite(taskId)) {

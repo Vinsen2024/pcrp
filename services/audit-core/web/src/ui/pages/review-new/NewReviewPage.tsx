@@ -119,6 +119,10 @@ function filterContentAssets(assets: BookAsset[]) {
   return assets.filter((asset) => CONTENT_ROLES.includes(asset.role) && asset.status === 'ACTIVE')
 }
 
+function hasNonMetadataAssets(assets: BookAsset[]) {
+  return assets.some((asset) => asset.status === 'ACTIVE' && asset.role !== 'METADATA')
+}
+
 function createMockAssets(bookId: string, taskId: number) {
   const createdAt = new Date().toISOString()
   const mock = (
@@ -610,6 +614,8 @@ type AssetViewerProps = {
 
 function AssetViewerModal({ state, onClose, onChanged }: AssetViewerProps) {
   const { asset, isMock } = state
+  const taskIdForOps = asset.taskId ?? null
+  const taskIdQuery = taskIdForOps != null ? `?taskId=${taskIdForOps}` : ''
   const annotations = useMemo(
     () => (asset.annotations ?? []).map(parseAnnotation).filter(Boolean) as AnnotationPayload[],
     [asset.annotations],
@@ -617,14 +623,14 @@ function AssetViewerModal({ state, onClose, onChanged }: AssetViewerProps) {
 
   const createAnnotation = useCallback(async (bbox: NormalizedBbox, label?: string, note?: string) => {
     if (isMock) return
-    await apiPost(`/api/assets/${asset.id}/annotations`, {
+    await apiPost(`/api/assets/${asset.id}/annotations${taskIdQuery}`, {
       kind: 'BOX',
       bbox,
       label,
       note,
     })
     await onChanged()
-  }, [asset.id, isMock, onChanged])
+  }, [asset.id, isMock, onChanged, taskIdQuery])
 
   const handleDelete = useCallback(async (annotation: AnnotationPayload) => {
     if (isMock) return
@@ -647,17 +653,17 @@ function AssetViewerModal({ state, onClose, onChanged }: AssetViewerProps) {
 
   const handleUpgrade = useCallback(async (annotation: AnnotationPayload) => {
     if (isMock) return
-    await apiPost(`/api/assets/${asset.id}/annotations/${annotation.id}/to-risk-fact`, {
+    await apiPost(`/api/assets/${asset.id}/annotations/${annotation.id}/to-risk-fact${taskIdQuery}`, {
       level: 'MEDIUM',
     })
     await onChanged()
-  }, [asset.id, isMock, onChanged])
+  }, [asset.id, isMock, onChanged, taskIdQuery])
 
   const runRecognition = useCallback(async (provider: 'OCR' | 'VISION') => {
     if (isMock) return
-    await apiPost(`/api/assets/${asset.id}/recognition-jobs`, { provider })
+    await apiPost(`/api/assets/${asset.id}/recognition-jobs${taskIdQuery}`, { provider })
     await onChanged()
-  }, [asset.id, isMock, onChanged])
+  }, [asset.id, isMock, onChanged, taskIdQuery])
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true">
@@ -796,12 +802,16 @@ export function NewReviewPage() {
   }, [reloadAll])
 
   const contentAssets = useMemo(() => filterContentAssets(taskAssets), [taskAssets])
+  const bookContentAssets = useMemo(() => filterContentAssets(bookAssets), [bookAssets])
+  const displayAssets = useMemo(() => (contentAssets.length > 0 ? contentAssets : bookContentAssets), [bookContentAssets, contentAssets])
   const mockAssets = useMemo(() => {
     if (!isDevEnv()) return []
     if (!bookId || !Number.isFinite(taskId)) return []
-    if (contentAssets.length > 0) return []
+    const hasTaskContent = hasNonMetadataAssets(taskAssets)
+    const hasBookContent = hasNonMetadataAssets(bookAssets)
+    if (hasTaskContent || hasBookContent) return []
     return createMockAssets(bookId, taskId)
-  }, [bookId, contentAssets.length, taskId])
+  }, [bookAssets, bookId, taskAssets, taskId])
   const coverAsset = useMemo(() => getCoverAsset(taskAssets, bookAssets, mockAssets), [bookAssets, mockAssets, taskAssets])
   const mockContentAssets = useMemo(() => filterContentAssets(mockAssets), [mockAssets])
 
@@ -819,7 +829,7 @@ export function NewReviewPage() {
     <div className="review-new-page">
       <div className="review-new-header">
         <div>
-          <div className="page-title">新审读页（Beta）</div>
+          <div className="page-title">风险评估</div>
           <div className="small">任务 #{Number.isFinite(taskId) ? taskId : '未知'} / ISBN: {bookId || '未解析'}</div>
         </div>
         {taskErr && <div className="page-error small">{taskErr}</div>}
@@ -900,7 +910,7 @@ export function NewReviewPage() {
         <aside className="review-new-side">
           <section className="review-section">
             <div className="section-title">图片资产（CONTENT / EVIDENCE）</div>
-            {contentAssets.length === 0 && mockContentAssets.length > 0 && (
+            {displayAssets.length === 0 && mockContentAssets.length > 0 && (
               <div className="alert alert-info">Mock Data：当前环境注入了示例图片资产与标注。</div>
             )}
             {Number.isFinite(taskId) && bookId && (
@@ -908,7 +918,7 @@ export function NewReviewPage() {
             )}
             {assetsErr && <div className="small page-error">{assetsErr}</div>}
             {loadingAssets && <div className="small">加载中…</div>}
-            <AssetsPanel assets={contentAssets} mockAssets={mockContentAssets} onOpen={openViewer} />
+            <AssetsPanel assets={displayAssets} mockAssets={mockContentAssets} onOpen={openViewer} />
           </section>
         </aside>
       </div>

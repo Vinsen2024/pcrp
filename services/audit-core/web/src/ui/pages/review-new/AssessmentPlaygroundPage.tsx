@@ -1,17 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-
-function isAssessmentEnabled() {
-  const envEnabled = typeof process !== 'undefined' && process.env?.ENABLE_ASSESSMENT === '1'
-  const storageEnabled =
-    typeof window !== 'undefined' && window.localStorage.getItem('ENABLE_ASSESSMENT') === '1'
-  return Boolean(envEnabled || storageEnabled)
-}
-
-function isDevLikeEnv() {
-  if (typeof import.meta === 'undefined') return false
-  return Boolean(import.meta.env?.DEV) || ['development', 'test'].includes(String(import.meta.env?.MODE || ''))
-}
+import { isAssessmentEnabled, isDevLikeEnv } from '../../../utils/assessmentFlag'
 
 export function AssessmentPlaygroundPage() {
   const nav = useNavigate()
@@ -32,6 +21,9 @@ export function AssessmentPlaygroundPage() {
         <div className="alert alert-warning">
           当前 feature flag 关闭。可在控制台执行：
           <code style={{ marginLeft: 6 }}>localStorage.setItem('ENABLE_ASSESSMENT','1')</code>
+          <div className="small" style={{ marginTop: 6 }}>
+            或配置环境变量：<code>VITE_ENABLE_ASSESSMENT=1</code>
+          </div>
         </div>
       )}
 
