@@ -70,6 +70,21 @@ export function TenantLayout() {
           <span className="navTitle">账号管理</span>
           <span className="navSub">机构与账号信息</span>
         </NavLink>
+
+        {me?.role === 'ADMIN' && (
+          <div className="navGroup" style={{ marginTop: 12 }}>
+            <div className="navGroupTitle">敏感要素库</div>
+            <NavLink to="/app/admin/sensitive/terms" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">单词要素</span>
+            </NavLink>
+            <NavLink to="/app/admin/sensitive/cooccurrence" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">组合要素</span>
+            </NavLink>
+            <NavLink to="/app/admin/sensitive/releases" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">发布版本</span>
+            </NavLink>
+          </div>
+        )}
       </aside>
 
       <main className="main">

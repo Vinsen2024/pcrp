@@ -124,6 +124,53 @@ model SensitiveTerm {
   @@index([term])
 }
 
+model SensitiveLibraryTerm {
+  id        Int      @id @default(autoincrement())
+  term      String
+  language  String?  @default("EN")
+  category  String
+  level     String
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([term])
+  @@index([category])
+  @@index([enabled])
+}
+
+model SensitiveLibraryCooccurrence {
+  id             Int      @id @default(autoincrement())
+  anchor         String
+  companionsJson String
+  slop           Int      @default(60)
+  level          String
+  enabled        Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([anchor])
+  @@index([enabled])
+}
+
+model SensitiveLibraryRelease {
+  id               Int       @id @default(autoincrement())
+  status           String    @default("DRAFT")
+  isActive         Boolean   @default(false)
+  configVersion    String?   @unique
+  termsJson        String?
+  cooccurrencesJson String?
+  publishedAt      DateTime?
+  publishedById    Int?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  publishedBy User? @relation(fields: [publishedById], references: [id])
+
+  @@index([status, publishedAt])
+  @@index([isActive, publishedAt])
+}
+
 model TenantTerm {
   id        Int      @id @default(autoincrement())
   tenantId  Int
@@ -550,6 +597,8 @@ model User {
   updatedAt    DateTime @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  sensitiveLibraryReleases SensitiveLibraryRelease[]
 }
 
 model PlatformBookField {

@@ -17,8 +17,12 @@ import { ExtensionsPanelPage } from './ui/pages/ExtensionsPanelPage'
 import { NewReviewPage } from './ui/pages/review-new/NewReviewPage'
 import { AssessmentPlaygroundPage } from './ui/pages/review-new/AssessmentPlaygroundPage'
 import { RequireAuth } from './router/RequireAuth'
+import { RequireAdmin } from './router/RequireAdmin'
 import { RequireOps } from './router/RequireOps'
 import { RequireTenantUser } from './router/RequireTenantUser'
+import { SensitiveCooccurrencePage } from './ui/pages/admin-sensitive/SensitiveCooccurrencePage'
+import { SensitiveReleasesPage } from './ui/pages/admin-sensitive/SensitiveReleasesPage'
+import { SensitiveTermsLibraryPage } from './ui/pages/admin-sensitive/SensitiveTermsLibraryPage'
 import { isAssessmentEnabled, isDevLikeEnv, notifyAssessmentDisabled } from './utils/assessmentFlag'
 
 function LegacyReviewRedirect() {
@@ -69,6 +73,30 @@ export function AppRouter() {
                 <AssessmentPlaygroundGuard>
                   <AssessmentPlaygroundPage />
                 </AssessmentPlaygroundGuard>
+              }
+            />
+            <Route
+              path="admin/sensitive/terms"
+              element={
+                <RequireAdmin>
+                  <SensitiveTermsLibraryPage />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="admin/sensitive/cooccurrence"
+              element={
+                <RequireAdmin>
+                  <SensitiveCooccurrencePage />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="admin/sensitive/releases"
+              element={
+                <RequireAdmin>
+                  <SensitiveReleasesPage />
+                </RequireAdmin>
               }
             />
             <Route path="sensitive-elements" element={<Navigate to="/app/sensitive-elements/content" replace />} />

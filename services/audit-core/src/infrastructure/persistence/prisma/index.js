@@ -18,6 +18,7 @@ import { createReviewRecordRepo } from "./reviewRecordRepo.prisma.js";
 import { createRiskFactRepo } from "./riskFactRepo.prisma.js";
 import { createRiskSignalRepo } from "./riskSignalRepo.prisma.js";
 import { createSensitiveTermRepo } from "./sensitiveTermRepo.prisma.js";
+import { createSensitiveLibraryRepo } from "./sensitiveLibraryRepo.prisma.js";
 import { createSignalRepo } from "./signalRepo.prisma.js";
 import { createTaskRepo } from "./taskRepo.prisma.js";
 import { createTenantPatternRepo } from "./tenantPatternRepo.prisma.js";
@@ -53,6 +54,7 @@ export function createPrismaRepos(prisma) {
   const machineReviewFindingWriteRepo = createMachineReviewFindingWriteRepo(prisma);
   const tenantEntitlementRepo = createTenantEntitlementRepo(prisma);
   const sensitiveTermRepo = createSensitiveTermRepo(prisma);
+  const sensitiveLibraryRepo = createSensitiveLibraryRepo(prisma);
   const riskFactRepo = createRiskFactRepo(prisma);
   const riskSignalRepo = createRiskSignalRepo(prisma);
   const platformMatrixRepo = createPlatformMatrixRepo(prisma);
@@ -86,6 +88,7 @@ export function createPrismaRepos(prisma) {
     machineReviewFindingWriteRepo,
     tenantEntitlementRepo,
     sensitiveTermRepo,
+    sensitiveLibraryRepo,
     riskFactRepo,
     riskSignalRepo,
     platformMatrixRepo,
