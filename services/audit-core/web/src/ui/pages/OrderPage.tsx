@@ -8,6 +8,22 @@ import { isAssessmentEnabled } from '../../utils/assessmentFlag'
 
 type Tab = 'PENDING' | 'DONE'
 
+const STATUS_DETAIL_LABEL: Record<string, string> = {
+  PENDING_DECISION: '待裁决',
+  DRAFT: '暂存',
+  SUBMITTED: '已裁决',
+  AUTO_APPROVED: '免审通过',
+}
+
+function renderStatusDetail(task: TaskItem) {
+  if (task.statusDetail && STATUS_DETAIL_LABEL[task.statusDetail]) {
+    return STATUS_DETAIL_LABEL[task.statusDetail]
+  }
+  if (task.status === 'AUTO_APPROVED') return STATUS_DETAIL_LABEL.AUTO_APPROVED
+  if (task.status === 'DONE') return STATUS_DETAIL_LABEL.SUBMITTED
+  return STATUS_DETAIL_LABEL.PENDING_DECISION
+}
+
 export function OrderPage() {
   const me = getStoredUser()
   const nav = useNavigate()
@@ -19,6 +35,7 @@ export function OrderPage() {
   const rawSourceParam = sp.get('source') || ''
   const sourceParam = rawSourceParam === 'PHYSICAL' ? '' : rawSourceParam
   const taskTypeParam = sp.get('taskType') || (rawSourceParam === 'PHYSICAL' ? 'PHYSICAL' : '')
+  const statusDetailParam = (sp.get('statusDetail') || 'ALL').toUpperCase()
   const scope = sp.get('scope') || ''
   const mine = sp.get('mine') || ''
 
@@ -28,6 +45,7 @@ export function OrderPage() {
   const [publisher, setPublisher] = useState('')
   const [source, setSource] = useState(sourceParam)
   const [taskType, setTaskType] = useState(taskTypeParam)
+  const [statusDetail, setStatusDetail] = useState(statusDetailParam)
 
   const [page, setPage] = useState(1)
   const [data, setData] = useState<Paged<TaskItem> | null>(null)
@@ -55,6 +73,10 @@ export function OrderPage() {
     setTaskType(taskTypeParam)
   }, [taskTypeParam])
 
+  useEffect(() => {
+    setStatusDetail(statusDetailParam)
+  }, [statusDetailParam])
+
   function resolveTaskType(selectedSource: string) {
     if (selectedSource === 'PHYSICAL') return 'PHYSICAL'
     if (selectedSource === 'RBS' || selectedSource === 'ERP') return 'ORDER'
@@ -72,8 +94,9 @@ export function OrderPage() {
     if (source) q.set('source', source)
     const resolvedTaskType = taskType || resolveTaskType(source)
     if (resolvedTaskType) q.set('taskType', resolvedTaskType)
+    q.set('statusDetail', statusDetail || 'ALL')
     return q
-  }, [isbn, title, author, publisher, page, source, taskType])
+  }, [isbn, title, author, publisher, page, source, statusDetail, taskType])
 
   function applyScopeMine(q: URLSearchParams) {
     if (scope === 'month') {
@@ -118,8 +141,7 @@ export function OrderPage() {
         setData(null)
       } else {
         const q = new URLSearchParams(query)
-        q.set('status', 'PENDING')
-        const resp = await apiGet<Paged<TaskItem>>(`/api/tasks?${q.toString()}`)
+        const resp = await apiGet<Paged<TaskItem>>(`/api/review-tasks?${q.toString()}`)
         setData(resp)
         setDone(null)
       }
@@ -204,10 +226,10 @@ export function OrderPage() {
       <div className="card">
         <div className="card-header">
           <div className="tabs" style={{ marginBottom: 0 }}>
-            <button className={`tab ${tab === 'PENDING' ? 'active' : ''}`} onClick={() => setSp({ tab: 'PENDING', source, taskType })}>
+            <button className={`tab ${tab === 'PENDING' ? 'active' : ''}`} onClick={() => setSp({ tab: 'PENDING', source, taskType, statusDetail })}>
               待审读
             </button>
-            <button className={`tab ${tab === 'DONE' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', source, taskType })}>
+            <button className={`tab ${tab === 'DONE' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', source, taskType, statusDetail })}>
               已审读
             </button>
           </div>
@@ -228,7 +250,7 @@ export function OrderPage() {
                 const nextSource = next === 'PHYSICAL' ? '' : source
                 if (next === 'PHYSICAL') setSource('')
                 setTaskType(next)
-                setSp({ tab, scope, mine, source: nextSource, taskType: next })
+                setSp({ tab, scope, mine, source: nextSource, taskType: next, statusDetail })
               }}
             >
               <option value="">全部类型</option>
@@ -243,12 +265,27 @@ export function OrderPage() {
                 const nextTaskType = next ? 'ORDER' : taskType
                 setSource(next)
                 if (nextTaskType !== taskType) setTaskType(nextTaskType)
-                setSp({ tab, scope, mine, source: next, taskType: nextTaskType })
+                setSp({ tab, scope, mine, source: next, taskType: nextTaskType, statusDetail })
               }}
             >
               <option value="">全部来源</option>
               <option value="RBS">RBS</option>
               <option value="ERP">ERP</option>
+            </select>
+            <select
+              className="select"
+              value={statusDetail}
+              onChange={(e) => {
+                const next = e.target.value || 'ALL'
+                setStatusDetail(next)
+                setSp({ tab, scope, mine, source, taskType, statusDetail: next })
+              }}
+            >
+              <option value="ALL">全部状态</option>
+              <option value="PENDING_DECISION">待裁决</option>
+              <option value="DRAFT">暂存</option>
+              <option value="SUBMITTED">已裁决</option>
+              <option value="AUTO_APPROVED">免审通过</option>
             </select>
             <button className={`btn btn-primary ${loading ? 'is-loading' : ''}`} onClick={() => { setPage(1); load() }} disabled={loading}>搜索</button>
             <button className="btn btn-ghost" onClick={() => {
@@ -258,8 +295,9 @@ export function OrderPage() {
               setPublisher('')
               setSource('')
               setTaskType('')
+              setStatusDetail('ALL')
               setPage(1)
-              setSp({ tab, scope, mine, source: '', taskType: '' })
+              setSp({ tab, scope, mine, source: '', taskType: '', statusDetail: 'ALL' })
             }}
             >
               重置
@@ -268,9 +306,9 @@ export function OrderPage() {
 
           {tab === 'DONE' ? (
             <div className="row">
-              <button className={`tab ${scope === 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope: 'month', mine, source, taskType })}>本月</button>
-              <button className={`tab ${scope !== 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', mine, source, taskType })}>全部</button>
-              <button className={`tab ${mine === '1' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope, mine: mine === '1' ? '' : '1', source, taskType })}>只看我</button>
+              <button className={`tab ${scope === 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope: 'month', mine, source, taskType, statusDetail })}>本月</button>
+              <button className={`tab ${scope !== 'month' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', mine, source, taskType, statusDetail })}>全部</button>
+              <button className={`tab ${mine === '1' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', scope, mine: mine === '1' ? '' : '1', source, taskType, statusDetail })}>只看我</button>
             </div>
           ) : null}
         </div>
@@ -303,7 +341,7 @@ export function OrderPage() {
                   <tr key={t.id}>
                     <td><span className="badge">{t.taskType === 'PHYSICAL' ? '实物' : '订单'}</span></td>
                     <td><span className="badge">{t.source}</span></td>
-                    <td><span className="badge status">{t.status === 'IN_PROGRESS' ? '审读中' : '待审读'}</span></td>
+                    <td><span className="badge status">{renderStatusDetail(t)}</span></td>
                     <td><span className="badge risk">{t.machineResult ? '1' : '0'}</span></td>
                     <td>{t.isbn}</td>
                     <td>{t.book?.title || '-'}</td>

@@ -39,19 +39,6 @@ export async function updateRecord({ deps, req }) {
     },
   });
 
-  const linked = await deps.decisionRepo.findFirstByRecordId({ recordId });
-  if (linked) {
-    await deps.decisionRepo.updateById({
-      id: linked.id,
-      data: {
-        decision: decision ?? linked.decision,
-        passType: passType ?? linked.passType,
-        actions: handleActions ?? linked.actions,
-        remark: remark ?? linked.remark,
-      }
-    });
-  }
-
   await deps.auditLogRepo.createAuditLog({
     data: {
       entityType: "ReviewRecord",

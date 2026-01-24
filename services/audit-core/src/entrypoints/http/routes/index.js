@@ -5,6 +5,7 @@ import auth from "./auth.js";
 import users from "./users.js";
 import dicts from "./dicts.js";
 import tasks from "./tasks.js";
+import reviewTasks from "./reviewTasks.js";
 import records from "./records.js";
 import physical from "./physical.js";
 import books from "./books.js";
@@ -47,6 +48,7 @@ export function createRoutesRouter({ createRequestDeps }) {
   router.use("/users", users);
   router.use("/dicts", dicts);
   router.use("/tasks", tasks);
+  router.use("/review-tasks", reviewTasks);
   router.use("/records", records);
   router.use("/decisions", decisions);
   router.use("/signals", signals);

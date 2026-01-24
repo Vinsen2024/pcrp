@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode.react'
 import { useLocation, useParams } from 'react-router-dom'
-import { apiDelete, apiGet, apiPatch, apiPost, apiUpload } from '../../../api/client'
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiUpload } from '../../../api/client'
 import type {
   AssetAnnotation,
   BookAsset,
@@ -9,6 +9,7 @@ import type {
   BookAssetType,
   NormalizedBbox,
   RiskFact,
+  ReviewDecision,
   TaskItem,
   UploadSessionResp,
 } from '../../../types/dto'
@@ -73,6 +74,39 @@ const TYPE_LABEL: Record<BookAssetType, string> = {
 
 const CONTENT_ROLES: BookAssetRole[] = ['CONTENT', 'EVIDENCE']
 const CONTENT_TYPES: BookAssetType[] = ['ILLUSTRATION', 'TOC', 'COPYRIGHT', 'OTHER']
+
+const DECISION_TYPE_OPTIONS = [
+  { value: 'PASS_ONCE', label: '通过一次' },
+  { value: 'PASS_FOREVER', label: '永久通过（免人审）' },
+  { value: 'PASS_WITH_ACTION', label: '通过但需动作' },
+  { value: 'REJECT', label: '拒绝' },
+] as const
+
+const SCOPE_TYPE_OPTIONS = [
+  { value: 'GLOBAL', label: '全局' },
+  { value: 'CUSTOMER', label: '指定客户' },
+] as const
+
+type DecisionResponse = {
+  decision: ReviewDecision | null
+  taskStatus?: string
+}
+
+type DecisionFormState = {
+  decisionType: ReviewDecision['decisionType']
+  scopeType: ReviewDecision['scopeType']
+  scopeCustomerIdsText: string
+  actionDetailsText: string
+  remark: string
+}
+
+const DEFAULT_DECISION_FORM: DecisionFormState = {
+  decisionType: 'PASS_ONCE',
+  scopeType: 'GLOBAL',
+  scopeCustomerIdsText: '',
+  actionDetailsText: '',
+  remark: '',
+}
 
 function useQuery() {
   const location = useLocation()
@@ -711,6 +745,290 @@ function AssetViewerModal({ state, onClose, onChanged }: AssetViewerProps) {
   )
 }
 
+type DecisionDockProps = {
+  taskId: number
+  task: TaskItem | null
+  onTaskChanged: () => Promise<void>
+}
+
+function parseScopeCustomerIds(text: string) {
+  return text
+    .split(/[,\n\s]+/)
+    .map((v) => Number(v.trim()))
+    .filter((v) => Number.isFinite(v))
+}
+
+function safeParseJson(text: string) {
+  if (!text.trim()) return { value: null as Record<string, unknown> | null, error: null as string | null }
+  try {
+    const parsed = JSON.parse(text)
+    if (parsed && typeof parsed === 'object') return { value: parsed as Record<string, unknown>, error: null }
+    return { value: null, error: 'actionDetails 需为 JSON 对象' }
+  } catch (_err) {
+    return { value: null, error: 'actionDetails JSON 解析失败' }
+  }
+}
+
+function decisionHint(decision: ReviewDecision | null) {
+  if (!decision) return { badge: '⚪ 未裁决', locked: false, editable: true, message: '请选择裁决并暂存/提交' }
+  if (decision.status === 'DRAFT') return { badge: '🟡 暂存', locked: false, editable: true, message: '当前为暂存裁决' }
+  if (decision.consumedAt) {
+    return { badge: '🔒 已生效', locked: true, editable: false, message: '裁决已被消费，已锁定不可修改' }
+  }
+  return { badge: '🟢 可修改', locked: false, editable: true, message: '裁决已提交但未生效，可继续修订' }
+}
+
+function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
+  const [decision, setDecision] = useState<ReviewDecision | null>(null)
+  const [form, setForm] = useState<DecisionFormState>(DEFAULT_DECISION_FORM)
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
+
+  const applyDecisionToForm = useCallback((next: ReviewDecision | null) => {
+    if (!next) {
+      setForm(DEFAULT_DECISION_FORM)
+      return
+    }
+    setForm({
+      decisionType: next.decisionType,
+      scopeType: next.scopeType,
+      scopeCustomerIdsText: next.scopeCustomerIds.join(','),
+      actionDetailsText: next.actionDetails ? JSON.stringify(next.actionDetails, null, 2) : '',
+      remark: next.remark || '',
+    })
+  }, [])
+
+  const loadDecision = useCallback(async () => {
+    if (!Number.isFinite(taskId)) return
+    setLoading(true)
+    try {
+      const resp = await apiGet<DecisionResponse>(`/api/review-tasks/${taskId}/decision`)
+      setDecision(resp.decision)
+      applyDecisionToForm(resp.decision)
+      setError(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '裁决加载失败')
+    } finally {
+      setLoading(false)
+    }
+  }, [applyDecisionToForm, taskId])
+
+  useEffect(() => {
+    loadDecision()
+  }, [loadDecision])
+
+  useEffect(() => {
+    setSuccess(null)
+    setFormError(null)
+  }, [form.decisionType, form.scopeType, form.scopeCustomerIdsText, form.actionDetailsText, form.remark])
+
+  const hint = decisionHint(decision)
+  const isDraft = decision?.status === 'DRAFT'
+  const isSubmitted = decision?.status === 'SUBMITTED'
+  const isLocked = Boolean(decision?.consumedAt)
+  const editable = hint.editable && !isLocked
+
+  const buildPayload = useCallback(() => {
+    const scopeCustomerIds = form.scopeType === 'CUSTOMER' ? parseScopeCustomerIds(form.scopeCustomerIdsText) : []
+    const actionParsed = safeParseJson(form.actionDetailsText)
+    if (actionParsed.error) return { error: actionParsed.error }
+
+    if (form.decisionType === 'PASS_WITH_ACTION' && !actionParsed.value) {
+      return { error: 'PASS_WITH_ACTION 需要 actionDetails（JSON）' }
+    }
+    if (form.scopeType === 'CUSTOMER' && scopeCustomerIds.length === 0) {
+      return { error: 'CUSTOMER 作用域需要填写客户 ID' }
+    }
+
+    return {
+      payload: {
+        decisionType: form.decisionType,
+        scopeType: form.scopeType,
+        scopeCustomerIds,
+        actionDetails: actionParsed.value,
+        remark: form.remark.trim() || null,
+      },
+    }
+  }, [form])
+
+  const handleDraft = useCallback(async () => {
+    const built = buildPayload()
+    if ('error' in built) {
+      setFormError(built.error)
+      return
+    }
+    setSaving(true)
+    try {
+      const resp = await apiPost<{ decision: ReviewDecision }>(`/api/review-tasks/${taskId}/decision/draft`, built.payload)
+      setDecision(resp.decision)
+      applyDecisionToForm(resp.decision)
+      setFormError(null)
+      setSuccess('裁决已暂存')
+    } catch (err) {
+      setSuccess(null)
+      setFormError(err instanceof Error ? err.message : '裁决暂存失败')
+    } finally {
+      setSaving(false)
+    }
+  }, [applyDecisionToForm, buildPayload, taskId])
+
+  const handleSubmit = useCallback(async () => {
+    const built = buildPayload()
+    if ('error' in built) {
+      setFormError(built.error)
+      return
+    }
+    setSaving(true)
+    try {
+      const resp = await apiPost<{ decision: ReviewDecision }>(`/api/review-tasks/${taskId}/decision/submit`, built.payload)
+      setDecision(resp.decision)
+      applyDecisionToForm(resp.decision)
+      setFormError(null)
+      setSuccess('裁决已提交')
+      await onTaskChanged()
+      await loadDecision()
+    } catch (err) {
+      setSuccess(null)
+      setFormError(err instanceof Error ? err.message : '裁决提交失败')
+    } finally {
+      setSaving(false)
+    }
+  }, [applyDecisionToForm, buildPayload, loadDecision, onTaskChanged, taskId])
+
+  const handleRevise = useCallback(async () => {
+    const built = buildPayload()
+    if ('error' in built) {
+      setFormError(built.error)
+      return
+    }
+    setSaving(true)
+    try {
+      const resp = await apiPut<{ decision: ReviewDecision }>(`/api/review-tasks/${taskId}/decision/submitted`, built.payload)
+      setDecision(resp.decision)
+      applyDecisionToForm(resp.decision)
+      setFormError(null)
+      setSuccess('修订已保存')
+      await onTaskChanged()
+      await loadDecision()
+    } catch (err) {
+      setSuccess(null)
+      setFormError(err instanceof Error ? err.message : '修订保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }, [applyDecisionToForm, buildPayload, loadDecision, onTaskChanged, taskId])
+
+  return (
+    <section className="review-section decision-dock">
+      <div className="section-title">审读裁决 Dock</div>
+      <div className="small" style={{ marginBottom: 8 }}>{hint.badge} · {hint.message}</div>
+      {task?.status === 'AUTO_APPROVED' && (
+        <div className="alert alert-info" style={{ marginBottom: 8 }}>因历史裁决命中 PASS_FOREVER，已免人审。</div>
+      )}
+      {task?.autoApproved && task?.status !== 'AUTO_APPROVED' && (
+        <div className="alert alert-info" style={{ marginBottom: 8 }}>因历史裁决命中 PASS_FOREVER，任务已自动免审。</div>
+      )}
+      {(loading || saving) && <div className="small">处理中…</div>}
+      {error && <div className="small page-error">{error}</div>}
+      {formError && <div className="small page-error">{formError}</div>}
+      {success && <div className="small" style={{ color: '#0a7a0a' }}>{success}</div>}
+
+      <div className="decision-form-grid">
+        <label className="decision-field">
+          <span className="meta-label">裁决类型</span>
+          <select
+            className="select"
+            value={form.decisionType}
+            disabled={!editable}
+            onChange={(e) => setForm((prev) => ({ ...prev, decisionType: e.target.value as DecisionFormState['decisionType'] }))}
+          >
+            {DECISION_TYPE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="decision-field">
+          <span className="meta-label">作用域</span>
+          <select
+            className="select"
+            value={form.scopeType}
+            disabled={!editable}
+            onChange={(e) => setForm((prev) => ({ ...prev, scopeType: e.target.value as DecisionFormState['scopeType'] }))}
+          >
+            {SCOPE_TYPE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {form.scopeType === 'CUSTOMER' && (
+        <label className="decision-field" style={{ marginTop: 8 }}>
+          <span className="meta-label">客户 ID（逗号分隔）</span>
+          <input
+            className="input"
+            value={form.scopeCustomerIdsText}
+            disabled={!editable}
+            placeholder="例如：101,102"
+            onChange={(e) => setForm((prev) => ({ ...prev, scopeCustomerIdsText: e.target.value }))}
+          />
+        </label>
+      )}
+
+      {form.decisionType === 'PASS_WITH_ACTION' && (
+        <label className="decision-field" style={{ marginTop: 8 }}>
+          <span className="meta-label">actionDetails（JSON）</span>
+          <textarea
+            className="textarea"
+            rows={5}
+            value={form.actionDetailsText}
+            disabled={!editable}
+            placeholder='例如：{\"action\":\"remove_page\",\"page\":12}'
+            onChange={(e) => setForm((prev) => ({ ...prev, actionDetailsText: e.target.value }))}
+          />
+        </label>
+      )}
+
+      <label className="decision-field" style={{ marginTop: 8 }}>
+        <span className="meta-label">备注</span>
+        <textarea
+          className="textarea"
+          rows={3}
+          value={form.remark}
+          disabled={!editable}
+          placeholder="补充说明（可选）"
+          onChange={(e) => setForm((prev) => ({ ...prev, remark: e.target.value }))}
+        />
+      </label>
+
+      {!decision && <div className="small" style={{ marginTop: 8 }}>请选择裁决并暂存/提交。</div>}
+
+      <div className="row" style={{ marginTop: 12, gap: 8 }}>
+        {(isDraft || !decision) && (
+          <>
+            <button className={`btn btn-secondary ${saving ? 'is-loading' : ''}`} disabled={saving || !editable} onClick={handleDraft}>
+              暂存
+            </button>
+            <button className={`btn btn-primary ${saving ? 'is-loading' : ''}`} disabled={saving || !editable} onClick={handleSubmit}>
+              提交裁决
+            </button>
+          </>
+        )}
+        {isSubmitted && !isLocked && (
+          <button className={`btn btn-primary ${saving ? 'is-loading' : ''}`} disabled={saving || !editable} onClick={handleRevise}>
+            保存修订
+          </button>
+        )}
+        {isSubmitted && isLocked && <div className="small">已锁定</div>}
+      </div>
+    </section>
+  )
+}
+
 export function NewReviewPage() {
   const { taskId: rawTaskId } = useParams()
   const query = useQuery()
@@ -734,7 +1052,7 @@ export function NewReviewPage() {
   const reloadTask = useCallback(async () => {
     if (!Number.isFinite(taskId)) return
     try {
-      const detail = await apiGet<TaskItem>(`/api/tasks/${taskId}`)
+      const detail = await apiGet<TaskItem>(`/api/review-tasks/${taskId}`)
       setTask(detail)
       setTaskErr(null)
     } catch (error) {
@@ -928,6 +1246,10 @@ export function NewReviewPage() {
             {loadingAssets && <div className="small">加载中…</div>}
             <AssetsPanel assets={displayAssets} mockAssets={mockContentAssets} onOpen={openViewer} />
           </section>
+
+          {Number.isFinite(taskId) && (
+            <DecisionDock taskId={taskId} task={task} onTaskChanged={reloadTask} />
+          )}
         </aside>
       </div>
 

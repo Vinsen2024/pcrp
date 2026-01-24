@@ -7,8 +7,17 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model Customer {
+  id        Int      @id @default(autoincrement())
+  name      String
+  code      String?  @unique
+  status    String   @default("ACTIVE")
+  createdAt DateTime @default(now())
+}
+
 model Book {
-  isbn        String   @id
+  id          Int      @id @default(autoincrement())
+  isbn        String   @unique
   title       String
   author      String?
   publisher   String?
@@ -39,8 +48,10 @@ model ReviewTask {
   id              Int       @id @default(autoincrement())
   taskType        String // ORDER / PHYSICAL
   source          String // RBS / ERP / PHYSICAL
-  status          String // PENDING / IN_PROGRESS / DONE
+  status          String // PENDING / IN_PROGRESS / DONE / AUTO_APPROVED
   isbn            String
+  bookId          Int?
+  customerId      Int?
   machineResult   String?
   usePlatformData Boolean   @default(false)
   orderItemId     Int?
@@ -75,25 +86,34 @@ model ReviewRecord {
   task        ReviewTask         @relation(fields: [taskId], references: [id])
   attachments ReviewAttachment[]
 
-  // ✅ 关键修复：补齐反向关系字段（否则 Prisma P1012）
-  decisions ReviewDecision[]
   signals   RiskSignal[]
 }
 
 model ReviewDecision {
-  id        Int      @id @default(autoincrement())
-  isbn      String
-  decision  String // PASS / PASS_AFTER_HANDLE / REJECT
-  passType  String // ONCE / PERMANENT
-  actions   String?
-  remark    String?
-  reviewer  String
-  recordId  Int?
-  createdAt DateTime @default(now())
+  id               Int      @id @default(autoincrement())
+  taskId           Int
+  bookId           Int
 
-  record ReviewRecord? @relation(fields: [recordId], references: [id])
+  decisionType     String   // PASS_ONCE | PASS_FOREVER | PASS_WITH_ACTION | REJECT
+  scopeType        String   // GLOBAL | CUSTOMER
+  scopeCustomerIds String?  // JSON encoded number[]
 
-  @@index([isbn, createdAt])
+  actionDetails    String?  // JSON encoded object
+  remark           String?
+
+  status           String   // DRAFT | SUBMITTED
+
+  decidedBy        Int
+  decidedAt        DateTime?
+
+  consumedAt       DateTime?
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([taskId])
+  @@index([bookId])
+  @@index([status])
 }
 
 model RiskSignal {
