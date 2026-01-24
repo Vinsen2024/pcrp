@@ -51,6 +51,8 @@ model ReviewTask {
   records               ReviewRecord[]
   machineReviewJobs     MachineReviewJob[]
   machineReviewFindings MachineReviewFinding[]
+  assets                BookAsset[]
+  riskFacts             RiskFact[]
 }
 
 model ReviewRecord {
@@ -382,6 +384,88 @@ model ReviewAttachment {
 
   record        ReviewRecord?  @relation(fields: [recordId], references: [id])
   uploadSession UploadSession? @relation(fields: [uploadSessionId], references: [id])
+}
+
+model BookAsset {
+  id          String          @id @default(uuid())
+  tenantId    Int
+  bookId      String
+  bookVersion String?
+  taskId      Int?
+  role        String
+  type        String
+  source      String
+  url         String
+  storageKey  String?
+  width       Int?
+  height      Int?
+  status      String           @default("ACTIVE")
+  createdBy   Int?
+  createdAt   DateTime         @default(now())
+  replacedById String?
+
+  task         ReviewTask?        @relation(fields: [taskId], references: [id])
+  annotations  AssetAnnotation[]
+  recognitionJobs AssetRecognitionJob[]
+
+  @@index([tenantId, bookId])
+  @@index([taskId])
+  @@index([role, type])
+}
+
+model AssetAnnotation {
+  id        String            @id @default(uuid())
+  assetId   String
+  tenantId  Int
+  kind      String
+  label     String?
+  bbox      String
+  note      String?
+  createdBy Int?
+  createdAt DateTime          @default(now())
+
+  asset BookAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId])
+}
+
+model AssetRecognitionJob {
+  id           String                @id @default(uuid())
+  assetId      String
+  tenantId     Int
+  provider     String
+  status       String               @default("PENDING")
+  errorMessage String?
+  resultJson   String?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+
+  asset BookAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId, provider, status])
+}
+
+model RiskFact {
+  id             String          @id @default(uuid())
+  tenantId       Int
+  bookId         String
+  bookVersion    String?
+  taskId         Int?
+  source         String
+  type           String
+  level          String?
+  termMain       String?
+  termCompanions String?
+  locationJson   String
+  evidenceJson   String?
+  explainJson    String?
+  createdBy      Int?
+  createdAt      DateTime         @default(now())
+
+  task ReviewTask? @relation(fields: [taskId], references: [id])
+
+  @@index([taskId])
+  @@index([bookId])
 }
 
 model DictItem {

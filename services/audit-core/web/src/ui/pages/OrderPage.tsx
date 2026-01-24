@@ -4,6 +4,7 @@ import { getStoredUser } from '../../utils/auth'
 import { apiDownload, apiGet, apiUpload } from '../../api/client'
 import type { Paged, TaskItem, RecordItem } from '../../types/dto'
 import { EditRecordModal } from '../review/EditRecordModal'
+import { isAssessmentEnabled } from '../../utils/assessmentFlag'
 
 type Tab = 'PENDING' | 'DONE'
 
@@ -11,6 +12,7 @@ export function OrderPage() {
   const me = getStoredUser()
   const nav = useNavigate()
   const canImport = me?.role === 'ADMIN' || me?.role === 'TENANT_ADMIN'
+  const assessmentEnabled = isAssessmentEnabled()
 
   const [sp, setSp] = useSearchParams()
   const tab = (sp.get('tab') as Tab) || 'PENDING'
@@ -309,6 +311,15 @@ export function OrderPage() {
                     <td>{t.book?.publisher || '-'}</td>
                     <td>
                       <button className="btn btn-primary" onClick={() => nav(`/app/review/${t.id}`)}>去审读</button>
+                      {assessmentEnabled && (
+                        <button
+                          className="btn btn-ghost"
+                          style={{ marginLeft: 8 }}
+                          onClick={() => nav(`/app/review/tasks/${t.id}/assessment`)}
+                        >
+                          风险评估（新）
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
