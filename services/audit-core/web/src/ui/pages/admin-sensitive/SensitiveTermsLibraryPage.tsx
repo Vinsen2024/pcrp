@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
 import type { Paged, SensitiveLevel, SensitiveLibraryTermItem } from '../../../types/dto'
+import { SensitiveCooccurrencePage } from './SensitiveCooccurrencePage'
+import { SensitiveReleasesPage } from './SensitiveReleasesPage'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 
@@ -14,7 +16,15 @@ const emptyForm = {
 
 type TermsResponse = Paged<SensitiveLibraryTermItem> & { ok: true }
 
-export function SensitiveTermsLibraryPage() {
+const TERM_TABS = [
+  { key: 'terms', label: '单词要素' },
+  { key: 'cooccurrence', label: '组合词' },
+  { key: 'releases', label: '版本发布' },
+] as const
+
+type TermTabKey = (typeof TERM_TABS)[number]['key']
+
+function TermsPanel() {
   const [data, setData] = useState<TermsResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
@@ -244,6 +254,29 @@ export function SensitiveTermsLibraryPage() {
           <button disabled={page >= totalPages} onClick={() => load(page + 1)}>下一页</button>
         </div>
       </div>
+    </div>
+  )
+}
+
+export function SensitiveTermsLibraryPage() {
+  const [activeTab, setActiveTab] = useState<TermTabKey>('terms')
+
+  return (
+    <div>
+      <div className="tabs">
+        {TERM_TABS.map((tab) => (
+          <button
+            key={tab.key}
+            className={`tab ${activeTab === tab.key ? 'active' : ''}`}
+            onClick={() => setActiveTab(tab.key)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      {activeTab === 'terms' && <TermsPanel />}
+      {activeTab === 'cooccurrence' && <SensitiveCooccurrencePage />}
+      {activeTab === 'releases' && <SensitiveReleasesPage />}
     </div>
   )
 }

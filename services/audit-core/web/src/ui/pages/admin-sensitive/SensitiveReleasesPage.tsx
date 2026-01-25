@@ -98,7 +98,7 @@ export function SensitiveReleasesPage() {
     setOk('')
     try {
       const resp = await apiPost<{ ok: true; item: SensitiveLibraryReleaseItem }>(`/api/admin/sensitive/releases/${currentDraft.id}/publish`, {})
-      setOk(`发布成功，configVersion=${resp.item.configVersion}`)
+      setOk(`发布成功，configVersion=${resp.item.configVersion}。需重新 scan 才生效。`)
       setPreview(null)
       await load(1)
     } catch (error: any) {
@@ -116,7 +116,7 @@ export function SensitiveReleasesPage() {
     setOk('')
     try {
       const resp = await apiPost<{ ok: true; item: SensitiveLibraryReleaseItem }>(`/api/admin/sensitive/releases/${item.id}/activate`, {})
-      setOk(`已切换 active 至 configVersion=${resp.item.configVersion}`)
+      setOk(`已切换 active 至 configVersion=${resp.item.configVersion}。需重新 scan 才生效。`)
       await load(1)
     } catch (error: any) {
       setErr(error?.message || '回滚失败')
