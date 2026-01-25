@@ -27,6 +27,7 @@ import { SensitiveReleasesPage } from './ui/pages/admin-sensitive/SensitiveRelea
 import { SensitiveEntitiesPage } from './ui/pages/admin-sensitive/SensitiveEntitiesPage'
 import { SensitiveThemesPage } from './ui/pages/admin-sensitive/SensitiveThemesPage'
 import { SensitiveTermsLibraryPage } from './ui/pages/admin-sensitive/SensitiveTermsLibraryPage'
+import { MachineScanTesterPage } from './ui/pages/admin-sensitive/MachineScanTesterPage'
 import { isAssessmentEnabled, isDevLikeEnv, notifyAssessmentDisabled } from './utils/assessmentFlag'
 
 function LegacyReviewRedirect() {
@@ -132,6 +133,14 @@ export function AppRouter() {
               element={
                 <RequireAdmin>
                   <SensitiveReleasesPage />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="admin/sensitive/tester"
+              element={
+                <RequireAdmin>
+                  <MachineScanTesterPage />
                 </RequireAdmin>
               }
             />
