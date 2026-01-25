@@ -16,6 +16,8 @@ import { PlatformRiskFactorsPage, UserSensitiveElementsPage } from './ui/pages/R
 import { ExtensionsPanelPage } from './ui/pages/ExtensionsPanelPage'
 import { NewReviewPage } from './ui/pages/review-new/NewReviewPage'
 import { AssessmentPlaygroundPage } from './ui/pages/review-new/AssessmentPlaygroundPage'
+import { EntrypointsPage } from './ui/pages/debug/EntrypointsPage'
+import { AssessmentDisabledPage } from './ui/pages/review-new/AssessmentDisabledPage'
 import { RequireAuth } from './router/RequireAuth'
 import { RequireAdmin } from './router/RequireAdmin'
 import { RequireOps } from './router/RequireOps'
@@ -38,10 +40,10 @@ function LegacyReviewRedirect() {
 function AssessmentRouteGuard({ children }: { children: React.ReactElement }) {
   if (isAssessmentEnabled()) return children
   notifyAssessmentDisabled()
-  return <Navigate to="/app/order" replace />
+  return <AssessmentDisabledPage />
 }
 
-function AssessmentPlaygroundGuard({ children }: { children: React.ReactElement }) {
+function DevOnlyGuard({ children }: { children: React.ReactElement }) {
   if (isDevLikeEnv()) return children
   return <Navigate to="/app/order" replace />
 }
@@ -75,11 +77,12 @@ export function AppRouter() {
             <Route
               path="review/assessment-playground"
               element={
-                <AssessmentPlaygroundGuard>
+                <DevOnlyGuard>
                   <AssessmentPlaygroundPage />
-                </AssessmentPlaygroundGuard>
+                </DevOnlyGuard>
               }
             />
+            <Route path="debug/entrypoints" element={<EntrypointsPage />} />
             <Route
               path="admin/sensitive/lists/groups"
               element={
