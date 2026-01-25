@@ -22,10 +22,10 @@ for (const asset of assets) {
 }
 
 const orderSource = readFileSync(orderPagePath, 'utf8')
-assert(!orderSource.includes('href="/app/review/tasks/'), 'OrderPage should not render Review using <a href="...">')
-assert(
-  orderSource.includes('nav(`/app/review/tasks/${t.id}/assessment`)'),
-  'OrderPage should navigate to assessment via useNavigate()'
-)
+assert(orderSource.includes('useNavigate'), 'OrderPage should use useNavigate() for Review navigation')
+assert(orderSource.includes('navigate('), 'OrderPage should navigate to assessment via navigate()')
+assert(!orderSource.match(/<a[^>]*\shref=/i), 'OrderPage should not render Review using <a href="...">')
+assert(!orderSource.includes('location.href'), 'OrderPage should not use location.href for Review navigation')
+assert(!orderSource.match(/<button[^>]*type="submit"/i), 'OrderPage should not render submit buttons')
 
 console.log('verify_assessment_build: OK')
