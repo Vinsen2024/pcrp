@@ -408,6 +408,7 @@ export function OrderPage() {
                         <button
                           className="btn btn-ghost"
                           style={{ marginLeft: 8 }}
+                          type="button"
                           onClick={() => reviewAgain(t)}
                         >
                           重新审读
