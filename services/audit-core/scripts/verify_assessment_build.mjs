@@ -1,4 +1,3 @@
-import { execSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -12,8 +11,6 @@ function assert(condition, message) {
     process.exit(1)
   }
 }
-
-execSync('npm run build', { cwd: repoRoot, stdio: 'inherit' })
 
 const assets = readdirSync(distAssetsDir).filter((file) => file.endsWith('.js'))
 assert(assets.length > 0, 'No build assets found in dist/assets')

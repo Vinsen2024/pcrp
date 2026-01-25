@@ -15,9 +15,10 @@ function assert(condition, message) {
 execSync('npm run build', { cwd: repoRoot, stdio: 'inherit' })
 
 const routerSource = readFileSync(routerPath, 'utf8')
-const hasAssessmentUsage = routerSource.includes('AssessmentDisabledPage')
-const hasAssessmentImport = routerSource.includes("from './ui/pages/review-new/AssessmentDisabledPage'")
-assert(!hasAssessmentUsage || hasAssessmentImport, 'router.tsx references AssessmentDisabledPage without import')
+assert(
+  routerSource.includes('AssessmentRouteGuard'),
+  'router.tsx should keep AssessmentRouteGuard for assessment routing'
+)
 
 const orderSource = readFileSync(orderPagePath, 'utf8')
 const hasReviewHref = orderSource.includes('href="/app/review/tasks/')
