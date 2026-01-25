@@ -18,7 +18,4 @@ export function notifyAssessmentDisabled() {
   const message =
     '风险评估功能未开启。请联系管理员或在本地开启 ENABLE_ASSESSMENT。'
   window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant: 'info' } }))
-  window.setTimeout(() => {
-    window.alert(message)
-  }, 0)
 }

@@ -5,7 +5,17 @@ import { AppRouter } from './router'
 import { AppErrorBoundaryWithLocation } from './ui/components/AppErrorBoundary'
 import './style.css'
 
-console.warn('[BUILD_TAG]', '2026-01-20-1720');
+const buildTag =
+  import.meta.env?.VITE_BUILD_SHA ||
+  import.meta.env?.VITE_BUILD_VERSION ||
+  'unknown'
+
+console.warn('[BUILD_TAG]', buildTag)
+
+const meta = document.querySelector('meta[name="build-sha"]')
+if (meta) {
+  meta.setAttribute('content', buildTag)
+}
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

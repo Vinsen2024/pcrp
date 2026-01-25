@@ -5,7 +5,10 @@ import { clearAuth, getStoredUser } from '../utils/auth'
 export function AppLayout() {
   const nav = useNavigate()
   const me = getStoredUser()
-  const buildSha = (import.meta as { env?: { VITE_BUILD_SHA?: string } })?.env?.VITE_BUILD_SHA || 'unknown'
+  const buildSha =
+    (import.meta as { env?: { VITE_BUILD_SHA?: string; VITE_BUILD_VERSION?: string } })?.env?.VITE_BUILD_SHA ||
+    (import.meta as { env?: { VITE_BUILD_VERSION?: string } })?.env?.VITE_BUILD_VERSION ||
+    'unknown'
   const apiBase = (import.meta as { env?: { VITE_API_BASE?: string } })?.env?.VITE_API_BASE || '/api'
   const diagInfo = useMemo(() => {
     if (typeof window === 'undefined') {
