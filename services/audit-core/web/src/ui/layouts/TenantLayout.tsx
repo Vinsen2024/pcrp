@@ -1,10 +1,12 @@
 import React from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { clearAuth, getStoredUser } from '../../utils/auth'
+import { isDevLikeEnv } from '../../utils/assessmentFlag'
 
 export function TenantLayout() {
   const nav = useNavigate()
   const me = getStoredUser()
+  const devLike = isDevLikeEnv()
 
   function logout() {
     clearAuth()
@@ -79,6 +81,15 @@ export function TenantLayout() {
           <span className="navTitle">账号管理</span>
           <span className="navSub">机构与账号信息</span>
         </NavLink>
+
+        {devLike && (
+          <div className="navGroup" style={{ marginTop: 12 }}>
+            <div className="navGroupTitle">Dev Tools</div>
+            <NavLink to="/app/debug/entrypoints" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">Entrypoint Check</span>
+            </NavLink>
+          </div>
+        )}
 
         {me?.role && ['ADMIN', 'TENANT_ADMIN'].includes(me.role) && (
           <div className="navGroup" style={{ marginTop: 12 }}>
