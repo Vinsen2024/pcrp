@@ -4,13 +4,13 @@ import { clearAuth, getStoredUser } from '../../utils/auth'
 import { isDevLikeEnv } from '../../utils/assessmentFlag'
 
 export function TenantLayout() {
-  const nav = useNavigate()
+  const navigate = useNavigate()
   const me = getStoredUser()
   const devLike = isDevLikeEnv()
 
   function logout() {
     clearAuth()
-    nav('/login', { replace: true })
+    navigate('/login', { replace: true })
   }
 
   return (
@@ -33,7 +33,7 @@ export function TenantLayout() {
           {me?.role === 'ADMIN' && (
             <button
               className="ghostButton"
-              onClick={() => nav('/app/debug/entrypoints')}
+              onClick={() => navigate('/app/debug/entrypoints')}
               style={{ marginTop: 8, width: '100%' }}
             >
               入口自检

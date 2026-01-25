@@ -19,6 +19,8 @@ for (const asset of assets) {
   const content = readFileSync(resolve(distAssetsDir, asset), 'utf8')
   assert(!content.includes('AssessmentDisabledPage is not defined'), `Found ReferenceError string in ${asset}`)
   assert(!/\bAssessmentDisabledPage\b/.test(content), `Found AssessmentDisabledPage token in ${asset}`)
+  assert(!content.includes('nav is not defined'), `Found ReferenceError string in ${asset}`)
+  assert(!/\bnav\b/.test(content), `Found bare nav token in ${asset}`)
 }
 
 const orderSource = readFileSync(orderPagePath, 'utf8')

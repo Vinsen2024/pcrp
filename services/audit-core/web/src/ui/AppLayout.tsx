@@ -3,7 +3,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { clearAuth, getStoredUser } from '../utils/auth'
 
 export function AppLayout() {
-  const nav = useNavigate()
+  const navigate = useNavigate()
   const me = getStoredUser()
   const buildSha =
     import.meta.env.VITE_BUILD_SHA ||
@@ -86,7 +86,7 @@ export function AppLayout() {
 
   function logout() {
     clearAuth()
-    nav('/login', { replace: true })
+    navigate('/login', { replace: true })
   }
 
   return (

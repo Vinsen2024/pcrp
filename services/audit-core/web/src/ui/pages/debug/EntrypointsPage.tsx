@@ -4,7 +4,7 @@ import { getStoredUser } from '../../../utils/auth'
 import { isAssessmentEnabled, isDevLikeEnv } from '../../../utils/assessmentFlag'
 
 export function EntrypointsPage() {
-  const nav = useNavigate()
+  const navigate = useNavigate()
   const me = getStoredUser()
   const [taskId, setTaskId] = useState('')
   const assessmentEnabled = useMemo(() => isAssessmentEnabled(), [])
@@ -25,7 +25,7 @@ export function EntrypointsPage() {
           <div className="page-title">Entrypoint Self-Check</div>
           <div className="small muted">仅 dev/test 环境可访问，用于检查关键入口是否可见。</div>
         </div>
-        <button className="btn btn-ghost" onClick={() => nav('/app/order')}>
+        <button className="btn btn-ghost" onClick={() => navigate('/app/order')}>
           返回任务列表
         </button>
       </div>
@@ -92,7 +92,7 @@ export function EntrypointsPage() {
             <button
               className="btn btn-secondary"
               disabled={!taskId.trim()}
-              onClick={() => nav(`/app/review/tasks/${taskId.trim()}/assessment`)}
+              onClick={() => navigate(`/app/review/tasks/${taskId.trim()}/assessment`)}
             >
               跳转 assessment
             </button>

@@ -3,13 +3,13 @@ import { Navigate, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { clearAuth, getStoredUser } from '../../utils/auth'
 
 export function OpsLayout() {
-  const nav = useNavigate()
+  const navigate = useNavigate()
   const me = getStoredUser()
   const isOps = me?.role === 'ADMIN' || me?.role === 'OPS'
 
   function logout() {
     clearAuth()
-    nav('/login', { replace: true })
+    navigate('/login', { replace: true })
   }
 
   if (!isOps) {

@@ -133,7 +133,7 @@ const buildSummaryText = ({
 }
 
 export function useReviewPage(taskId?: string, options?: ReviewEntitlementOptions) {
-  const nav = useNavigate()
+  const navigate = useNavigate()
   const entitlements = options?.entitlements || []
   const reloadEntitlements = options?.reloadEntitlements
 
@@ -554,7 +554,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
         uploadSessionId: uploadSession?.sessionId || null,
       }
       await apiPost(`/api/tasks/${task.id}/submit`, payload)
-      nav(-1)
+      navigate(-1)
     } catch (error) {
       setErr(getErrorMessage(error))
     } finally {
@@ -867,7 +867,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
   const hasPlatformMachineReview = platformSignals.length > 0 || platformFindings.length > 0
 
   function onBack() {
-    nav(-1)
+    navigate(-1)
   }
 
   return {
