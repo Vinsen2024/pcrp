@@ -86,6 +86,9 @@ export function TenantLayout() {
             <NavLink to="/app/admin/sensitive/lists/groups" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
               <span className="navTitle">清单</span>
             </NavLink>
+            <NavLink to="/app/admin/sensitive/releases" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">版本发布</span>
+            </NavLink>
           </div>
         )}
       </aside>

@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
 import type { Paged, SensitiveLevel, SensitiveLibraryTermItem } from '../../../types/dto'
 import { SensitiveCooccurrencePage } from './SensitiveCooccurrencePage'
-import { SensitiveReleasesPage } from './SensitiveReleasesPage'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 
@@ -19,7 +19,6 @@ type TermsResponse = Paged<SensitiveLibraryTermItem> & { ok: true }
 const TERM_TABS = [
   { key: 'terms', label: '单词要素' },
   { key: 'cooccurrence', label: '组合词' },
-  { key: 'releases', label: '版本发布' },
 ] as const
 
 type TermTabKey = (typeof TERM_TABS)[number]['key']
@@ -259,7 +258,17 @@ function TermsPanel() {
 }
 
 export function SensitiveTermsLibraryPage() {
+  const location = useLocation()
+  const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState<TermTabKey>('terms')
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    const tab = params.get('tab')
+    if (tab === 'releases') {
+      navigate('/app/admin/sensitive/releases', { replace: true })
+    }
+  }, [location.search, navigate])
 
   return (
     <div>
@@ -276,7 +285,6 @@ export function SensitiveTermsLibraryPage() {
       </div>
       {activeTab === 'terms' && <TermsPanel />}
       {activeTab === 'cooccurrence' && <SensitiveCooccurrencePage />}
-      {activeTab === 'releases' && <SensitiveReleasesPage />}
     </div>
   )
 }

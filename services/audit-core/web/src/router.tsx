@@ -88,6 +88,7 @@ export function AppRouter() {
                 </RequireAdmin>
               }
             />
+            <Route path="admin/sensitive/lists" element={<Navigate to="lists/groups" replace />} />
             <Route
               path="admin/sensitive/lists/items"
               element={
