@@ -19,6 +19,9 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
+      args:
+        VITE_BUILD_SHA: ${GIT_SHA:-dev}
+        VITE_BUILD_VERSION: ${BUILD_TIMESTAMP:-dev}
     restart: unless-stopped
     environment:
       PORT: 3000
