@@ -79,14 +79,6 @@ export function OrderPage() {
     }, 0)
   }
 
-  const onReviewClick = (row: TaskItem) => (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.preventDefault()
-    e.stopPropagation()
-    const nextPath = detailPathFor(row.id)
-    nav(nextPath)
-    assertReviewNavigation(nextPath)
-  }
-
   useEffect(() => {
     setPage(1)
     setSelectedIds({})
@@ -235,7 +227,7 @@ export function OrderPage() {
     const resp = await apiPost<{ taskId: number }>(`/api/review-tasks/${task.id}/review-again`, {})
     toast('已创建复审任务', 'success')
     await load()
-    nav(detailPathFor(resp.taskId))
+    navigate(detailPathFor(resp.taskId))
   }
 
   return (
@@ -385,36 +377,50 @@ export function OrderPage() {
                     <td>{t.book?.title || '-'}</td>
                     <td>{t.book?.author || '-'}</td>
                     <td>{t.book?.publisher || '-'}</td>
-                    <td>
-                      <button className="btn btn-primary" onClick={() => nav(`/app/review/${t.id}`)}>去审读</button>
-                      <button className="btn btn-ghost" style={{ marginLeft: 8 }} onClick={onReviewClick(t)}>
-                        Review
-                      </button>
-                      {assessmentEnabled && (
-                        <button className="btn btn-ghost" style={{ marginLeft: 8 }} onClick={onReviewClick(t)}>
-                          Review
-                        </button>
-                      )}
-                      {assessmentEnabled && (
-                        <button
-                          className="btn btn-ghost"
-                          style={{ marginLeft: 8 }}
-                          onClick={onReviewClick(t)}
-                        >
-                          风险评估（新）
-                        </button>
-                      )}
-                      {(t.status === 'DONE' || t.status === 'AUTO_APPROVED') && (
-                        <button
-                          className="btn btn-ghost"
-                          style={{ marginLeft: 8 }}
-                          type="button"
-                          onClick={() => reviewAgain(t)}
-                        >
-                          重新审读
-                        </button>
-                      )}
-                    </td>
+                      <td>
+                          {/* 旧审读 */}
+                          <button
+                              className="btn btn-primary"
+                              type="button"
+                              onClick={(e) => {
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  navigate(`/app/review/${t.id}`)
+                              }}
+                          >
+                              去审读
+                          </button>
+
+                          {/* 新审读（Review） */}
+                          <button
+                              className="btn btn-ghost"
+                              style={{ marginLeft: 8 }}
+                              type="button"
+                              onClick={(e) => {
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  navigate(`/app/review/tasks/${t.id}/assessment`)
+                              }}
+                          >
+                              Review
+                          </button>
+
+                          {/* 已完成任务可重新审读 */}
+                          {(t.status === 'DONE' || t.status === 'AUTO_APPROVED') && (
+                              <button
+                                  className="btn btn-ghost"
+                                  style={{ marginLeft: 8 }}
+                                  type="button"
+                                  onClick={(e) => {
+                                      e.preventDefault()
+                                      e.stopPropagation()
+                                      reviewAgain(t)
+                                  }}
+                              >
+                                  重新审读
+                              </button>
+                          )}
+                      </td>
                   </tr>
                 ))}
               </tbody>
