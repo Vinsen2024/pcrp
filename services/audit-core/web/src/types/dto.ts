@@ -414,3 +414,79 @@ export type RiskFact = {
   createdBy?: number | null
   createdAt: string
 }
+
+export type MachineReviewScanExplain = {
+  ruleId?: string | null
+  ruleName?: string | null
+  ruleType?: string | null
+  slop?: number | null
+  segmentIndex?: number | null
+  evidence?: Record<string, unknown> | null
+  listType?: 'WHITE' | 'BLACK'
+  matchedGroups?: Array<{ groupId: number; groupName: string; itemId?: number; reason?: string | null }>
+  configVersion?: string | null
+}
+
+export type MachineReviewScanHit = {
+  id?: string
+  type?: string
+  level?: string | null
+  category?: string
+  term?: string
+  termMain?: string
+  termCompanions?: string[]
+  snippet?: string
+  field?: string | null
+  explain?: MachineReviewScanExplain
+  location?: {
+    source?: string
+    field?: string | null
+    value?: string | null
+  }
+}
+
+export type MachineReviewScanResult = {
+  hits: MachineReviewScanHit[]
+  configVersion?: string | null
+}
+
+export type MachineReviewDecisionAction = 'AUTO_PASS' | 'AUTO_BLOCK' | 'NO_DECISION'
+export type MachineReviewDecisionSource = 'LIST' | 'NONE'
+
+export type MachineReviewDecisionGroupSummary = {
+  groupId: number
+  groupName: string
+  listType?: 'WHITE' | 'BLACK' | null
+}
+
+export type MachineReviewDecision = {
+  action: MachineReviewDecisionAction
+  source: MachineReviewDecisionSource
+  reason: string
+  configVersion: string | null
+  list: { listType: 'WHITE' | 'BLACK'; groupsSummary: MachineReviewDecisionGroupSummary[] } | null
+}
+
+export type MachineReviewScanResponse = {
+  ok: true
+  configVersion?: string | null
+  scanResult: MachineReviewScanResult
+  decision?: MachineReviewDecision
+}
+
+export type RuleMetaStatus = 'ACTIVE' | 'DEPRECATED'
+
+export type RuleMetaItem = {
+  ruleId: string
+  ruleType: string
+  configVersion: string | null
+  publishedAt: string | null
+  status: RuleMetaStatus
+  deprecatedAt: string | null
+  deprecatedBy: string | null
+}
+
+export type RuleMetaResponse = {
+  ok: true
+  items: RuleMetaItem[]
+}
