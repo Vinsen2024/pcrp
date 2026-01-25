@@ -22,13 +22,13 @@ services:
       args:
         VITE_BUILD_SHA: ${GIT_SHA:-dev}
         VITE_BUILD_VERSION: ${BUILD_TIMESTAMP:-dev}
+        VITE_ENABLE_ASSESSMENT: "1"   # ✅ 新增：测试/预发默认开启新审读
     restart: unless-stopped
     environment:
       PORT: 3000
       PUBLIC_BASE_URL: "http://localhost:3000"
       DATABASE_URL: "file:/app/services/audit-core/server/prisma/data/dev.db"
       JWT_SECRET: "change-me-to-a-long-random-string"
-      # COS_* 不填时默认使用本地文件存储(/tmp)
     ports:
       - "3000:3000"
     depends_on:
@@ -47,6 +47,7 @@ services:
       node prisma/seed.js &&
       node src/index.js
       "
-      
+
 volumes:
   mysql_data:
+

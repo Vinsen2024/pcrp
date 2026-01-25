@@ -26,11 +26,16 @@ COPY services/audit-core/src services/audit-core/src
 COPY services/audit-core/scripts services/audit-core/scripts
 COPY services/extensions services/extensions
 
-# build web
+# ===== build-time envs (关键) =====
 ARG VITE_BUILD_SHA=dev
 ARG VITE_BUILD_VERSION=dev
+ARG VITE_ENABLE_ASSESSMENT=0
+
 ENV VITE_BUILD_SHA=$VITE_BUILD_SHA
 ENV VITE_BUILD_VERSION=$VITE_BUILD_VERSION
+ENV VITE_ENABLE_ASSESSMENT=$VITE_ENABLE_ASSESSMENT
+
+# build web (Vite 在这里读取 import.meta.env)
 RUN npm --prefix services/audit-core/web run build
 
 # generate prisma client (pin)
@@ -80,3 +85,4 @@ EXPOSE 3000
 ENV WEB_DIST=/app/services/audit-core/web/dist
 
 CMD ["/bin/sh", "-c", "./prisma/init-db.sh && node src/index.js"]
+
