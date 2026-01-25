@@ -6,8 +6,9 @@ import { AppErrorBoundaryWithLocation } from './ui/components/AppErrorBoundary'
 import './style.css'
 
 const buildTag =
-  import.meta.env?.VITE_BUILD_SHA ||
-  import.meta.env?.VITE_BUILD_VERSION ||
+  import.meta.env.VITE_BUILD_SHA ||
+  import.meta.env.VITE_BUILD_VERSION ||
+  import.meta.env.MODE ||
   'unknown'
 
 console.warn('[BUILD_TAG]', buildTag)
