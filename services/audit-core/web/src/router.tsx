@@ -39,7 +39,7 @@ function LegacyReviewRedirect() {
 function AssessmentRouteGuard({ children }: { children: React.ReactElement }) {
   if (isAssessmentEnabled()) return children
   notifyAssessmentDisabled()
-  return <Navigate to="/app/order" replace />
+  return <AssessmentDisabledPage />
 }
 
 function DevOnlyGuard({ children }: { children: React.ReactElement }) {
