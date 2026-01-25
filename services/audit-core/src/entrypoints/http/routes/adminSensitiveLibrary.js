@@ -1,10 +1,10 @@
 import express from "express";
 import crypto from "crypto";
-import { requireRole } from "../middleware/auth.js";
+import { requireRoleAny } from "../middleware/auth.js";
 
 const router = express.Router();
 
-router.use(requireRole("ADMIN"));
+router.use(requireRoleAny(["ADMIN", "TENANT_ADMIN"]));
 
 function parsePaging(req) {
   const page = Number.parseInt(String(req.query.page || "1"), 10);
