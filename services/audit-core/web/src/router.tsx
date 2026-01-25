@@ -17,7 +17,6 @@ import { ExtensionsPanelPage } from './ui/pages/ExtensionsPanelPage'
 import { NewReviewPage } from './ui/pages/review-new/NewReviewPage'
 import { AssessmentPlaygroundPage } from './ui/pages/review-new/AssessmentPlaygroundPage'
 import { EntrypointsPage } from './ui/pages/debug/EntrypointsPage'
-import { AssessmentDisabledPage } from './ui/pages/review-new/AssessmentDisabledPage'
 import { RequireAuth } from './router/RequireAuth'
 import { RequireAdmin } from './router/RequireAdmin'
 import { RequireOps } from './router/RequireOps'
@@ -79,6 +78,15 @@ export function AppRouter() {
               element={
                 <DevOnlyGuard>
                   <AssessmentPlaygroundPage />
+                </DevOnlyGuard>
+              }
+            />
+            <Route path="debug/entrypoints" element={<EntrypointsPage />} />
+            <Route
+              path="debug/entrypoints"
+              element={
+                <DevOnlyGuard>
+                  <EntrypointsPage />
                 </DevOnlyGuard>
               }
             />
