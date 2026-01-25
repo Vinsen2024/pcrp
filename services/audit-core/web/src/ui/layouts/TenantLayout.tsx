@@ -71,7 +71,7 @@ export function TenantLayout() {
           <span className="navSub">机构与账号信息</span>
         </NavLink>
 
-        {me?.role === 'ADMIN' && (
+        {me?.role && ['ADMIN', 'TENANT_ADMIN'].includes(me.role) && (
           <div className="navGroup" style={{ marginTop: 12 }}>
             <div className="navGroupTitle">敏感元素库</div>
             <NavLink to="/app/admin/sensitive/terms" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>

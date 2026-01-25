@@ -1,10 +1,10 @@
 import express from "express";
-import { requireRole } from "../middleware/auth.js";
+import { requireRoleAny } from "../middleware/auth.js";
 import { buildError, ensureTenant } from "../../../application/use-cases/assets/helpers.js";
 
 const router = express.Router();
 
-router.use(requireRole("ADMIN"));
+router.use(requireRoleAny(["ADMIN", "TENANT_ADMIN"]));
 
 const LIST_TYPES = new Set(["BLACK", "WHITE"]);
 const MATCH_TYPE = "ISBN";

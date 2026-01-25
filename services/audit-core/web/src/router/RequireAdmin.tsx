@@ -4,7 +4,7 @@ import { getStoredUser } from '../utils/auth'
 
 export function RequireAdmin({ children }: { children: React.ReactElement }) {
   const me = getStoredUser()
-  if (me?.role !== 'ADMIN') {
+  if (!me || !['ADMIN', 'TENANT_ADMIN'].includes(me.role)) {
     return <Navigate to="/app/dashboard" replace />
   }
   return children
