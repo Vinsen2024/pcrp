@@ -28,6 +28,15 @@ export function TenantLayout() {
           <button className="ghostButton" onClick={logout} style={{ marginTop: 10, width: '100%' }}>
             Sign out
           </button>
+          {me?.role === 'ADMIN' && (
+            <button
+              className="ghostButton"
+              onClick={() => nav('/app/debug/entrypoints')}
+              style={{ marginTop: 8, width: '100%' }}
+            >
+              入口自检
+            </button>
+          )}
         </div>
 
         <div className="navSection">组织与个人用户</div>
@@ -88,6 +97,9 @@ export function TenantLayout() {
             </NavLink>
             <NavLink to="/app/admin/sensitive/releases" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
               <span className="navTitle">版本发布</span>
+            </NavLink>
+            <NavLink to="/app/admin/sensitive/tester" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">机审测试器</span>
             </NavLink>
           </div>
         )}
