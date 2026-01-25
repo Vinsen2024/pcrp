@@ -10,6 +10,7 @@ RUN npm ci
 
 COPY services/audit-core/web services/audit-core/web
 COPY services/audit-core/server services/audit-core/server
+COPY services/audit-core/scripts services/audit-core/scripts
 
 ARG VITE_BUILD_SHA=dev
 ARG VITE_BUILD_VERSION=dev

@@ -23,6 +23,7 @@ RUN npm --prefix services/audit-core/server install --legacy-peer-deps
 COPY services/audit-core/web services/audit-core/web
 COPY services/audit-core/server services/audit-core/server
 COPY services/audit-core/src services/audit-core/src
+COPY services/audit-core/scripts services/audit-core/scripts
 COPY services/extensions services/extensions
 
 # build web
