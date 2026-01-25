@@ -694,6 +694,259 @@ async function main() {
     });
     console.log("✅ Seed tenant member created: member / member123");
   }
+
+  if (process.env.SEED_DEMO === "1") {
+    const demoAuditTenant = await prisma.tenant.upsert({
+      where: { code: "demo-sensitive" },
+      update: {
+        name: "敏感库演示租户",
+        shortName: "敏感库演示",
+        address: "演示地址",
+        phone: "010-88888888",
+        contactName: "演示管理员",
+        contactEmail: "demo-sensitive@example.com",
+      },
+      create: {
+        code: "demo-sensitive",
+        name: "敏感库演示租户",
+        shortName: "敏感库演示",
+        address: "演示地址",
+        phone: "010-88888888",
+        contactName: "演示管理员",
+        contactEmail: "demo-sensitive@example.com",
+      },
+    });
+
+    await Promise.all(
+      defaultEntitlements.map((item) =>
+        prisma.tenantEntitlement.upsert({
+          where: { tenantId_feature: { tenantId: demoAuditTenant.id, feature: item.feature } },
+          update: {
+            enabled: item.enabled,
+            quota: item.quota,
+            usedCount: item.usedCount,
+          },
+          create: { tenantId: demoAuditTenant.id, ...item },
+        })
+      )
+    );
+
+    const demoAdminUsername = "demo_sensitive_admin";
+    const demoAdminUser = await prisma.user.findUnique({ where: { username: demoAdminUsername } });
+    let demoAdminId = demoAdminUser?.id;
+    if (!demoAdminUser) {
+      const passwordHash = await bcrypt.hash("demoSensitive123", 10);
+      const createdAdmin = await prisma.user.create({
+        data: {
+          username: demoAdminUsername,
+          displayName: "敏感库演示管理员",
+          passwordHash,
+          role: "TENANT_ADMIN",
+          tenantId: demoAuditTenant.id,
+        },
+      });
+      demoAdminId = createdAdmin.id;
+      console.log("✅ Seed demo sensitive admin created: demo_sensitive_admin / demoSensitive123");
+    } else if (demoAdminUser.tenantId !== demoAuditTenant.id) {
+      const updatedAdmin = await prisma.user.update({
+        where: { id: demoAdminUser.id },
+        data: { tenantId: demoAuditTenant.id },
+      });
+      demoAdminId = updatedAdmin.id;
+    }
+
+    const demoBook = await prisma.book.upsert({
+      where: { isbn: "9787300000999" },
+      update: {
+        title: "敏感库演示图书",
+        author: "演示作者",
+        publisher: "演示出版社",
+        publishDate: "2024-09",
+        binding: "平装",
+        coverUrl: "https://placehold.co/160x220/png?text=Demo+Sensitive",
+      },
+      create: {
+        isbn: "9787300000999",
+        title: "敏感库演示图书",
+        author: "演示作者",
+        publisher: "演示出版社",
+        publishDate: "2024-09",
+        binding: "平装",
+        coverUrl: "https://placehold.co/160x220/png?text=Demo+Sensitive",
+      },
+    });
+
+    const existingDemoTask = await prisma.reviewTask.findFirst({
+      where: { isbn: demoBook.isbn, source: "SEED_DEMO" },
+    });
+    if (!existingDemoTask) {
+      await prisma.reviewTask.create({
+        data: {
+          taskType: "ORDER",
+          source: "SEED_DEMO",
+          status: "PENDING",
+          isbn: demoBook.isbn,
+          bookId: demoBook.id,
+          machineResult: "YELLOW_1",
+        },
+      });
+    }
+
+    const demoTerm =
+      (await prisma.sensitiveLibraryTerm.findFirst({
+        where: { term: "演示敏感词", category: "演示分类" },
+      })) ||
+      (await prisma.sensitiveLibraryTerm.create({
+        data: {
+          term: "演示敏感词",
+          language: "ZH",
+          category: "演示分类",
+          level: "HIGH",
+          enabled: true,
+        },
+      }));
+
+    const demoCooccurrence =
+      (await prisma.sensitiveLibraryCooccurrence.findFirst({
+        where: { anchor: "演示锚点" },
+      })) ||
+      (await prisma.sensitiveLibraryCooccurrence.create({
+        data: {
+          anchor: "演示锚点",
+          companionsJson: JSON.stringify(["组合词A", "组合词B"]),
+          slop: 48,
+          level: "MEDIUM",
+          enabled: true,
+        },
+      }));
+
+    let demoGroup = await prisma.sensitiveListGroup.findFirst({
+      where: { tenantId: demoAuditTenant.id, listType: "BLACK", name: "演示清单组" },
+    });
+    if (!demoGroup) {
+      demoGroup = await prisma.sensitiveListGroup.create({
+        data: {
+          tenantId: demoAuditTenant.id,
+          name: "演示清单组",
+          listType: "BLACK",
+          enabled: true,
+          createdBy: demoAdminId,
+        },
+      });
+    }
+
+    const demoItems = [
+      { matchValue: demoBook.isbn, reason: "演示命中 ISBN" },
+      { matchValue: "9787300000998", reason: "演示备用 ISBN" },
+    ];
+    for (const item of demoItems) {
+      const existingItem = await prisma.sensitiveListItem.findFirst({
+        where: {
+          tenantId: demoAuditTenant.id,
+          groupId: demoGroup.id,
+          matchType: "ISBN",
+          matchValue: item.matchValue,
+        },
+      });
+      if (!existingItem) {
+        await prisma.sensitiveListItem.create({
+          data: {
+            tenantId: demoAuditTenant.id,
+            groupId: demoGroup.id,
+            matchType: "ISBN",
+            matchValue: item.matchValue,
+            reason: item.reason,
+            enabled: true,
+          },
+        });
+      }
+    }
+
+    const snapshotGroups = [{ id: demoGroup.id, name: demoGroup.name, groupName: demoGroup.name, listType: demoGroup.listType }];
+    const snapshotItems = await prisma.sensitiveListItem.findMany({
+      where: { tenantId: demoAuditTenant.id, groupId: demoGroup.id, enabled: true, matchType: "ISBN" },
+    });
+
+    const demoSnapshot = {
+      terms: [
+        {
+          id: demoTerm.id,
+          term: demoTerm.term,
+          language: demoTerm.language,
+          category: demoTerm.category,
+          level: demoTerm.level,
+          enabled: demoTerm.enabled,
+          createdAt: demoTerm.createdAt,
+          updatedAt: demoTerm.updatedAt,
+        },
+      ],
+      cooccurrences: [
+        {
+          id: demoCooccurrence.id,
+          anchor: demoCooccurrence.anchor,
+          companions: JSON.parse(demoCooccurrence.companionsJson || "[]"),
+          slop: demoCooccurrence.slop,
+          level: demoCooccurrence.level,
+          enabled: demoCooccurrence.enabled,
+          createdAt: demoCooccurrence.createdAt,
+          updatedAt: demoCooccurrence.updatedAt,
+        },
+      ],
+      lists: {
+        groups: snapshotGroups,
+        items: snapshotItems.map((item) => ({
+          id: item.id,
+          groupId: item.groupId,
+          matchType: item.matchType,
+          matchValue: item.matchValue,
+          reason: item.reason,
+        })),
+      },
+      entities: [],
+      themes: [],
+    };
+
+    const demoConfigVersion = "demo-seed-v1";
+    const existingDemoRelease = await prisma.sensitiveLibraryRelease.findFirst({
+      where: { configVersion: demoConfigVersion },
+    });
+    await prisma.sensitiveLibraryRelease.updateMany({
+      data: { isActive: false },
+    });
+    if (existingDemoRelease) {
+      await prisma.sensitiveLibraryRelease.update({
+        where: { id: existingDemoRelease.id },
+        data: {
+          status: "PUBLISHED",
+          isActive: true,
+          termsJson: JSON.stringify(demoSnapshot.terms),
+          cooccurrencesJson: JSON.stringify(demoSnapshot.cooccurrences),
+          listsJson: JSON.stringify(demoSnapshot.lists),
+          entitiesJson: JSON.stringify([]),
+          themesJson: JSON.stringify([]),
+          publishedAt: new Date(),
+          publishedById: demoAdminId,
+        },
+      });
+    } else {
+      await prisma.sensitiveLibraryRelease.create({
+        data: {
+          status: "PUBLISHED",
+          isActive: true,
+          configVersion: demoConfigVersion,
+          termsJson: JSON.stringify(demoSnapshot.terms),
+          cooccurrencesJson: JSON.stringify(demoSnapshot.cooccurrences),
+          listsJson: JSON.stringify(demoSnapshot.lists),
+          entitiesJson: JSON.stringify([]),
+          themesJson: JSON.stringify([]),
+          publishedAt: new Date(),
+          publishedById: demoAdminId,
+        },
+      });
+    }
+
+    console.log("✅ Seed demo sensitive library data prepared");
+  }
 }
 
 main()

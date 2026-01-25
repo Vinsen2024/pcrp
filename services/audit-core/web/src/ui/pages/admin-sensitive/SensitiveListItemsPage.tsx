@@ -188,6 +188,12 @@ export function SensitiveListItemsPage() {
       </div>
 
       <div className="card" style={{ marginBottom: 12 }}>
+        <div className="small">
+          清单变更需要发布后才进入快照；发布为 active 后需重新 scan 才会生效。
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 12 }}>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
             <option value="">全部分组</option>
@@ -263,7 +269,7 @@ export function SensitiveListItemsPage() {
         </div>
         {loading && <div className="small">加载中…</div>}
         <div style={{ overflow: 'auto' }}>
-          <table className="table" style={{ minWidth: 880 }}>
+          <table className="table" style={{ minWidth: 980 }}>
             <thead>
               <tr>
                 <th style={{ width: 70 }}>ID</th>
@@ -271,6 +277,7 @@ export function SensitiveListItemsPage() {
                 <th>ISBN</th>
                 <th style={{ width: 180 }}>原因</th>
                 <th style={{ width: 100 }}>状态</th>
+                <th style={{ width: 220 }}>创建时间</th>
                 <th style={{ width: 220 }}>更新时间</th>
                 <th style={{ width: 200 }}>操作</th>
               </tr>
@@ -285,6 +292,7 @@ export function SensitiveListItemsPage() {
                     <td style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}>{item.matchValue}</td>
                     <td>{item.reason || '-'}</td>
                     <td>{item.enabled ? '启用' : '停用'}</td>
+                    <td>{new Date(item.createdAt).toLocaleString()}</td>
                     <td>{new Date(item.updatedAt).toLocaleString()}</td>
                     <td>
                       <div className="row" style={{ gap: 8 }}>
@@ -299,7 +307,7 @@ export function SensitiveListItemsPage() {
               })}
               {!loading && (itemsData?.items.length ?? 0) === 0 && (
                 <tr>
-                  <td colSpan={7} className="small">
+                  <td colSpan={8} className="small">
                     暂无条目数据
                   </td>
                 </tr>

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
 import type { Paged, SensitiveListGroupItem, SensitiveListType } from '../../../types/dto'
+import { SensitiveListItemsPage } from './SensitiveListItemsPage'
 
 const LIST_TYPE_OPTIONS: SensitiveListType[] = ['WHITE', 'BLACK']
 
@@ -12,7 +13,14 @@ const emptyForm = {
 
 type GroupsResponse = Paged<SensitiveListGroupItem> & { ok: true }
 
-export function SensitiveListGroupsPage() {
+const LIST_TABS = [
+  { key: 'groups', label: '分组' },
+  { key: 'items', label: '书目' },
+] as const
+
+type ListTabKey = (typeof LIST_TABS)[number]['key']
+
+function ListGroupsPanel() {
   const [data, setData] = useState<GroupsResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
@@ -238,6 +246,27 @@ export function SensitiveListGroupsPage() {
           </button>
         </div>
       </div>
+    </div>
+  )
+}
+
+export function SensitiveListGroupsPage() {
+  const [activeTab, setActiveTab] = useState<ListTabKey>('groups')
+
+  return (
+    <div>
+      <div className="tabs">
+        {LIST_TABS.map((tab) => (
+          <button
+            key={tab.key}
+            className={`tab ${activeTab === tab.key ? 'active' : ''}`}
+            onClick={() => setActiveTab(tab.key)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      {activeTab === 'groups' ? <ListGroupsPanel /> : <SensitiveListItemsPage />}
     </div>
   )
 }
