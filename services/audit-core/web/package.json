@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "rm -rf dist && vite build && node ../scripts/verify_assessment_build.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

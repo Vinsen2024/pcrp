@@ -39,7 +39,11 @@ function LegacyReviewRedirect() {
 function AssessmentRouteGuard({ children }: { children: React.ReactElement }) {
   if (isAssessmentEnabled()) return children
   notifyAssessmentDisabled()
-  return <AssessmentDisabledPage />
+  const { taskId } = useParams()
+  if (taskId) {
+    return <Navigate to={`/app/review/${taskId}`} replace />
+  }
+  return <Navigate to="/app/order" replace />
 }
 
 function DevOnlyGuard({ children }: { children: React.ReactElement }) {
