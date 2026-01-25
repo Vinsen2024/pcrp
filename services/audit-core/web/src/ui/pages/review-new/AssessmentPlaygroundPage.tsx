@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { isAssessmentEnabled, isDevLikeEnv } from '../../../utils/assessmentFlag'
 
 export function AssessmentPlaygroundPage() {
-  const nav = useNavigate()
+  const navigate = useNavigate()
   const [taskId, setTaskId] = useState('')
   const enabled = useMemo(() => isAssessmentEnabled(), [])
   const devLike = useMemo(() => isDevLikeEnv(), [])
@@ -43,11 +43,11 @@ export function AssessmentPlaygroundPage() {
           <button
             className="btn btn-primary"
             disabled={!taskId.trim()}
-            onClick={() => nav(`/app/review/tasks/${taskId.trim()}/assessment`)}
+            onClick={() => navigate(`/app/review/tasks/${taskId.trim()}/assessment`)}
           >
             进入风险评估（新）
           </button>
-          <button className="btn btn-ghost" onClick={() => nav('/app/order')}>
+          <button className="btn btn-ghost" onClick={() => navigate('/app/order')}>
             返回任务列表
           </button>
         </div>

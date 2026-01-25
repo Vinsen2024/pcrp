@@ -9,7 +9,7 @@ type Tab = 'OPS' | 'RECORDS'
 
 export function PhysicalPage() {
   const me = getStoredUser()
-  const nav = useNavigate()
+  const navigate = useNavigate()
 
   const [sp, setSp] = useSearchParams()
   const tab = (sp.get('tab') as Tab) || 'OPS'
@@ -85,7 +85,7 @@ function toggleAllOnPage(ids: number[], checked: boolean) {
     setOpsResult(resp)
 
     if (resp?.openTask?.taskId) {
-      nav(`/app/review/${resp.openTask.taskId}`)
+      navigate(`/app/review/${resp.openTask.taskId}`)
     }
   }
 
