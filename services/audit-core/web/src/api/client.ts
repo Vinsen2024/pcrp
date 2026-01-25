@@ -6,6 +6,13 @@ type ApiErrorPayload = {
   error?: string
 }
 
+type AuthHandledPayload = {
+  handled: true
+  message: string
+}
+
+const AUTH_MESSAGE = '无权限/请登录'
+
 function normalizeErrorMessage(error: unknown, fallback = '请求失败') {
   if (error instanceof Error && error.message) return error.message
   if (typeof error === 'string') return error
@@ -75,16 +82,28 @@ async function parseResponseBody(res: Response): Promise<unknown> {
   }
 }
 
-function handleAuthStatus(status: number, payload: unknown) {
-  const message = getPayloadMessage(payload, status === 401 ? '未登录或登录已过期' : '无权限访问')
+function handleAuthStatus(status: number, payload: unknown): AuthHandledPayload {
+  const fallback = status === 401 ? '未登录或登录已过期' : AUTH_MESSAGE
+  const message = getPayloadMessage(payload, fallback)
   notifyError(message)
   if (status === 401 && typeof window !== 'undefined') {
     clearAuth()
     window.location.href = '/login'
   }
+  return { handled: true, message }
+}
+
+function shouldSkipRequest(url: string) {
+  if (typeof window === 'undefined') return false
+  const pathname = window.location.pathname
+  if (!pathname.startsWith('/app/order')) return false
+  return url.includes('/site_integration/') || url.includes('/generate/tone') || url.includes('/writing/')
 }
 
 async function jsonRequest<T>(url: string, init?: RequestInit): Promise<T> {
+  if (shouldSkipRequest(url)) {
+    return { handled: true, message: AUTH_MESSAGE } as unknown as T
+  }
   const res = await rawRequest(url, init)
   const payload = await parseResponseBody(res)
   const bodyCode = isRecord(payload) ? Number(payload.code) : NaN
@@ -92,18 +111,16 @@ async function jsonRequest<T>(url: string, init?: RequestInit): Promise<T> {
   const payloadErrorCode = isRecord(payload) && isRecord(payload.error) ? Number(payload.error.code) : NaN
 
   if (res.status === 401 || res.status === 403) {
-    handleAuthStatus(res.status, payload)
-    throw new Error(getPayloadMessage(payload, `HTTP ${res.status}`))
+    return handleAuthStatus(res.status, payload) as unknown as T
   }
 
   if (bodyCode === 401 || bodyCode === 403) {
-    handleAuthStatus(bodyCode, payload)
-    throw new Error(getPayloadMessage(payload, `HTTP ${bodyCode}`))
+    return handleAuthStatus(bodyCode, payload) as unknown as T
   }
 
   if (payloadOk === false) {
     if (payloadErrorCode === 401 || payloadErrorCode === 403) {
-      handleAuthStatus(payloadErrorCode, isRecord(payload.error) ? payload.error : payload)
+      return handleAuthStatus(payloadErrorCode, isRecord(payload.error) ? payload.error : payload) as unknown as T
     }
     const message = getPayloadMessage(isRecord(payload.error) ? payload.error : payload, '请求失败')
     notifyError(message)

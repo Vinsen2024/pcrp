@@ -4,7 +4,7 @@ import { getStoredUser } from '../../utils/auth'
 import { apiDownload, apiGet, apiPost, apiUpload } from '../../api/client'
 import type { Paged, TaskItem, RecordItem } from '../../types/dto'
 import { EditRecordModal } from '../review/EditRecordModal'
-import { isAssessmentEnabled } from '../../utils/assessmentFlag'
+import { isAssessmentEnabled, isDevLikeEnv } from '../../utils/assessmentFlag'
 
 type Tab = 'PENDING' | 'DONE'
 
@@ -13,6 +13,10 @@ const STATUS_DETAIL_LABEL: Record<string, string> = {
   DRAFT: '暂存',
   SUBMITTED: '已裁决',
   AUTO_APPROVED: '免审通过',
+}
+
+function detailPathFor(taskId: number) {
+  return `/app/review/tasks/${taskId}/assessment`
 }
 
 function renderStatusDetail(task: TaskItem) {
@@ -26,7 +30,7 @@ function renderStatusDetail(task: TaskItem) {
 
 export function OrderPage() {
   const me = getStoredUser()
-  const nav = useNavigate()
+  const navigate = useNavigate()
   const canImport = me?.role === 'ADMIN' || me?.role === 'TENANT_ADMIN'
   const assessmentEnabled = isAssessmentEnabled()
 
@@ -58,6 +62,29 @@ export function OrderPage() {
   const fileRef = useRef<HTMLInputElement | null>(null)
   const toast = (message: string, variant: 'success' | 'error' | 'info' = 'info') => {
     window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }))
+  }
+
+  const assertReviewNavigation = (nextPath: string) => {
+    if (!isDevLikeEnv()) return
+    let beforeUnloadFired = false
+    const onBeforeUnload = () => {
+      beforeUnloadFired = true
+    }
+    window.addEventListener('beforeunload', onBeforeUnload, { once: true })
+    window.setTimeout(() => {
+      window.removeEventListener('beforeunload', onBeforeUnload)
+      const currentPath = window.location.pathname
+      console.assert(currentPath === nextPath, `[OrderPage] Expected pathname to change to ${nextPath}, got ${currentPath}`)
+      console.assert(!beforeUnloadFired, '[OrderPage] Review navigation should not trigger beforeunload')
+    }, 0)
+  }
+
+  const onReviewClick = (row: TaskItem) => (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const nextPath = detailPathFor(row.id)
+    navigate(nextPath)
+    assertReviewNavigation(nextPath)
   }
 
   useEffect(() => {
@@ -208,7 +235,7 @@ export function OrderPage() {
     const resp = await apiPost<{ taskId: number }>(`/api/review-tasks/${task.id}/review-again`, {})
     toast('已创建复审任务', 'success')
     await load()
-    nav(`/app/review/tasks/${resp.taskId}/assessment`)
+    navigate(detailPathFor(resp.taskId))
   }
 
   return (
@@ -226,7 +253,7 @@ export function OrderPage() {
               <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={onPickFile} />
             </>
           ) : null}
-          <button className="btn btn-ghost" onClick={() => nav('/app/physical?tab=OPS')}>实物审读</button>
+          <button className="btn btn-ghost" onClick={() => navigate('/app/physical?tab=OPS')}>实物审读</button>
           {tab === 'DONE' ? (
             <button className={`btn btn-primary ${loading ? 'is-loading' : ''}`} onClick={exportDone} disabled={loading}>导出审读结果{selectedCount() ? `（已选 ${selectedCount()} 条）` : ``}</button>
           ) : null}
@@ -359,20 +386,12 @@ export function OrderPage() {
                     <td>{t.book?.author || '-'}</td>
                     <td>{t.book?.publisher || '-'}</td>
                     <td>
-                      <button className="btn btn-primary" onClick={() => nav(`/app/review/${t.id}`)}>去审读</button>
-                      <button
-                        className="btn btn-ghost"
-                        style={{ marginLeft: 8 }}
-                        onClick={() => nav(`/app/review/tasks/${t.id}/assessment`)}
-                      >
+                      <button className="btn btn-primary" type="button" onClick={() => navigate(`/app/review/${t.id}`)}>去审读</button>
+                      <button className="btn btn-ghost" style={{ marginLeft: 8 }} type="button" onClick={onReviewClick(t)}>
                         Review
                       </button>
                       {assessmentEnabled && (
-                        <button
-                          className="btn btn-ghost"
-                          style={{ marginLeft: 8 }}
-                          onClick={() => nav(`/app/review/tasks/${t.id}/assessment`)}
-                        >
+                        <button className="btn btn-ghost" style={{ marginLeft: 8 }} type="button" onClick={onReviewClick(t)}>
                           Review
                         </button>
                       )}
@@ -380,7 +399,8 @@ export function OrderPage() {
                         <button
                           className="btn btn-ghost"
                           style={{ marginLeft: 8 }}
-                          onClick={() => nav(`/app/review/tasks/${t.id}/assessment`)}
+                          type="button"
+                          onClick={onReviewClick(t)}
                         >
                           风险评估（新）
                         </button>
@@ -389,6 +409,7 @@ export function OrderPage() {
                         <button
                           className="btn btn-ghost"
                           style={{ marginLeft: 8 }}
+                          type="button"
                           onClick={() => reviewAgain(t)}
                         >
                           重新审读
