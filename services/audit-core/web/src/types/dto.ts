@@ -417,12 +417,16 @@ export type RiskFact = {
 
 export type MachineReviewScanExplain = {
   ruleId?: string | null
+  id?: string | null
   ruleName?: string | null
   ruleType?: string | null
   slop?: number | null
   segmentIndex?: number | null
   evidence?: Record<string, unknown> | null
   listType?: 'WHITE' | 'BLACK'
+  groupId?: number | null
+  entityId?: number | null
+  themeId?: number | null
   matchedGroups?: Array<{ groupId: number; groupName: string; itemId?: number; reason?: string | null }>
   configVersion?: string | null
 }

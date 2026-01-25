@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { apiGet, apiPost } from '../../../api/client'
 import type {
   MachineReviewDecision,
@@ -7,6 +7,7 @@ import type {
   RuleMetaItem,
   RuleMetaResponse,
 } from '../../../types/dto'
+import { buildSegmentKey, normalizeIsbn, normalizeTextForKey } from '../../../utils/normalizeScanInput'
 import { splitMultiValue } from '../../../utils/splitMultiValue'
 
 type Segment = {
@@ -45,10 +46,13 @@ function buildSegments({
   const pushSegment = (field: string, text: string) => {
     const trimmed = text.trim()
     if (!trimmed) return
-    const key = `${field}::${trimmed}`
+    const key = buildSegmentKey(field, trimmed)
     if (dedupe.has(key)) return
     dedupe.add(key)
-    segments.push({ field, source: 'TEXT', text: trimmed })
+    const normalizedText = field === 'isbn' ? normalizeIsbn(trimmed) : normalizeTextForKey(trimmed)
+    if (!normalizedText) return
+    const payloadText = field === 'isbn' ? normalizedText : trimmed
+    segments.push({ field, source: 'TEXT', text: payloadText })
   }
 
   if (toggles.list && isbn.trim()) {
@@ -56,18 +60,12 @@ function buildSegments({
   }
 
   if (toggles.entity) {
-    splitMultiValue(contributors).forEach((name) => {
-      pushSegment('author', name)
-    })
-    if (publisher.trim()) {
-      pushSegment('publisher', publisher)
-    }
+    splitMultiValue(contributors).forEach((name) => pushSegment('author', name))
+    if (publisher.trim()) pushSegment('publisher', publisher)
   }
 
   if (toggles.theme) {
-    splitMultiValue(themes).forEach((theme) => {
-      pushSegment('theme', theme)
-    })
+    splitMultiValue(themes).forEach((theme) => pushSegment('theme', theme))
   }
 
   if (toggles.text && content.trim()) {
@@ -75,12 +73,6 @@ function buildSegments({
   }
 
   return segments
-}
-
-function getHitRuleId(hit: MachineReviewScanHit) {
-  const candidate = hit.explain?.ruleId || hit.termMain || hit.term
-  const normalized = String(candidate || '').trim()
-  return normalized || null
 }
 
 function buildMetaQuery(ruleIds: string[], configVersions: string[]) {
@@ -107,7 +99,51 @@ function isTextHit(hit: MachineReviewScanHit) {
   return !isListSignal(hit) && !isEntityHit(hit) && !isThemeHit(hit)
 }
 
+function extractRuleKeysForMeta(hits: MachineReviewScanHit[]) {
+  const ruleIds = new Set<string>()
+  let skipped = 0
+  hits.forEach((hit) => {
+    const explain = hit.explain
+    const directRuleId = explain?.ruleId || explain?.id || (hit as MachineReviewScanHit & { ruleId?: string }).ruleId
+    if (directRuleId) {
+      ruleIds.add(String(directRuleId))
+      return
+    }
+    if (isListSignal(hit) && explain?.groupId) {
+      ruleIds.add(`LIST_GROUP_${explain.groupId}`)
+      return
+    }
+    if (isEntityHit(hit) && explain?.entityId) {
+      ruleIds.add(`ENTITY_${explain.entityId}`)
+      return
+    }
+    if (isThemeHit(hit) && explain?.themeId) {
+      ruleIds.add(`THEME_${explain.themeId}`)
+      return
+    }
+    skipped += 1
+  })
+  return { ruleIds: Array.from(ruleIds), skipped }
+}
+
+function isTaskIdRequiredError(error: unknown) {
+  if (typeof error === 'object' && error !== null) {
+    const code = (error as { code?: string }).code
+    if (code === 'TASK_REQUIRED' || code === 'TASK_NOT_FOUND') return true
+  }
+  if (error instanceof Error) {
+    const message = error.message.toLowerCase()
+    return message.includes('task') && message.includes('required')
+  }
+  if (typeof error === 'string') {
+    const message = error.toLowerCase()
+    return message.includes('task') && message.includes('required')
+  }
+  return false
+}
+
 export function MachineScanTesterPage() {
+  const taskIdRef = useRef<HTMLInputElement | null>(null)
   const [isbn, setIsbn] = useState('')
   const [title, setTitle] = useState('')
   const [contributors, setContributors] = useState('')
@@ -115,6 +151,8 @@ export function MachineScanTesterPage() {
   const [themes, setThemes] = useState('')
   const [content, setContent] = useState('')
   const [taskId, setTaskId] = useState('')
+  const [taskContextOpen, setTaskContextOpen] = useState(false)
+  const [taskIdWarning, setTaskIdWarning] = useState(false)
   const [toggles, setToggles] = useState<DetectorToggle>({
     list: true,
     entity: true,
@@ -125,6 +163,7 @@ export function MachineScanTesterPage() {
   const [scanLoading, setScanLoading] = useState(false)
   const [scanError, setScanError] = useState<string | null>(null)
   const [metaError, setMetaError] = useState<string | null>(null)
+  const [metaHint, setMetaHint] = useState<string | null>(null)
   const [scanHits, setScanHits] = useState<MachineReviewScanHit[]>([])
   const [decision, setDecision] = useState<MachineReviewDecision | null>(null)
   const [configVersion, setConfigVersion] = useState<string | null>(null)
@@ -133,6 +172,7 @@ export function MachineScanTesterPage() {
   const [hasRun, setHasRun] = useState(false)
   const [requiresTaskId, setRequiresTaskId] = useState(false)
 
+  const { ruleIds, skipped: skippedRuleIds } = useMemo(() => extractRuleKeysForMeta(scanHits), [scanHits])
   const textLength = content.length
   const textTooLong = textLength > MAX_TEXT_LENGTH
 
@@ -199,13 +239,14 @@ export function MachineScanTesterPage() {
     if (!configVersion || scanHits.length === 0) {
       setRuleMetaMap(new Map())
       setMetaError(null)
+      setMetaHint(null)
       setMetaLoading(false)
       return
     }
-    const ruleIds = Array.from(new Set(scanHits.map((hit) => getHitRuleId(hit)).filter(Boolean))) as string[]
     if (ruleIds.length === 0) {
       setRuleMetaMap(new Map())
       setMetaError(null)
+      setMetaHint('无可查询的 ruleId（命中未携带 ruleId），停用提示可能不可用。')
       setMetaLoading(false)
       return
     }
@@ -221,10 +262,11 @@ export function MachineScanTesterPage() {
         })
         setRuleMetaMap(next)
         setMetaError(null)
+        setMetaHint(null)
       } catch (error) {
         if (cancelled) return
         setRuleMetaMap(new Map())
-        setMetaError(error instanceof Error ? error.message : '规则元信息加载失败')
+        setMetaError('规则元信息不可用（meta unavailable）。请确认已发布并激活敏感元素版本（Active release），且 /api/sensitive/rules/meta 可访问。')
       } finally {
         if (!cancelled) setMetaLoading(false)
       }
@@ -233,7 +275,7 @@ export function MachineScanTesterPage() {
     return () => {
       cancelled = true
     }
-  }, [configVersion, scanHits])
+  }, [configVersion, ruleIds, scanHits.length])
 
   const runScan = async () => {
     if (disableReason) return
@@ -241,6 +283,7 @@ export function MachineScanTesterPage() {
     setScanError(null)
     setMetaError(null)
     setMetaLoading(false)
+    setTaskIdWarning(false)
     setHasRun(true)
     try {
       const normalizedTaskId = taskId.trim()
@@ -260,7 +303,14 @@ export function MachineScanTesterPage() {
       setScanHits([])
       setDecision(null)
       setConfigVersion(null)
-      if (/task.?id/i.test(message)) setRequiresTaskId(true)
+      if (isTaskIdRequiredError(error)) {
+        setRequiresTaskId(true)
+        setTaskIdWarning(true)
+        setTaskContextOpen(true)
+        requestAnimationFrame(() => {
+          taskIdRef.current?.focus()
+        })
+      }
       setScanError(message)
     } finally {
       setScanLoading(false)
@@ -280,9 +330,12 @@ export function MachineScanTesterPage() {
     setConfigVersion(null)
     setScanError(null)
     setMetaError(null)
+    setMetaHint(null)
     setRuleMetaMap(new Map())
     setHasRun(false)
     setRequiresTaskId(false)
+    setTaskIdWarning(false)
+    setTaskContextOpen(false)
   }
 
   const decisionTone =
@@ -302,11 +355,29 @@ export function MachineScanTesterPage() {
           <div className="small">基于敏感元素库配置进行即时扫描，不落库、不产生运行事件。</div>
         </div>
       </div>
+      {taskIdWarning && (
+        <div className="card" style={{ borderColor: '#fcd34d', color: '#92400e', marginBottom: 12 }}>
+          当前环境 scan 需要 taskId。请填写 taskId 后重试。
+        </div>
+      )}
 
       <div className="row" style={{ gap: 16, alignItems: 'flex-start' }}>
         <div className="card" style={{ flex: 1, minWidth: 320 }}>
           <div className="sectionTitle">输入区</div>
           <div className="small" style={{ marginTop: 6 }}>元数据字段会映射成 segments.field，用于 metadata detectors。</div>
+          <details open={taskContextOpen} onToggle={(e) => setTaskContextOpen((e.target as HTMLDetailsElement).open)} style={{ marginTop: 10 }}>
+            <summary>任务上下文（可选）</summary>
+            <input
+              ref={taskIdRef}
+              placeholder="TaskId"
+              value={taskId}
+              onChange={(e) => setTaskId(e.target.value)}
+              style={{ marginTop: 8 }}
+            />
+            <div className="small muted" style={{ marginTop: 6 }}>
+              如果后端要求 taskId，填写后可运行。一般情况下可不填。
+            </div>
+          </details>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
             <input style={{ minWidth: 160 }} placeholder="ISBN" value={isbn} onChange={(e) => setIsbn(e.target.value)} />
             <input style={{ minWidth: 200 }} placeholder="书名（仅展示）" value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -345,16 +416,6 @@ export function MachineScanTesterPage() {
               <span className={`small ${textTooLong ? 'page-error' : 'muted'}`}>字数：{textLength}/{MAX_TEXT_LENGTH}</span>
               {textTooLong && <span className="small page-error">文本已超出最大长度</span>}
             </div>
-          </details>
-          <details style={{ marginTop: 12 }}>
-            <summary>TaskId（可选）</summary>
-            <input
-              placeholder="TaskId"
-              value={taskId}
-              onChange={(e) => setTaskId(e.target.value)}
-              style={{ marginTop: 8 }}
-            />
-            <div className="small muted" style={{ marginTop: 6 }}>当后端强制要求 taskId 时填写。</div>
           </details>
           {title.trim() && (
             <div className="small muted" style={{ marginTop: 10 }}>
@@ -441,6 +502,11 @@ export function MachineScanTesterPage() {
                   <div className="small">未返回决策（includeDecision=1 未生效）</div>
                 )}
               </div>
+              {!configVersion && hasRun && (
+                <div className="card" style={{ marginTop: 8, borderColor: '#fcd34d', color: '#92400e' }}>
+                  当前没有 Active 的已发布版本（configVersion 为空）。请先在“发布版本”页发布并设为 Active，否则主体/主题/词库可能不会命中。
+                </div>
+              )}
 
               <div className="card" style={{ marginTop: 12 }}>
                 <div className="sectionTitle">命中统计</div>
@@ -463,7 +529,11 @@ export function MachineScanTesterPage() {
               <div className="card" style={{ marginTop: 12 }}>
                 <div className="sectionTitle">命中明细</div>
                 {metaLoading && <div className="small" style={{ marginTop: 6 }}>规则元信息加载中…</div>}
-                {metaUnavailable && <div className="small page-error" style={{ marginTop: 6 }}>meta unavailable</div>}
+                {metaUnavailable && metaError && <div className="small page-error" style={{ marginTop: 6 }}>{metaError}</div>}
+                {!metaLoading && metaHint && <div className="small" style={{ marginTop: 6 }}>{metaHint}</div>}
+                {skippedRuleIds > 0 && !metaHint && (
+                  <div className="small muted" style={{ marginTop: 6 }}>有 {skippedRuleIds} 条命中未携带 ruleId。</div>
+                )}
 
                 {scanHits.length === 0 && hasRun && (
                   <div className="small" style={{ marginTop: 8 }}>
@@ -476,7 +546,7 @@ export function MachineScanTesterPage() {
                     <div className="sectionTitle">清单（LIST_SIGNAL）</div>
                     {listHits.length === 0 && <div className="small muted">无清单命中。</div>}
                     {listHits.map((hit, index) => {
-                      const ruleId = getHitRuleId(hit)
+                      const ruleId = extractRuleKeysForMeta([hit]).ruleIds[0] || null
                       const ruleMeta = ruleId ? ruleMetaMap.get(ruleId) : null
                       return (
                         <div key={`list-${ruleId || index}`} className="card" style={{ marginTop: 8 }}>
@@ -499,7 +569,7 @@ export function MachineScanTesterPage() {
                     <div className="sectionTitle" style={{ marginTop: 12 }}>敏感主体（ENTITY）</div>
                     {entityHits.length === 0 && <div className="small muted">无敏感主体命中。</div>}
                     {entityHits.map((hit, index) => {
-                      const ruleId = getHitRuleId(hit)
+                      const ruleId = extractRuleKeysForMeta([hit]).ruleIds[0] || null
                       const ruleMeta = ruleId ? ruleMetaMap.get(ruleId) : null
                       return (
                         <div key={`entity-${ruleId || index}`} className="card" style={{ marginTop: 8 }}>
@@ -522,7 +592,7 @@ export function MachineScanTesterPage() {
                     <div className="sectionTitle" style={{ marginTop: 12 }}>敏感主题（THEME）</div>
                     {themeHits.length === 0 && <div className="small muted">无敏感主题命中。</div>}
                     {themeHits.map((hit, index) => {
-                      const ruleId = getHitRuleId(hit)
+                      const ruleId = extractRuleKeysForMeta([hit]).ruleIds[0] || null
                       const ruleMeta = ruleId ? ruleMetaMap.get(ruleId) : null
                       return (
                         <div key={`theme-${ruleId || index}`} className="card" style={{ marginTop: 8 }}>
@@ -545,7 +615,7 @@ export function MachineScanTesterPage() {
                     <div className="sectionTitle" style={{ marginTop: 12 }}>文本命中（TERM/COMPOSITE/TEXT）</div>
                     {textHits.length === 0 && <div className="small muted">无文本命中。</div>}
                     {textHits.map((hit, index) => {
-                      const ruleId = getHitRuleId(hit)
+                      const ruleId = extractRuleKeysForMeta([hit]).ruleIds[0] || null
                       const ruleMeta = ruleId ? ruleMetaMap.get(ruleId) : null
                       return (
                         <div key={`text-${ruleId || index}`} className="card" style={{ marginTop: 8 }}>
