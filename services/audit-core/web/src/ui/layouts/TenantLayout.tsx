@@ -89,6 +89,9 @@ export function TenantLayout() {
             <NavLink to="/app/admin/sensitive/releases" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
               <span className="navTitle">版本发布</span>
             </NavLink>
+            <NavLink to="/app/admin/sensitive/tester" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">机审测试器</span>
+            </NavLink>
           </div>
         )}
       </aside>
