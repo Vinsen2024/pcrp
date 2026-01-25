@@ -1,6 +1,6 @@
 import { buildError, ensureTenant, parseOptionalInt } from "../assets/helpers.js";
 import { resolveSensitiveLibrarySnapshot } from "../machineReview/sensitiveLibrarySnapshot.js";
-import { detectListByIsbn } from "../../domain/machineReview/detectors/detectListByIsbn.js";
+import { detectListByIsbn } from "../../../domain/machineReview/detectors/detectListByIsbn.js";
 
 const DEFAULT_KIND = "LIST_DECISION";
 const DEFAULT_LIMIT = 5;
