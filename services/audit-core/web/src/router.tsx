@@ -89,6 +89,7 @@ export function AppRouter() {
                 </DevOnlyGuard>
               }
             />
+            <Route path="debug/entrypoints" element={<EntrypointsPage />} />
             <Route
               path="admin/sensitive/lists/groups"
               element={

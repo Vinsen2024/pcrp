@@ -360,6 +360,13 @@ export function OrderPage() {
                     <td>{t.book?.publisher || '-'}</td>
                     <td>
                       <button className="btn btn-primary" onClick={() => nav(`/app/review/${t.id}`)}>去审读</button>
+                      <button
+                        className="btn btn-ghost"
+                        style={{ marginLeft: 8 }}
+                        onClick={() => nav(`/app/review/tasks/${t.id}/assessment`)}
+                      >
+                        Review
+                      </button>
                       {assessmentEnabled && (
                         <button
                           className="btn btn-ghost"
