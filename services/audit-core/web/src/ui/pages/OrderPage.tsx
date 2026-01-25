@@ -83,7 +83,7 @@ export function OrderPage() {
     e.preventDefault()
     e.stopPropagation()
     const nextPath = detailPathFor(row.id)
-    navigate(nextPath)
+    nav(nextPath)
     assertReviewNavigation(nextPath)
   }
 
@@ -235,7 +235,7 @@ export function OrderPage() {
     const resp = await apiPost<{ taskId: number }>(`/api/review-tasks/${task.id}/review-again`, {})
     toast('已创建复审任务', 'success')
     await load()
-    navigate(detailPathFor(resp.taskId))
+    nav(detailPathFor(resp.taskId))
   }
 
   return (
@@ -386,12 +386,12 @@ export function OrderPage() {
                     <td>{t.book?.author || '-'}</td>
                     <td>{t.book?.publisher || '-'}</td>
                     <td>
-                      <button className="btn btn-primary" onClick={() => navigate(`/app/review/${t.id}`)}>去审读</button>
-                      <button className="btn btn-ghost" style={{ marginLeft: 8 }} type="button" onClick={onReviewClick(t)}>
+                      <button className="btn btn-primary" onClick={() => nav(`/app/review/${t.id}`)}>去审读</button>
+                      <button className="btn btn-ghost" style={{ marginLeft: 8 }} onClick={onReviewClick(t)}>
                         Review
                       </button>
                       {assessmentEnabled && (
-                        <button className="btn btn-ghost" style={{ marginLeft: 8 }} type="button" onClick={onReviewClick(t)}>
+                        <button className="btn btn-ghost" style={{ marginLeft: 8 }} onClick={onReviewClick(t)}>
                           Review
                         </button>
                       )}
@@ -399,7 +399,6 @@ export function OrderPage() {
                         <button
                           className="btn btn-ghost"
                           style={{ marginLeft: 8 }}
-                          type="button"
                           onClick={onReviewClick(t)}
                         >
                           风险评估（新）
