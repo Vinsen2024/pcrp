@@ -30,7 +30,7 @@ function renderStatusDetail(task: TaskItem) {
 
 export function OrderPage() {
   const me = getStoredUser()
-  const nav = useNavigate()
+  const navigate = useNavigate()
   const canImport = me?.role === 'ADMIN' || me?.role === 'TENANT_ADMIN'
   const assessmentEnabled = isAssessmentEnabled()
 
@@ -253,7 +253,7 @@ export function OrderPage() {
               <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={onPickFile} />
             </>
           ) : null}
-          <button className="btn btn-ghost" onClick={() => nav('/app/physical?tab=OPS')}>实物审读</button>
+          <button className="btn btn-ghost" onClick={() => navigate('/app/physical?tab=OPS')}>实物审读</button>
           {tab === 'DONE' ? (
             <button className={`btn btn-primary ${loading ? 'is-loading' : ''}`} onClick={exportDone} disabled={loading}>导出审读结果{selectedCount() ? `（已选 ${selectedCount()} 条）` : ``}</button>
           ) : null}
