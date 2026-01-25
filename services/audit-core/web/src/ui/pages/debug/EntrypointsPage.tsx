@@ -17,10 +17,6 @@ export function EntrypointsPage() {
     if (typeof window === 'undefined') return '-'
     return window.localStorage.getItem('ENABLE_ASSESSMENT') ?? '-'
   }, [])
-  const envMode = useMemo(() => {
-    if (typeof import.meta === 'undefined') return '-'
-    return String(import.meta.env?.MODE ?? '-')
-  }, [])
 
   return (
     <div className="page" style={{ maxWidth: 720 }}>
@@ -34,24 +30,7 @@ export function EntrypointsPage() {
         </button>
       </div>
 
-      {!devLike && (
-        <div className="alert alert-error">
-          <div style={{ fontWeight: 600, marginBottom: 6 }}>入口不可用（当前环境非 dev/test）</div>
-          <div className="small">
-            env 判定：devLike = <strong>false</strong>，MODE = <strong>{envMode}</strong>。
-          </div>
-          <div className="small" style={{ marginTop: 6 }}>
-            该页面仅用于开发/测试自检，请在 dev/test 环境启动或构建后再访问。
-          </div>
-          <div className="small" style={{ marginTop: 6 }}>
-            如需临时打开 assessment，可在控制台执行：<code>localStorage.setItem('ENABLE_ASSESSMENT','1')</code>，
-            或配置 <code>VITE_ENABLE_ASSESSMENT=1</code> 并重新构建。
-          </div>
-          <div className="small" style={{ marginTop: 6 }}>
-            入口自检页本身无法在生产环境强制开启，请联系管理员切换运行环境。
-          </div>
-        </div>
-      )}
+      {!devLike && <div className="alert alert-error">当前环境不是 dev/test，入口应不可见。</div>}
 
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-header">
@@ -85,28 +64,6 @@ export function EntrypointsPage() {
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <span className="small muted">localStorage ENABLE_ASSESSMENT</span>
             <span>{storageFlag}</span>
-          </div>
-          <div className="row" style={{ justifyContent: 'flex-start', gap: 8 }}>
-            <button
-              className="btn btn-secondary"
-              onClick={() => {
-                if (typeof window === 'undefined') return
-                window.localStorage.setItem('ENABLE_ASSESSMENT', '1')
-                window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '已写入 ENABLE_ASSESSMENT=1', variant: 'success' } }))
-              }}
-            >
-              一键开启 localStorage
-            </button>
-            <button
-              className="btn btn-ghost"
-              onClick={() => {
-                if (typeof window === 'undefined') return
-                window.localStorage.removeItem('ENABLE_ASSESSMENT')
-                window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '已清除 ENABLE_ASSESSMENT', variant: 'info' } }))
-              }}
-            >
-              清除 localStorage
-            </button>
           </div>
         </div>
       </div>

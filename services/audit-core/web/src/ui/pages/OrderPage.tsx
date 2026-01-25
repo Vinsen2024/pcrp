@@ -373,6 +373,15 @@ export function OrderPage() {
                           style={{ marginLeft: 8 }}
                           onClick={() => nav(`/app/review/tasks/${t.id}/assessment`)}
                         >
+                          Review
+                        </button>
+                      )}
+                      {assessmentEnabled && (
+                        <button
+                          className="btn btn-ghost"
+                          style={{ marginLeft: 8 }}
+                          onClick={() => nav(`/app/review/tasks/${t.id}/assessment`)}
+                        >
                           风险评估（新）
                         </button>
                       )}

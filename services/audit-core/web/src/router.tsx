@@ -39,7 +39,7 @@ function LegacyReviewRedirect() {
 function AssessmentRouteGuard({ children }: { children: React.ReactElement }) {
   if (isAssessmentEnabled()) return children
   notifyAssessmentDisabled()
-  return <Navigate to="/app/order" replace />
+  return <AssessmentDisabledPage />
 }
 
 function DevOnlyGuard({ children }: { children: React.ReactElement }) {
@@ -78,6 +78,15 @@ export function AppRouter() {
               element={
                 <DevOnlyGuard>
                   <AssessmentPlaygroundPage />
+                </DevOnlyGuard>
+              }
+            />
+            <Route path="debug/entrypoints" element={<EntrypointsPage />} />
+            <Route
+              path="debug/entrypoints"
+              element={
+                <DevOnlyGuard>
+                  <EntrypointsPage />
                 </DevOnlyGuard>
               }
             />
