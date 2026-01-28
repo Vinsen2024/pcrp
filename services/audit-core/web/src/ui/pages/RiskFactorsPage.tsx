@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import * as XLSX from 'xlsx'
 import { getStoredUser } from '../../utils/auth'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../api/client'
@@ -3573,32 +3572,6 @@ function RiskFactorsBase({
       )}
     </div>
   )
-}
-
-const userTabKeys: Record<string, TabKey> = {
-  content: 'content',
-  subject: 'subject',
-  topic: 'topic',
-  list: 'list',
-  config: 'config',
-  groups: 'groups',
-  patterns: 'patterns',
-}
-
-export function UserSensitiveElementsPage() {
-  const { section } = useParams()
-  const navigate = useNavigate()
-  const activeTab = userTabKeys[section ?? 'content']
-
-  if (!activeTab) {
-    return <Navigate to="/app/sensitive-elements/content" replace />
-  }
-
-  const handleTabChange = (next: TabKey) => {
-    navigate(`/app/sensitive-elements/${next}`)
-  }
-
-  return <RiskFactorsBase scope="user" activeTab={activeTab} onTabChange={handleTabChange} />
 }
 
 export function PlatformRiskFactorsPage() {
