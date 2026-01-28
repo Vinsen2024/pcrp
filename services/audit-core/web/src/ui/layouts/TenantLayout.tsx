@@ -52,31 +52,6 @@ export function TenantLayout() {
           <span className="navSub">待审任务入口</span>
         </NavLink>
 
-        <div className="navGroup">
-          <div className="navGroupTitle">敏感要素管理</div>
-          <NavLink to="/app/sensitive-elements/content" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-            <span className="navTitle">敏感词</span>
-          </NavLink>
-          <NavLink to="/app/sensitive-elements/groups" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-            <span className="navTitle">词组</span>
-          </NavLink>
-          <NavLink to="/app/sensitive-elements/patterns" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-            <span className="navTitle">Patterns</span>
-          </NavLink>
-          <NavLink to="/app/sensitive-elements/subject" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-            <span className="navTitle">敏感主体</span>
-          </NavLink>
-          <NavLink to="/app/sensitive-elements/topic" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-            <span className="navTitle">敏感主题</span>
-          </NavLink>
-          <NavLink to="/app/sensitive-elements/list" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-            <span className="navTitle">名单</span>
-          </NavLink>
-          <NavLink to="/app/sensitive-elements/config" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-            <span className="navTitle">要素配置</span>
-          </NavLink>
-        </div>
-
         <NavLink to="/app/account" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
           <span className="navTitle">账号管理</span>
           <span className="navSub">机构与账号信息</span>
