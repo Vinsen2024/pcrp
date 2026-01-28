@@ -12,7 +12,7 @@ import { ReviewPage } from './ui/pages/ReviewPage'
 import { PlatformMasterDataPage } from './ui/pages/PlatformMasterDataPage'
 import { ConfigCenterPage } from './ui/pages/ConfigCenterPage'
 import { AccountManagementPage } from './ui/pages/AccountManagementPage'
-import { PlatformRiskFactorsPage, UserSensitiveElementsPage } from './ui/pages/RiskFactorsPage'
+import { PlatformRiskFactorsPage } from './ui/pages/RiskFactorsPage'
 import { ExtensionsPanelPage } from './ui/pages/ExtensionsPanelPage'
 import { NewReviewPage } from './ui/pages/review-new/NewReviewPage'
 import { AssessmentPlaygroundPage } from './ui/pages/review-new/AssessmentPlaygroundPage'
@@ -156,8 +156,6 @@ export function AppRouter() {
                 </RequireAdmin>
               }
             />
-            <Route path="sensitive-elements" element={<Navigate to="/app/sensitive-elements/content" replace />} />
-            <Route path="sensitive-elements/:section" element={<UserSensitiveElementsPage />} />
             <Route path="account" element={<AccountManagementPage />} />
           </Route>
         </Route>
@@ -178,7 +176,6 @@ export function AppRouter() {
         <Route path="/order" element={<Navigate to="/app/order" replace />} />
         <Route path="/physical" element={<Navigate to="/app/physical" replace />} />
         <Route path="/review/:taskId" element={<LegacyReviewRedirect />} />
-        <Route path="/sensitive-elements" element={<Navigate to="/app/sensitive-elements/content" replace />} />
         <Route path="/account" element={<Navigate to="/app/account" replace />} />
       </Route>
 
