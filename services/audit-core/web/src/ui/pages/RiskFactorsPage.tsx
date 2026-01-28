@@ -2399,7 +2399,7 @@ function RiskFactorsBase({
     <div>
       <div className="pageHeader">
         <div>
-          <div className="title">{scope === 'user' ? '敏感要素管理' : '风险要素中心'}</div>
+          <div className="title">风险要素中心</div>
           <div className="small">
             {scope === 'user'
               ? '管理用户自建敏感词、敏感实体、主题与名单规则，用于支撑审读流程。'
