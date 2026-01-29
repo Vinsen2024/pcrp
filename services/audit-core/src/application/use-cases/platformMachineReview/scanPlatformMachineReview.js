@@ -7,6 +7,10 @@ import {
   stableStringify,
 } from "../../../domain/machineReview/scanCore.js";
 import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
+import { detectListByIsbn } from "../../../domain/machineReview/detectors/detectListByIsbn.js";
+import { detectEntitiesFromMetadata } from "../../../domain/machineReview/detectors/detectEntitiesFromMetadata.js";
+import { detectThemesFromMetadata } from "../../../domain/machineReview/detectors/detectThemesFromMetadata.js";
+import { resolvePlatformSensitiveLibrarySnapshot } from "./platformSensitiveLibrarySnapshot.js";
 
 const BILLING_WINDOW_MS = 60 * 1000;
 const IDEMPOTENCY_WINDOW_MS = 10 * 60 * 1000;
@@ -305,6 +309,119 @@ function buildScanResponse({ taskId, jobId, scanResult, includeLegacy, legacyMet
   return { status: 200, body };
 }
 
+function buildListSignalHits({ listHit, configVersion }) {
+  if (!listHit?.matched) return [];
+  const matchedGroups = Array.isArray(listHit.groups) ? listHit.groups : [];
+  const listLevel = listHit.listType === "WHITE" ? "LOW" : "HIGH";
+  const explainMatchedGroups = matchedGroups.map((group) => ({
+    groupId: group.groupId,
+    groupName: group.groupName,
+    itemId: group.itemId,
+    reason: group.reason ?? null,
+  }));
+  return matchedGroups.map((group) => ({
+    type: "LIST_SIGNAL",
+    level: listLevel,
+    category: "LIST",
+    field: "isbn",
+    termMain: listHit.isbn,
+    termCompanions: [],
+    snippet: `名单命中：${group.groupName}`,
+    location: {
+      source: "METADATA",
+      field: "isbn",
+      chapter: null,
+      page: null,
+      paragraph: null,
+      segmentIndex: -1,
+    },
+    explain: {
+      ruleId: `LIST_GROUP_${group.groupId}`,
+      ruleName: group.groupName,
+      ruleType: "LIST",
+      listType: listHit.listType,
+      matchedGroups: explainMatchedGroups,
+      configVersion: configVersion ?? null,
+    },
+  }));
+}
+
+function hitPriority(hit) {
+  const type = String(hit?.type || "").toUpperCase();
+  if (type === "LIST_SIGNAL") return 0;
+  if (type === "ENTITY" || type === "THEME") return 1;
+  return 2;
+}
+
+function sortHitsWithPriority(hits) {
+  return (Array.isArray(hits) ? hits : [])
+    .map((hit, index) => ({ hit, index, priority: hitPriority(hit) }))
+    .sort((a, b) => {
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      return a.index - b.index;
+    })
+    .map((item) => item.hit);
+}
+
+function recomputeSummary(scanResult) {
+  const meta = scanResult?.jobSummary?.meta ?? null;
+  const nextSummary = {
+    totalHits: 0,
+    byType: {},
+    byLevel: {},
+    meta,
+  };
+  const hits = Array.isArray(scanResult?.hits) ? scanResult.hits : [];
+  hits.forEach((hit) => {
+    const type = hit?.type;
+    const level = hit?.level;
+    if (!type) return;
+    nextSummary.totalHits += 1;
+    nextSummary.byType[type] = (nextSummary.byType[type] || 0) + 1;
+    if (level) {
+      nextSummary.byLevel[level] = (nextSummary.byLevel[level] || 0) + 1;
+    }
+  });
+  scanResult.jobSummary = nextSummary;
+}
+
+async function loadTaskBook(deps, task) {
+  if (!task) return null;
+  if (task.bookId != null) {
+    const byId = await deps.bookRepo.findBookById({ id: task.bookId });
+    if (byId) return byId;
+  }
+  return deps.bookRepo.findBookByIsbn({ isbn: task.isbn });
+}
+
+function buildStructuredMetadata(book) {
+  if (!book) {
+    return {
+      title: "",
+      subtitle: "",
+      contributors: [],
+      publisher: "",
+      series: "",
+      themes: [],
+    };
+  }
+  const author = String(book.author || "").trim();
+  return {
+    title: String(book.title || ""),
+    subtitle: "",
+    contributors: author ? [{ role: "AUTHOR", name: author }] : [],
+    publisher: String(book.publisher || ""),
+    series: "",
+    themes: [],
+  };
+}
+
+function buildMetadataHits({ metadata, snapshot }) {
+  const entityHits = detectEntitiesFromMetadata({ metadata, snapshot });
+  const themeHits = detectThemesFromMetadata({ metadata, snapshot });
+  return [...entityHits, ...themeHits];
+}
+
 export async function scanPlatformMachineReview({ deps, req }) {
   const startedAt = Date.now();
   const { taskId, segments, triggeredBy } = req.body || {};
@@ -327,7 +444,10 @@ export async function scanPlatformMachineReview({ deps, req }) {
   const includeLegacy = String(req.query?.includeLegacy || "") === "1";
   const tenantCode = String(req.user?.tenantCode || "");
   const { groups, activeVersion } = await loadPlatformMatrixGroups(deps, tenantCode);
-  if (!groups.length || !activeVersion) {
+  const librarySnapshot = await resolvePlatformSensitiveLibrarySnapshot(deps);
+  const hasMatrix = groups.length > 0 && activeVersion;
+  const hasLibrary = Boolean(librarySnapshot?.configVersion);
+  if (!hasMatrix && !hasLibrary) {
     const scanResult = buildEmptyPlatformScanResult({ tenantCode, segments: normalizedSegments, dryRun });
     const scanResultHash = computeScanResultHash(scanResult);
     const durationMs = Date.now() - startedAt;
@@ -369,14 +489,17 @@ export async function scanPlatformMachineReview({ deps, req }) {
   }
 
   const rulesSnapshot = {
-    configVersion: activeVersion.ruleVersion,
+    configVersion: librarySnapshot.configVersion || (activeVersion ? activeVersion.ruleVersion : null),
     matrixGroups: groups,
-    terms: [],
+    terms: librarySnapshot.terms,
+    cooccurrences: librarySnapshot.cooccurrences,
     meta: {
       origin: "PLATFORM",
-      publishedAt: activeVersion.publishedAt,
-      distributedAt: activeVersion.distributedAt,
+      publishedAt: librarySnapshot.publishedAt || activeVersion?.publishedAt || null,
+      distributedAt: activeVersion?.distributedAt || null,
       dryRun,
+      libraryVersion: librarySnapshot.configVersion || null,
+      matrixVersion: activeVersion?.ruleVersion || null,
     },
   };
 
@@ -387,6 +510,13 @@ export async function scanPlatformMachineReview({ deps, req }) {
     rulesSnapshot,
     options: { mode: "matrix" },
   });
+  const book = await loadTaskBook(deps, task);
+  const metadata = buildStructuredMetadata(book);
+  const listHit = detectListByIsbn(task.isbn, librarySnapshot.lists);
+  const listSignals = buildListSignalHits({ listHit, configVersion: librarySnapshot.configVersion });
+  const metadataHits = buildMetadataHits({ metadata, snapshot: librarySnapshot });
+  scanResult.hits = sortHitsWithPriority([...listSignals, ...metadataHits, ...scanResult.hits]);
+  recomputeSummary(scanResult);
 
   const { segmentsHash, segmentsHashFull } = computeSegmentsHashInfo(normalizedSegmentsForIdempotency);
   const scanResultHash = computeScanResultHash(scanResult);

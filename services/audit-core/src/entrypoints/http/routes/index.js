@@ -21,6 +21,8 @@ import machineReview from "./machineReview.js";
 import platformMachineReview from "./platformMachineReview.js";
 import userSensitiveMatrix from "./userSensitiveMatrix.js";
 import platformSensitiveMatrix from "./platformSensitiveMatrix.js";
+import opsRiskFactorLists from "./opsRiskFactorLists.js";
+import opsRiskFactorsLibrary from "./opsRiskFactorsLibrary.js";
 import entitlements from "./entitlements.js";
 import ops from "./ops.js";
 import termGroups from "./termGroups.js";
@@ -66,6 +68,8 @@ export function createRoutesRouter({ createRequestDeps }) {
   router.use("/platform-machine-review", platformMachineReview);
   router.use("/user/sensitive-matrix", userSensitiveMatrix);
   router.use("/platform/sensitive-matrix", platformSensitiveMatrix);
+  router.use("/ops/risk-factors/lists", opsRiskFactorLists);
+  router.use("/ops/risk-factors", opsRiskFactorsLibrary);
   router.use("/entitlements", entitlements);
   router.use("/ops", ops);
   router.use("/term-groups", termGroups);

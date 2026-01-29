@@ -395,6 +395,10 @@ export function scanMachineReview({
 
   if (normalizedProvider === SCAN_PROVIDER.PLATFORM) {
     scanPlatformMatrix({ result, segments: normalizedSegments, matrixGroups });
+    if (cooccurrences.length > 0 || terms.length > 0) {
+      scanCooccurrences({ result, segments: normalizedSegments, cooccurrences });
+      scanSingleTerms({ result, segments: normalizedSegments, terms });
+    }
   } else {
     const mode = options.mode || "auto";
     const useMatrix = mode === "matrix" || (mode === "auto" && matrixGroups.length > 0);

@@ -28,6 +28,13 @@ import { SensitiveEntitiesPage } from './ui/pages/admin-sensitive/SensitiveEntit
 import { SensitiveThemesPage } from './ui/pages/admin-sensitive/SensitiveThemesPage'
 import { SensitiveTermsLibraryPage } from './ui/pages/admin-sensitive/SensitiveTermsLibraryPage'
 import { MachineScanTesterPage } from './ui/pages/admin-sensitive/MachineScanTesterPage'
+import { OpsRiskCooccurrencePage } from './ui/pages/ops-risk-factors/OpsRiskCooccurrencePage'
+import { OpsRiskEntitiesPage } from './ui/pages/ops-risk-factors/OpsRiskEntitiesPage'
+import { OpsRiskListGroupsPage } from './ui/pages/ops-risk-factors/OpsRiskListGroupsPage'
+import { OpsRiskReleasesPage } from './ui/pages/ops-risk-factors/OpsRiskReleasesPage'
+import { OpsRiskScanTesterPage } from './ui/pages/ops-risk-factors/OpsRiskScanTesterPage'
+import { OpsRiskTermsLibraryPage } from './ui/pages/ops-risk-factors/OpsRiskTermsLibraryPage'
+import { OpsRiskThemesPage } from './ui/pages/ops-risk-factors/OpsRiskThemesPage'
 import { isAssessmentEnabled, isDevLikeEnv, notifyAssessmentDisabled } from './utils/assessmentFlag'
 
 function LegacyReviewRedirect() {
@@ -166,6 +173,14 @@ export function AppRouter() {
             <Route path="config-center" element={<ConfigCenterPage />} />
             <Route path="book-metadata" element={<PlatformMasterDataPage />} />
             <Route path="extensions" element={<ExtensionsPanelPage />} />
+            <Route path="risk-factors" element={<Navigate to="risk-factors/terms" replace />} />
+            <Route path="risk-factors/terms" element={<OpsRiskTermsLibraryPage />} />
+            <Route path="risk-factors/cooccurrence" element={<OpsRiskCooccurrencePage />} />
+            <Route path="risk-factors/lists" element={<OpsRiskListGroupsPage />} />
+            <Route path="risk-factors/entities" element={<OpsRiskEntitiesPage />} />
+            <Route path="risk-factors/themes" element={<OpsRiskThemesPage />} />
+            <Route path="risk-factors/releases" element={<OpsRiskReleasesPage />} />
+            <Route path="risk-factors/tester" element={<OpsRiskScanTesterPage />} />
           </Route>
         </Route>
 

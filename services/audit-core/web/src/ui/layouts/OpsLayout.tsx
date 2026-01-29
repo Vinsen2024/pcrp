@@ -52,6 +52,10 @@ export function OpsLayout() {
           <span className="navTitle">扩展服务面板</span>
           <span className="navSub">扩展接口与授权状态</span>
         </NavLink>
+        <NavLink to="/ops/risk-factors/terms" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+          <span className="navTitle">风险要素中心</span>
+          <span className="navSub">平台机审敏感要素库</span>
+        </NavLink>
       </aside>
 
       <main className="main">

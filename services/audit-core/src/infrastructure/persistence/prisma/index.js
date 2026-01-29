@@ -14,6 +14,10 @@ import { createMachineReviewJobRepo } from "./machineReviewJobRepo.prisma.js";
 import { createMachineReviewFindingWriteRepo } from "./machineReviewFindingWriteRepo.prisma.js";
 import { createMachineReviewJobWriteRepo } from "./machineReviewJobWriteRepo.prisma.js";
 import { createPlatformMatrixRepo } from "./platformMatrixRepo.prisma.js";
+import { createPlatformSensitiveLibraryRepo } from "./platformSensitiveLibraryRepo.prisma.js";
+import { createPlatformSensitiveListRepo } from "./platformSensitiveListRepo.prisma.js";
+import { createPlatformSensitiveEntityRepo } from "./platformSensitiveEntityRepo.prisma.js";
+import { createPlatformSensitiveThemeRepo } from "./platformSensitiveThemeRepo.prisma.js";
 import { createRecordRepo } from "./recordRepo.prisma.js";
 import { createReviewDecisionEventRepo } from "./reviewDecisionEventRepo.prisma.js";
 import { createReviewRecordRepo } from "./reviewRecordRepo.prisma.js";
@@ -65,6 +69,10 @@ export function createPrismaRepos(prisma) {
   const sensitiveListRepo = createSensitiveListRepo(prisma);
   const sensitiveEntityRepo = createSensitiveEntityRepo(prisma);
   const sensitiveThemeRepo = createSensitiveThemeRepo(prisma);
+  const platformSensitiveLibraryRepo = createPlatformSensitiveLibraryRepo(prisma);
+  const platformSensitiveListRepo = createPlatformSensitiveListRepo(prisma);
+  const platformSensitiveEntityRepo = createPlatformSensitiveEntityRepo(prisma);
+  const platformSensitiveThemeRepo = createPlatformSensitiveThemeRepo(prisma);
   const riskFactRepo = createRiskFactRepo(prisma);
   const riskSignalRepo = createRiskSignalRepo(prisma);
   const platformMatrixRepo = createPlatformMatrixRepo(prisma);
@@ -104,6 +112,10 @@ export function createPrismaRepos(prisma) {
     sensitiveListRepo,
     sensitiveEntityRepo,
     sensitiveThemeRepo,
+    platformSensitiveLibraryRepo,
+    platformSensitiveListRepo,
+    platformSensitiveEntityRepo,
+    platformSensitiveThemeRepo,
     riskFactRepo,
     riskSignalRepo,
     platformMatrixRepo,

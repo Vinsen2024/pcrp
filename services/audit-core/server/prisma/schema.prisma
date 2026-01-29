@@ -214,6 +214,117 @@ model SensitiveLibraryRelease {
   @@index([isActive, publishedAt])
 }
 
+model PlatformSensitiveLibraryTerm {
+  id        Int      @id @default(autoincrement())
+  term      String
+  language  String?  @default("EN")
+  category  String
+  level     String
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([term])
+  @@index([category])
+  @@index([enabled])
+}
+
+model PlatformSensitiveLibraryCooccurrence {
+  id             Int      @id @default(autoincrement())
+  anchor         String
+  companionsJson String
+  slop           Int      @default(60)
+  level          String
+  enabled        Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([anchor])
+  @@index([enabled])
+}
+
+model PlatformSensitiveLibraryRelease {
+  id                Int       @id @default(autoincrement())
+  status            String    @default("DRAFT")
+  isActive          Boolean   @default(false)
+  configVersion     String?   @unique
+  termsJson         String?
+  cooccurrencesJson String?
+  listsJson         String?
+  entitiesJson      String?
+  themesJson        String?
+  publishedAt       DateTime?
+  publishedById     Int?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  publishedBy User? @relation(fields: [publishedById], references: [id])
+
+  @@index([status, publishedAt])
+  @@index([isActive, publishedAt])
+}
+
+model PlatformSensitiveEntity {
+  id         Int      @id @default(autoincrement())
+  type       String   // CONTRIBUTOR | PUBLISHER
+  name       String
+  aliasesJson String? // JSON array string for SQLite
+  level      String   // HIGH | MEDIUM | LOW
+  enabled    Boolean  @default(true)
+  createdBy  Int?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([type, enabled])
+  @@unique([type, name])
+}
+
+model PlatformSensitiveTheme {
+  id          Int      @id @default(autoincrement())
+  code        String
+  name        String
+  description String?
+  level       String   // HIGH | MEDIUM | LOW
+  enabled     Boolean  @default(true)
+  createdBy   Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([enabled])
+  @@unique([code])
+}
+
+model PlatformSensitiveListGroup {
+  id        Int      @id @default(autoincrement())
+  name      String
+  listType  String
+  enabled   Boolean  @default(true)
+  createdBy Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items PlatformSensitiveListItem[]
+
+  @@index([listType, enabled])
+  @@unique([listType, name])
+}
+
+model PlatformSensitiveListItem {
+  id         Int      @id @default(autoincrement())
+  groupId    Int
+  matchType  String   @default("ISBN")
+  matchValue String
+  reason     String?
+  enabled    Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  group PlatformSensitiveListGroup @relation(fields: [groupId], references: [id])
+
+  @@index([matchType, matchValue, enabled])
+  @@unique([groupId, matchType, matchValue])
+}
+
 model SensitiveEntity {
   id         Int      @id @default(autoincrement())
   tenantId   Int
