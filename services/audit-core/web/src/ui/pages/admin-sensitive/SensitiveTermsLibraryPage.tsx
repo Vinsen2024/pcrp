@@ -5,6 +5,11 @@ import type { Paged, SensitiveLevel, SensitiveLibraryTermItem } from '../../../t
 import { SensitiveCooccurrencePage } from './SensitiveCooccurrencePage'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
+const LANGUAGE_OPTIONS = [
+  { value: 'ZH', label: '中文' },
+  { value: 'EN', label: '英文' },
+]
+const CATEGORY_OPTIONS = ['政治', '暴力', '色情', '低俗', '其他']
 
 const emptyForm = {
   term: '',
@@ -17,7 +22,7 @@ const emptyForm = {
 type TermsResponse = Paged<SensitiveLibraryTermItem> & { ok: true }
 
 const TERM_TABS = [
-  { key: 'terms', label: '单词要素' },
+  { key: 'terms', label: '单一词' },
   { key: 'cooccurrence', label: '组合词' },
 ] as const
 
@@ -84,8 +89,8 @@ function TermsPanel() {
   async function save() {
     const payload = {
       term: form.term.trim(),
-      language: form.language.trim() || 'EN',
-      category: form.category.trim(),
+      language: form.language,
+      category: form.category,
       level: form.level,
       enabled: form.enabled,
     }
@@ -125,11 +130,15 @@ function TermsPanel() {
     }
   }
 
+  function getLanguageLabel(value?: string) {
+    return LANGUAGE_OPTIONS.find((option) => option.value === value)?.label || value || '—'
+  }
+
   return (
     <div>
       <div className="pageHeader">
         <div>
-          <div className="title">敏感要素库 · 单词要素</div>
+          <div className="title">敏感要素库 · 单一词</div>
           <div className="small">为 scan 提供可维护、可发布、可回滚的词级配置来源。</div>
         </div>
         <div className="row">
@@ -170,18 +179,23 @@ function TermsPanel() {
             value={form.term}
             onChange={(e) => setForm((prev) => ({ ...prev, term: e.target.value }))}
           />
-          <input
-            style={{ width: 120 }}
-            placeholder="language"
+          <select
             value={form.language}
             onChange={(e) => setForm((prev) => ({ ...prev, language: e.target.value }))}
-          />
-          <input
-            style={{ width: 160 }}
-            placeholder="category"
+          >
+            {LANGUAGE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+          <select
             value={form.category}
             onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value }))}
-          />
+          >
+            <option value="">请选择分类</option>
+            {CATEGORY_OPTIONS.map((option) => (
+              <option key={option} value={option}>{option}</option>
+            ))}
+          </select>
           <select
             value={form.level}
             onChange={(e) => setForm((prev) => ({ ...prev, level: e.target.value as SensitiveLevel }))}
@@ -210,10 +224,10 @@ function TermsPanel() {
           <thead>
             <tr>
               <th style={{ width: 80 }}>ID</th>
-              <th>Term</th>
-              <th style={{ width: 100 }}>Lang</th>
-              <th style={{ width: 160 }}>Category</th>
-              <th style={{ width: 120 }}>Level</th>
+              <th>单一词</th>
+              <th style={{ width: 100 }}>语言</th>
+              <th style={{ width: 160 }}>分类</th>
+              <th style={{ width: 120 }}>等级</th>
               <th style={{ width: 120 }}>状态</th>
               <th style={{ width: 200 }}>操作</th>
             </tr>
@@ -223,7 +237,7 @@ function TermsPanel() {
               <tr key={item.id}>
                 <td>{item.id}</td>
                 <td style={{ fontWeight: 700 }}>{item.term}</td>
-                <td>{item.language || 'EN'}</td>
+                <td>{getLanguageLabel(item.language)}</td>
                 <td>{item.category}</td>
                 <td><span className="badge">{item.level}</span></td>
                 <td>

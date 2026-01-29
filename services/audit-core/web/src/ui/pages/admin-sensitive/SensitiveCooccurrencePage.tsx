@@ -228,10 +228,10 @@ export function SensitiveCooccurrencePage() {
           <thead>
             <tr>
               <th style={{ width: 80 }}>ID</th>
-              <th style={{ width: 220 }}>Anchor</th>
-              <th>Companions</th>
-              <th style={{ width: 90 }}>Slop</th>
-              <th style={{ width: 120 }}>Level</th>
+              <th style={{ width: 220 }}>锚词</th>
+              <th>组合词</th>
+              <th style={{ width: 90 }}>窗口</th>
+              <th style={{ width: 120 }}>等级</th>
               <th style={{ width: 120 }}>状态</th>
               <th style={{ width: 200 }}>操作</th>
             </tr>
