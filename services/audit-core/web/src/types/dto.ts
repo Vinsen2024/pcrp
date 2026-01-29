@@ -147,6 +147,7 @@ export type SensitiveEntityType = 'CONTRIBUTOR' | 'PUBLISHER'
 
 export type SensitiveLibraryTermItem = {
   id: number
+  tenantId?: number
   term: string
   language?: string | null
   category: string
@@ -158,6 +159,7 @@ export type SensitiveLibraryTermItem = {
 
 export type SensitiveLibraryCooccurrenceItem = {
   id: number
+  tenantId?: number
   anchor: string
   companions: string[]
   slop: number
@@ -212,6 +214,7 @@ export type SensitiveThemeSnapshot = {
 
 export type SensitiveLibraryReleaseItem = {
   id: number
+  tenantId?: number
   status: 'draft' | 'published' | string
   isActive?: boolean
   configVersion?: string | null
@@ -222,6 +225,10 @@ export type SensitiveLibraryReleaseItem = {
   updatedAt: string
   terms?: SensitiveLibraryTermItem[]
   cooccurrences?: SensitiveLibraryCooccurrenceItem[]
+  lists?: {
+    groups: SensitiveListGroupItem[]
+    items: SensitiveListItem[]
+  }
   entities?: SensitiveEntitySnapshot[]
   themes?: SensitiveThemeSnapshot[]
 }
@@ -231,12 +238,16 @@ export type SensitiveLibraryPreview = {
   counts: {
     termsEnabled: number
     cooccurrencesEnabled: number
+    listGroupsEnabled: number
+    listItemsEnabled: number
     entitiesEnabled: number
     themesEnabled: number
   }
   diffSummary: {
     terms: { added: number; removed: number; changed: number }
     cooccurrences: { added: number; removed: number; changed: number }
+    listGroups: { added: number; removed: number; changed: number }
+    listItems: { added: number; removed: number; changed: number }
     entities: { added: number; removed: number; changed: number }
     themes: { added: number; removed: number; changed: number }
   }

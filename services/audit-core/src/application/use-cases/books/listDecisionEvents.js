@@ -47,7 +47,7 @@ export async function listDecisionEvents({ deps, req }) {
       kind,
       limit,
     }),
-    resolveSensitiveLibrarySnapshot(deps),
+    resolveSensitiveLibrarySnapshot(deps, tenantId),
     deps.taskRepo.findFirstTask({
       where: { tenantId: Number(tenantId), bookId: Number(bookId) },
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],

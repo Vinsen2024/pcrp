@@ -467,7 +467,7 @@ export async function scanMachineReview({ deps, req }) {
   const patternSnapshot = computePatternsSnapshot(tenantPatterns);
 
   const useMatrix = matrixEnabled && matrixGroups.length > 0;
-  const resolvedSensitiveSnapshot = await resolveSensitiveLibrarySnapshot(deps);
+  const resolvedSensitiveSnapshot = await resolveSensitiveLibrarySnapshot(deps, tenantId);
   if (!effectiveRuleVersion && resolvedSensitiveSnapshot.configVersion) {
     effectiveRuleVersion = resolvedSensitiveSnapshot.configVersion;
   }

@@ -1,3 +1,13 @@
+function parseJsonArray(raw) {
+  if (!raw || typeof raw !== "string") return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_error) {
+    return [];
+  }
+}
+
 function normalizeLevel(level) {
   const raw = String(level || "").toUpperCase();
   if (["HIGH", "MEDIUM", "LOW"].includes(raw)) return raw;
@@ -6,6 +16,12 @@ function normalizeLevel(level) {
 
 function normalizeString(value) {
   return String(value || "").trim();
+}
+
+function normalizeBooleanFilter(value) {
+  if (value === true || value === "true") return true;
+  if (value === false || value === "false") return false;
+  return null;
 }
 
 function toThemeDto(row) {
@@ -32,8 +48,17 @@ function buildWhere({ enabled }) {
 
 export function createPlatformSensitiveThemeRepo(prisma) {
   return {
-    async listThemes({ enabled }) {
+    async listThemes({ enabled, published }) {
       const where = buildWhere({ enabled });
+      const publishedFilter = normalizeBooleanFilter(published);
+      if (publishedFilter != null) {
+        const active = await prisma.platformSensitiveLibraryRelease.findFirst({
+          where: { status: "PUBLISHED", isActive: true },
+        });
+        const activeThemes = active ? parseJsonArray(active.themesJson) : [];
+        const activeIds = activeThemes.map((item) => Number(item?.id)).filter(Number.isFinite);
+        where.id = publishedFilter ? { in: activeIds } : { notIn: activeIds };
+      }
       const rows = await prisma.platformSensitiveTheme.findMany({
         where,
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }],

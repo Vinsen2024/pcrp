@@ -33,6 +33,7 @@ export function OpsRiskListItemsPage() {
   const [page, setPage] = useState(1)
   const [groupFilter, setGroupFilter] = useState('')
   const [enabledFilter, setEnabledFilter] = useState('')
+  const [publishedFilter, setPublishedFilter] = useState('')
   const [matchValueFilter, setMatchValueFilter] = useState('')
 
   const [form, setForm] = useState(emptyForm)
@@ -76,6 +77,7 @@ export function OpsRiskListItemsPage() {
       params.set('pageSize', '20')
       if (groupFilter) params.set('groupId', groupFilter)
       if (enabledFilter) params.set('enabled', enabledFilter)
+      if (publishedFilter) params.set('published', publishedFilter)
       if (matchValueFilter.trim()) params.set('matchValue', matchValueFilter.trim())
       const resp = await apiGet<ItemsResponse>(`/api/ops/risk-factors/lists/items?${params.toString()}`)
       setItemsData(resp)
@@ -214,13 +216,13 @@ export function OpsRiskListItemsPage() {
           {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未发布'}`}
         </div>
         <div className="small muted" style={{ marginTop: 4 }}>
-          编辑/停用仅更新草稿，需发布新版本后生效。
+          编辑/停用仅更新草稿，发布并设为 Active 后生效。
         </div>
       </div>
 
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="small">
-          清单变更需要发布后才进入快照；发布为 active 后需重新 scan 才会生效。
+          清单变更需要发布并设为 Active 后才进入快照；生效后需重新 scan 才会生效。
         </div>
       </div>
 
@@ -238,6 +240,11 @@ export function OpsRiskListItemsPage() {
             <option value="">全部状态</option>
             <option value="true">仅启用</option>
             <option value="false">仅停用</option>
+          </select>
+          <select value={publishedFilter} onChange={(e) => setPublishedFilter(e.target.value)}>
+            <option value="">是否发布</option>
+            <option value="true">已发布</option>
+            <option value="false">未发布</option>
           </select>
           <input value={matchValueFilter} onChange={(e) => setMatchValueFilter(e.target.value)} placeholder="搜索 ISBN" />
           <button onClick={() => loadItems(1)} disabled={loading}>

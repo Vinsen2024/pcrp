@@ -39,6 +39,7 @@ function TermsPanel() {
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
   const [enabled, setEnabled] = useState('')
+  const [published, setPublished] = useState('')
 
   const [form, setForm] = useState(emptyForm)
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -59,6 +60,7 @@ function TermsPanel() {
       params.set('pageSize', '20')
       if (query.trim()) params.set('query', query.trim())
       if (enabled) params.set('enabled', enabled)
+      if (published) params.set('published', published)
       const resp = await apiGet<TermsResponse>(`/api/admin/sensitive/terms?${params.toString()}`)
       setData(resp)
       setPage(resp.page)
@@ -159,7 +161,7 @@ function TermsPanel() {
     <div>
       <div className="pageHeader">
         <div>
-          <div className="title">敏感要素库 · 单一词</div>
+          <div className="title">敏感元素库 · 单一词</div>
           <div className="small">为 scan 提供可维护、可发布、可回滚的词级配置来源。</div>
         </div>
         <div className="row">
@@ -176,7 +178,7 @@ function TermsPanel() {
           {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未发布'}`}
         </div>
         <div className="small muted" style={{ marginTop: 4 }}>
-          编辑/停用仅更新草稿，需发布新版本后生效。
+          编辑/停用仅更新草稿，发布并设为 Active 后生效。
         </div>
       </div>
 
@@ -188,11 +190,17 @@ function TermsPanel() {
             <option value="true">启用</option>
             <option value="false">停用</option>
           </select>
+          <select value={published} onChange={(e) => setPublished(e.target.value)}>
+            <option value="">是否发布</option>
+            <option value="true">已发布</option>
+            <option value="false">未发布</option>
+          </select>
           <button className="primary" onClick={() => load(1)}>筛选</button>
           <button
             onClick={() => {
               setQuery('')
               setEnabled('')
+              setPublished('')
               load(1)
             }}
           >

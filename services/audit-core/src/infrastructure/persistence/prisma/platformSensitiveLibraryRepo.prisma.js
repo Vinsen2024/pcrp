@@ -145,6 +145,12 @@ function normalizeStringArray(value) {
   return Array.from(new Set(normalized));
 }
 
+function normalizeBooleanFilter(value) {
+  if (value === true || value === "true") return true;
+  if (value === false || value === "false") return false;
+  return null;
+}
+
 function buildRuleAliases(rule, ruleType) {
   const aliases = new Set();
   const add = (value) => {
@@ -266,11 +272,20 @@ function diffKeySummary(currentKeys, activeKeys) {
 
 export function createPlatformSensitiveLibraryRepo(prisma) {
   return {
-    async listTerms({ page, pageSize, query, enabled }) {
+    async listTerms({ page, pageSize, query, enabled, published }) {
       const safePageSize = Math.min(100, Math.max(1, Number(pageSize) || 20));
       const safePage = Math.max(1, Number(page) || 1);
       const skip = (safePage - 1) * safePageSize;
       const where = buildTermWhere({ query, enabled });
+      const publishedFilter = normalizeBooleanFilter(published);
+      if (publishedFilter != null) {
+        const active = await prisma.platformSensitiveLibraryRelease.findFirst({
+          where: { status: "PUBLISHED", isActive: true },
+        });
+        const activeTerms = active ? parseJsonArray(active.termsJson) : [];
+        const activeIds = activeTerms.map((item) => Number(item?.id)).filter(Number.isFinite);
+        where.id = publishedFilter ? { in: activeIds } : { notIn: activeIds };
+      }
       const [total, items] = await prisma.$transaction([
         prisma.platformSensitiveLibraryTerm.count({ where }),
         prisma.platformSensitiveLibraryTerm.findMany({
@@ -314,11 +329,20 @@ export function createPlatformSensitiveLibraryRepo(prisma) {
       return toTermDto(updated);
     },
 
-    async listCooccurrences({ page, pageSize, query, enabled }) {
+    async listCooccurrences({ page, pageSize, query, enabled, published }) {
       const safePageSize = Math.min(100, Math.max(1, Number(pageSize) || 20));
       const safePage = Math.max(1, Number(page) || 1);
       const skip = (safePage - 1) * safePageSize;
       const where = buildCooccurrenceWhere({ query, enabled });
+      const publishedFilter = normalizeBooleanFilter(published);
+      if (publishedFilter != null) {
+        const active = await prisma.platformSensitiveLibraryRelease.findFirst({
+          where: { status: "PUBLISHED", isActive: true },
+        });
+        const activeCooccurrences = active ? parseJsonArray(active.cooccurrencesJson) : [];
+        const activeIds = activeCooccurrences.map((item) => Number(item?.id)).filter(Number.isFinite);
+        where.id = publishedFilter ? { in: activeIds } : { notIn: activeIds };
+      }
       const [total, items] = await prisma.$transaction([
         prisma.platformSensitiveLibraryCooccurrence.count({ where }),
         prisma.platformSensitiveLibraryCooccurrence.findMany({
@@ -500,6 +524,43 @@ export function createPlatformSensitiveLibraryRepo(prisma) {
         });
       });
       return activated ? toReleaseDto(activated) : null;
+    },
+
+    async deactivateRelease({ id }) {
+      const updated = await prisma.$transaction(async (tx) => {
+        const target = await tx.platformSensitiveLibraryRelease.findUnique({
+          where: { id: Number(id) },
+        });
+        if (!target || target.status !== "PUBLISHED") {
+          const error = new Error("published release not found");
+          error.status = 404;
+          throw error;
+        }
+        await tx.platformSensitiveLibraryRelease.update({
+          where: { id: target.id },
+          data: { isActive: false },
+        });
+        return tx.platformSensitiveLibraryRelease.findUnique({
+          where: { id: target.id },
+          include: { publishedBy: true },
+        });
+      });
+      return updated ? toReleaseDto(updated) : null;
+    },
+
+    async deleteDraftRelease({ id }) {
+      const existing = await prisma.platformSensitiveLibraryRelease.findUnique({
+        where: { id: Number(id) },
+      });
+      if (!existing || existing.status !== "DRAFT") {
+        const error = new Error("draft not found");
+        error.status = 404;
+        throw error;
+      }
+      const deleted = await prisma.platformSensitiveLibraryRelease.delete({
+        where: { id: Number(id) },
+      });
+      return toReleaseDto(deleted);
     },
 
 
@@ -686,7 +747,7 @@ export function createPlatformSensitiveLibraryRepo(prisma) {
     },
 
     async previewDiff({ nextConfigVersion } = {}) {
-      const [active, terms, cooccurrences, entities, themes] = await Promise.all([
+      const [active, terms, cooccurrences, entities, themes, listGroups, listItems] = await Promise.all([
         prisma.platformSensitiveLibraryRelease.findFirst({
           where: { status: "PUBLISHED", isActive: true },
         }),
@@ -694,6 +755,8 @@ export function createPlatformSensitiveLibraryRepo(prisma) {
         prisma.platformSensitiveLibraryCooccurrence.findMany({ where: { enabled: true } }),
         prisma.platformSensitiveEntity.findMany({ where: { enabled: true } }),
         prisma.platformSensitiveTheme.findMany({ where: { enabled: true } }),
+        prisma.platformSensitiveListGroup.findMany({ where: { enabled: true } }),
+        prisma.platformSensitiveListItem.findMany({ where: { enabled: true } }),
       ]);
 
       const currentTermKeys = terms.map(toTermDto).map(canonicalTermKey).filter(Boolean);
@@ -707,15 +770,20 @@ export function createPlatformSensitiveLibraryRepo(prisma) {
         })
       );
       const currentThemeKeys = themes.flatMap((theme) => canonicalThemeKeys(theme));
+      const currentListGroupKeys = listGroups.map((group) => String(group.id));
+      const currentListItemKeys = listItems.map((item) => String(item.id));
 
       const activeTerms = active ? parseJsonArray(active.termsJson) : [];
       const activeCooccurrences = active ? parseJsonArray(active.cooccurrencesJson) : [];
+      const activeLists = active ? parseJsonObject(active.listsJson) || { groups: [], items: [] } : { groups: [], items: [] };
       const activeEntities = active ? parseJsonArray(active.entitiesJson) : [];
       const activeThemes = active ? parseJsonArray(active.themesJson) : [];
       const activeTermKeys = activeTerms.map(canonicalTermKey).filter(Boolean);
       const activeCoKeys = activeCooccurrences.flatMap((rule) => canonicalCooccurrenceKeys(rule));
       const activeEntityKeys = activeEntities.flatMap((entity) => canonicalEntityKeys(entity));
       const activeThemeKeys = activeThemes.flatMap((theme) => canonicalThemeKeys(theme));
+      const activeListGroupKeys = (activeLists.groups || []).map((group) => String(group?.id || ""));
+      const activeListItemKeys = (activeLists.items || []).map((item) => String(item?.id || ""));
 
       return {
         nextConfigVersion,
@@ -724,10 +792,14 @@ export function createPlatformSensitiveLibraryRepo(prisma) {
           cooccurrencesEnabled: cooccurrences.length,
           entitiesEnabled: entities.length,
           themesEnabled: themes.length,
+          listGroupsEnabled: listGroups.length,
+          listItemsEnabled: listItems.length,
         },
         diffSummary: {
           terms: diffKeySummary(currentTermKeys, activeTermKeys),
           cooccurrences: diffKeySummary(currentCoKeys, activeCoKeys),
+          listGroups: diffKeySummary(currentListGroupKeys, activeListGroupKeys),
+          listItems: diffKeySummary(currentListItemKeys, activeListItemKeys),
           entities: diffKeySummary(currentEntityKeys, activeEntityKeys),
           themes: diffKeySummary(currentThemeKeys, activeThemeKeys),
         },

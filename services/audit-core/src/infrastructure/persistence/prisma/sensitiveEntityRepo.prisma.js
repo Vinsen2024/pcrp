@@ -8,6 +8,16 @@ function parseJsonArray(raw) {
   }
 }
 
+function parseJsonArray(raw) {
+  if (!raw || typeof raw !== "string") return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_error) {
+    return [];
+  }
+}
+
 function normalizeLevel(level) {
   const raw = String(level || "").toUpperCase();
   if (["HIGH", "MEDIUM", "LOW"].includes(raw)) return raw;
@@ -51,6 +61,12 @@ function dedupeAliases(aliases, primaryName) {
   return result;
 }
 
+function normalizeBooleanFilter(value) {
+  if (value === true || value === "true") return true;
+  if (value === false || value === "false") return false;
+  return null;
+}
+
 function toEntityDto(row) {
   const aliases = dedupeAliases(parseJsonArray(row.aliasesJson), row.name);
   return {
@@ -82,7 +98,7 @@ export function createSensitiveEntityRepo(prisma) {
   return {
     normalizeType,
 
-    async listEntities({ tenantId, type, enabled }) {
+    async listEntities({ tenantId, type, enabled, published }) {
       const normalizedType = normalizeType(type);
       if (!normalizedType) {
         const error = new Error("entity type is required");
@@ -90,6 +106,15 @@ export function createSensitiveEntityRepo(prisma) {
         throw error;
       }
       const where = buildWhere({ tenantId, type: normalizedType, enabled });
+      const publishedFilter = normalizeBooleanFilter(published);
+      if (publishedFilter != null) {
+        const active = await prisma.sensitiveLibraryRelease.findFirst({
+          where: { status: "PUBLISHED", isActive: true, tenantId: Number(tenantId) },
+        });
+        const activeEntities = active ? parseJsonArray(active.entitiesJson) : [];
+        const activeIds = activeEntities.map((item) => Number(item?.id)).filter(Number.isFinite);
+        where.id = publishedFilter ? { in: activeIds } : { notIn: activeIds };
+      }
       const rows = await prisma.sensitiveEntity.findMany({
         where,
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }],

@@ -30,6 +30,7 @@ function ListGroupsPanel({ selectedGroupId, onSelectGroup, publishedGroupIds }: 
   const [query, setQuery] = useState('')
   const [listTypeFilter, setListTypeFilter] = useState('')
   const [enabledFilter, setEnabledFilter] = useState('')
+  const [publishedFilter, setPublishedFilter] = useState('')
 
   const [form, setForm] = useState(emptyForm)
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -47,6 +48,7 @@ function ListGroupsPanel({ selectedGroupId, onSelectGroup, publishedGroupIds }: 
       if (query.trim()) params.set('query', query.trim())
       if (listTypeFilter) params.set('listType', listTypeFilter)
       if (enabledFilter) params.set('enabled', enabledFilter)
+      if (publishedFilter) params.set('published', publishedFilter)
       const resp = await apiGet<GroupsResponse>(`/api/admin/sensitive/lists/groups?${params.toString()}`)
       setData(resp)
       setPage(resp.page)
@@ -140,6 +142,11 @@ function ListGroupsPanel({ selectedGroupId, onSelectGroup, publishedGroupIds }: 
             <option value="">全部状态</option>
             <option value="true">仅启用</option>
             <option value="false">仅停用</option>
+          </select>
+          <select value={publishedFilter} onChange={(e) => setPublishedFilter(e.target.value)}>
+            <option value="">是否发布</option>
+            <option value="true">已发布</option>
+            <option value="false">未发布</option>
           </select>
           <button onClick={() => load(1)} disabled={loading}>
             {loading ? '加载中…' : '查询'}
@@ -284,6 +291,7 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
   const [matchValue, setMatchValue] = useState('')
   const [reason, setReason] = useState('')
   const [batchValuesText, setBatchValuesText] = useState('')
+  const [publishedFilter, setPublishedFilter] = useState('')
   const [enabled, setEnabled] = useState(true)
   const [saving, setSaving] = useState(false)
   const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
@@ -298,6 +306,7 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
       params.set('pageSize', '20')
       params.set('groupId', String(group.id))
       if (isbnQuery.trim()) params.set('matchValue', isbnQuery.trim())
+      if (publishedFilter) params.set('published', publishedFilter)
       const resp = await apiGet<ItemsResponse>(`/api/admin/sensitive/lists/items?${params.toString()}`)
       setData(resp)
       setPage(resp.page)
@@ -404,6 +413,11 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
           onChange={(e) => setIsbnQuery(e.target.value)}
           placeholder="搜索 ISBN"
         />
+        <select value={publishedFilter} onChange={(e) => setPublishedFilter(e.target.value)}>
+          <option value="">是否发布</option>
+          <option value="true">已发布</option>
+          <option value="false">未发布</option>
+        </select>
         <button className="ghostButton" onClick={() => load(1)} disabled={loading}>
           {loading ? '加载中…' : '查询'}
         </button>
@@ -411,6 +425,7 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
           className="ghostButton"
           onClick={() => {
             setIsbnQuery('')
+            setPublishedFilter('')
             load(1)
           }}
         >
@@ -538,7 +553,7 @@ export function SensitiveListGroupsPage() {
           {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未发布'}`}
         </div>
         <div className="small muted" style={{ marginTop: 4 }}>
-          编辑/停用仅更新草稿，需发布新版本后生效。
+          编辑/停用仅更新草稿，发布并设为 Active 后生效。
         </div>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1fr)', gap: 16 }}>

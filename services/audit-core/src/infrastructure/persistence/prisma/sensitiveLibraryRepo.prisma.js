@@ -32,6 +32,7 @@ function normalizeCompanions(input) {
 function toCooccurrenceDto(row) {
   return {
     id: row.id,
+    tenantId: row.tenantId,
     anchor: row.anchor,
     companions: parseJsonArray(row.companionsJson),
     slop: row.slop,
@@ -45,6 +46,7 @@ function toCooccurrenceDto(row) {
 function toTermDto(row) {
   return {
     id: row.id,
+    tenantId: row.tenantId,
     term: row.term,
     language: row.language,
     category: row.category,
@@ -63,6 +65,7 @@ function toReleaseDto(row) {
   const themes = parseJsonArray(row.themesJson);
   return {
     id: row.id,
+    tenantId: row.tenantId,
     status: row.status,
     isActive: row.isActive,
     configVersion: row.configVersion,
@@ -79,8 +82,9 @@ function toReleaseDto(row) {
   };
 }
 
-function buildTermWhere({ query, enabled } = {}) {
+function buildTermWhere({ tenantId, query, enabled } = {}) {
   const where = {};
+  if (tenantId != null) where.tenantId = Number(tenantId);
   if (query) {
     where.term = { contains: String(query) };
   }
@@ -89,8 +93,9 @@ function buildTermWhere({ query, enabled } = {}) {
   return where;
 }
 
-function buildCooccurrenceWhere({ query, enabled } = {}) {
+function buildCooccurrenceWhere({ tenantId, query, enabled } = {}) {
   const where = {};
+  if (tenantId != null) where.tenantId = Number(tenantId);
   if (query) {
     where.anchor = { contains: String(query) };
   }
@@ -143,6 +148,22 @@ function normalizeStringArray(value) {
     .map((item) => item.trim())
     .filter(Boolean);
   return Array.from(new Set(normalized));
+}
+
+function normalizeBooleanFilter(value) {
+  if (value === true || value === "true") return true;
+  if (value === false || value === "false") return false;
+  return null;
+}
+
+function requireTenantId(tenantId) {
+  const parsed = Number(tenantId);
+  if (!Number.isFinite(parsed)) {
+    const error = new Error("tenantId is required");
+    error.status = 400;
+    throw error;
+  }
+  return parsed;
 }
 
 function buildRuleAliases(rule, ruleType) {
@@ -266,11 +287,21 @@ function diffKeySummary(currentKeys, activeKeys) {
 
 export function createSensitiveLibraryRepo(prisma) {
   return {
-    async listTerms({ page, pageSize, query, enabled }) {
+    async listTerms({ tenantId, page, pageSize, query, enabled, published }) {
+      const safeTenantId = requireTenantId(tenantId);
       const safePageSize = Math.min(100, Math.max(1, Number(pageSize) || 20));
       const safePage = Math.max(1, Number(page) || 1);
       const skip = (safePage - 1) * safePageSize;
-      const where = buildTermWhere({ query, enabled });
+      const where = buildTermWhere({ tenantId: safeTenantId, query, enabled });
+      const publishedFilter = normalizeBooleanFilter(published);
+      if (publishedFilter != null) {
+        const active = await prisma.sensitiveLibraryRelease.findFirst({
+          where: { status: "PUBLISHED", isActive: true, tenantId: safeTenantId },
+        });
+        const activeTerms = active ? parseJsonArray(active.termsJson) : [];
+        const activeIds = activeTerms.map((item) => Number(item?.id)).filter(Number.isFinite);
+        where.id = publishedFilter ? { in: activeIds } : { notIn: activeIds };
+      }
       const [total, items] = await prisma.$transaction([
         prisma.sensitiveLibraryTerm.count({ where }),
         prisma.sensitiveLibraryTerm.findMany({
@@ -288,12 +319,24 @@ export function createSensitiveLibraryRepo(prisma) {
       };
     },
 
-    async createTerm({ data }) {
-      const created = await prisma.sensitiveLibraryTerm.create({ data });
+    async createTerm({ tenantId, data }) {
+      const safeTenantId = requireTenantId(tenantId);
+      const created = await prisma.sensitiveLibraryTerm.create({
+        data: { ...data, tenantId: safeTenantId },
+      });
       return toTermDto(created);
     },
 
-    async updateTerm({ id, data }) {
+    async updateTerm({ tenantId, id, data }) {
+      const safeTenantId = requireTenantId(tenantId);
+      const existing = await prisma.sensitiveLibraryTerm.findFirst({
+        where: { id: Number(id), tenantId: safeTenantId },
+      });
+      if (!existing) {
+        const error = new Error("term not found");
+        error.status = 404;
+        throw error;
+      }
       const updated = await prisma.sensitiveLibraryTerm.update({
         where: { id: Number(id) },
         data,
@@ -301,12 +344,24 @@ export function createSensitiveLibraryRepo(prisma) {
       return toTermDto(updated);
     },
 
-    async findTermById({ id }) {
-      const row = await prisma.sensitiveLibraryTerm.findUnique({ where: { id: Number(id) } });
+    async findTermById({ tenantId, id }) {
+      const safeTenantId = requireTenantId(tenantId);
+      const row = await prisma.sensitiveLibraryTerm.findFirst({
+        where: { id: Number(id), tenantId: safeTenantId },
+      });
       return row ? toTermDto(row) : null;
     },
 
-    async toggleTermEnabled({ id, enabled }) {
+    async toggleTermEnabled({ tenantId, id, enabled }) {
+      const safeTenantId = requireTenantId(tenantId);
+      const existing = await prisma.sensitiveLibraryTerm.findFirst({
+        where: { id: Number(id), tenantId: safeTenantId },
+      });
+      if (!existing) {
+        const error = new Error("term not found");
+        error.status = 404;
+        throw error;
+      }
       const updated = await prisma.sensitiveLibraryTerm.update({
         where: { id: Number(id) },
         data: { enabled: Boolean(enabled) },
@@ -314,11 +369,21 @@ export function createSensitiveLibraryRepo(prisma) {
       return toTermDto(updated);
     },
 
-    async listCooccurrences({ page, pageSize, query, enabled }) {
+    async listCooccurrences({ tenantId, page, pageSize, query, enabled, published }) {
+      const safeTenantId = requireTenantId(tenantId);
       const safePageSize = Math.min(100, Math.max(1, Number(pageSize) || 20));
       const safePage = Math.max(1, Number(page) || 1);
       const skip = (safePage - 1) * safePageSize;
-      const where = buildCooccurrenceWhere({ query, enabled });
+      const where = buildCooccurrenceWhere({ tenantId: safeTenantId, query, enabled });
+      const publishedFilter = normalizeBooleanFilter(published);
+      if (publishedFilter != null) {
+        const active = await prisma.sensitiveLibraryRelease.findFirst({
+          where: { status: "PUBLISHED", isActive: true, tenantId: safeTenantId },
+        });
+        const activeCooccurrences = active ? parseJsonArray(active.cooccurrencesJson) : [];
+        const activeIds = activeCooccurrences.map((item) => Number(item?.id)).filter(Number.isFinite);
+        where.id = publishedFilter ? { in: activeIds } : { notIn: activeIds };
+      }
       const [total, items] = await prisma.$transaction([
         prisma.sensitiveLibraryCooccurrence.count({ where }),
         prisma.sensitiveLibraryCooccurrence.findMany({
@@ -336,10 +401,12 @@ export function createSensitiveLibraryRepo(prisma) {
       };
     },
 
-    async createCooccurrence({ data }) {
+    async createCooccurrence({ tenantId, data }) {
+      const safeTenantId = requireTenantId(tenantId);
       const companions = normalizeCompanions(data.companions);
       const created = await prisma.sensitiveLibraryCooccurrence.create({
         data: {
+          tenantId: safeTenantId,
           anchor: data.anchor,
           companionsJson: JSON.stringify(companions),
           slop: data.slop,
@@ -350,7 +417,16 @@ export function createSensitiveLibraryRepo(prisma) {
       return toCooccurrenceDto(created);
     },
 
-    async updateCooccurrence({ id, data }) {
+    async updateCooccurrence({ tenantId, id, data }) {
+      const safeTenantId = requireTenantId(tenantId);
+      const existing = await prisma.sensitiveLibraryCooccurrence.findFirst({
+        where: { id: Number(id), tenantId: safeTenantId },
+      });
+      if (!existing) {
+        const error = new Error("rule not found");
+        error.status = 404;
+        throw error;
+      }
       const companions = normalizeCompanions(data.companions);
       const updated = await prisma.sensitiveLibraryCooccurrence.update({
         where: { id: Number(id) },
@@ -365,12 +441,24 @@ export function createSensitiveLibraryRepo(prisma) {
       return toCooccurrenceDto(updated);
     },
 
-    async findCooccurrenceById({ id }) {
-      const row = await prisma.sensitiveLibraryCooccurrence.findUnique({ where: { id: Number(id) } });
+    async findCooccurrenceById({ tenantId, id }) {
+      const safeTenantId = requireTenantId(tenantId);
+      const row = await prisma.sensitiveLibraryCooccurrence.findFirst({
+        where: { id: Number(id), tenantId: safeTenantId },
+      });
       return row ? toCooccurrenceDto(row) : null;
     },
 
-    async toggleCooccurrenceEnabled({ id, enabled }) {
+    async toggleCooccurrenceEnabled({ tenantId, id, enabled }) {
+      const safeTenantId = requireTenantId(tenantId);
+      const existing = await prisma.sensitiveLibraryCooccurrence.findFirst({
+        where: { id: Number(id), tenantId: safeTenantId },
+      });
+      if (!existing) {
+        const error = new Error("rule not found");
+        error.status = 404;
+        throw error;
+      }
       const updated = await prisma.sensitiveLibraryCooccurrence.update({
         where: { id: Number(id) },
         data: { enabled: Boolean(enabled) },
@@ -378,13 +466,17 @@ export function createSensitiveLibraryRepo(prisma) {
       return toCooccurrenceDto(updated);
     },
 
-    async listReleases({ page, pageSize }) {
+    async listReleases({ tenantId, page, pageSize }) {
+      const safeTenantId = requireTenantId(tenantId);
       const safePageSize = Math.min(50, Math.max(1, Number(pageSize) || 10));
       const safePage = Math.max(1, Number(page) || 1);
       const skip = (safePage - 1) * safePageSize;
       const [total, items] = await prisma.$transaction([
-        prisma.sensitiveLibraryRelease.count(),
+        prisma.sensitiveLibraryRelease.count({
+          where: { tenantId: safeTenantId },
+        }),
         prisma.sensitiveLibraryRelease.findMany({
+          where: { tenantId: safeTenantId },
           include: { publishedBy: true },
           orderBy: [{ isActive: "desc" }, { publishedAt: "desc" }, { id: "desc" }],
           skip,
@@ -399,45 +491,50 @@ export function createSensitiveLibraryRepo(prisma) {
       };
     },
 
-    async createDraftRelease() {
+    async createDraftRelease({ tenantId }) {
+      const safeTenantId = requireTenantId(tenantId);
       const created = await prisma.sensitiveLibraryRelease.create({
-        data: { status: "DRAFT", isActive: false },
+        data: { status: "DRAFT", isActive: false, tenantId: safeTenantId },
         include: { publishedBy: true },
       });
       return toReleaseDto(created);
     },
 
-    async findReleaseById({ id }) {
-      const row = await prisma.sensitiveLibraryRelease.findUnique({
-        where: { id: Number(id) },
+    async findReleaseById({ tenantId, id }) {
+      const safeTenantId = requireTenantId(tenantId);
+      const row = await prisma.sensitiveLibraryRelease.findFirst({
+        where: { id: Number(id), tenantId: safeTenantId },
         include: { publishedBy: true },
       });
       return row ? toReleaseDto(row) : null;
     },
 
-    async findActivePublishedRelease() {
+    async findActivePublishedRelease({ tenantId }) {
+      const safeTenantId = requireTenantId(tenantId);
       const row = await prisma.sensitiveLibraryRelease.findFirst({
-        where: { status: "PUBLISHED", isActive: true },
+        where: { status: "PUBLISHED", isActive: true, tenantId: safeTenantId },
         include: { publishedBy: true },
         orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
       });
       return row ? toReleaseDto(row) : null;
     },
 
-    async listPublishedReleases() {
+    async listPublishedReleases({ tenantId }) {
+      const safeTenantId = requireTenantId(tenantId);
       const rows = await prisma.sensitiveLibraryRelease.findMany({
-        where: { status: "PUBLISHED" },
+        where: { status: "PUBLISHED", tenantId: safeTenantId },
         include: { publishedBy: true },
         orderBy: [{ isActive: "desc" }, { publishedAt: "desc" }, { id: "desc" }],
       });
       return rows.map(toReleaseDto);
     },
 
-    async publishDraftRelease({ draftId, publishedById, configVersion, snapshot }) {
+    async publishDraftRelease({ tenantId, draftId, publishedById, configVersion, snapshot }) {
+      const safeTenantId = requireTenantId(tenantId);
       const publishedAt = new Date();
       const result = await prisma.$transaction(async (tx) => {
-        const draft = await tx.sensitiveLibraryRelease.findUnique({
-          where: { id: Number(draftId) },
+        const draft = await tx.sensitiveLibraryRelease.findFirst({
+          where: { id: Number(draftId), tenantId: safeTenantId },
         });
         if (!draft) {
           const error = new Error("draft not found");
@@ -450,7 +547,7 @@ export function createSensitiveLibraryRepo(prisma) {
           throw error;
         }
         await tx.sensitiveLibraryRelease.updateMany({
-          where: { isActive: true },
+          where: { isActive: true, tenantId: safeTenantId },
           data: { isActive: false },
         });
         await tx.sensitiveLibraryRelease.update({
@@ -476,10 +573,11 @@ export function createSensitiveLibraryRepo(prisma) {
       return result ? toReleaseDto(result) : null;
     },
 
-    async activateRelease({ id }) {
+    async activateRelease({ tenantId, id }) {
+      const safeTenantId = requireTenantId(tenantId);
       const activated = await prisma.$transaction(async (tx) => {
-        const target = await tx.sensitiveLibraryRelease.findUnique({
-          where: { id: Number(id) },
+        const target = await tx.sensitiveLibraryRelease.findFirst({
+          where: { id: Number(id), tenantId: safeTenantId },
         });
         if (!target || target.status !== "PUBLISHED") {
           const error = new Error("published release not found");
@@ -487,7 +585,7 @@ export function createSensitiveLibraryRepo(prisma) {
           throw error;
         }
         await tx.sensitiveLibraryRelease.updateMany({
-          where: { isActive: true },
+          where: { isActive: true, tenantId: safeTenantId },
           data: { isActive: false },
         });
         await tx.sensitiveLibraryRelease.update({
@@ -502,54 +600,90 @@ export function createSensitiveLibraryRepo(prisma) {
       return activated ? toReleaseDto(activated) : null;
     },
 
+    async deactivateRelease({ tenantId, id }) {
+      const safeTenantId = requireTenantId(tenantId);
+      const updated = await prisma.$transaction(async (tx) => {
+        const target = await tx.sensitiveLibraryRelease.findFirst({
+          where: { id: Number(id), tenantId: safeTenantId },
+        });
+        if (!target || target.status !== "PUBLISHED") {
+          const error = new Error("published release not found");
+          error.status = 404;
+          throw error;
+        }
+        await tx.sensitiveLibraryRelease.update({
+          where: { id: target.id },
+          data: { isActive: false },
+        });
+        return tx.sensitiveLibraryRelease.findUnique({
+          where: { id: target.id },
+          include: { publishedBy: true },
+        });
+      });
+      return updated ? toReleaseDto(updated) : null;
+    },
+
+    async deleteDraftRelease({ tenantId, id }) {
+      const safeTenantId = requireTenantId(tenantId);
+      const existing = await prisma.sensitiveLibraryRelease.findFirst({
+        where: { id: Number(id), tenantId: safeTenantId },
+      });
+      if (!existing || existing.status !== "DRAFT") {
+        const error = new Error("draft not found");
+        error.status = 404;
+        throw error;
+      }
+      const deleted = await prisma.sensitiveLibraryRelease.delete({
+        where: { id: Number(id) },
+      });
+      return toReleaseDto(deleted);
+    },
+
 
     async getRulesMeta({ ruleIds, configVersions, ruleType, tenantId } = {}) {
       const normalizedRuleIds = normalizeStringArray(ruleIds);
       const normalizedVersions = normalizeStringArray(configVersions);
       const normalizedRuleType = ruleType ? String(ruleType).toUpperCase() : null;
 
+      const safeTenantId = requireTenantId(tenantId);
       const entityMode = normalizedRuleType === "ENTITY";
       const themeMode = normalizedRuleType === "THEME";
-      if ((entityMode || themeMode) && tenantId == null) {
-        const error = new Error("tenantId is required for entity/theme meta");
-        error.status = 400;
-        throw error;
-      }
+      const tenantWhere = { tenantId: safeTenantId };
       const releasesPromise = normalizedVersions.length
         ? prisma.sensitiveLibraryRelease.findMany({
-            where: { status: "PUBLISHED", configVersion: { in: normalizedVersions } },
+            where: { status: "PUBLISHED", configVersion: { in: normalizedVersions }, ...tenantWhere },
             include: { publishedBy: true },
             orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
           })
         : prisma.sensitiveLibraryRelease.findMany({
-            where: { status: "PUBLISHED", isActive: true },
+            where: { status: "PUBLISHED", isActive: true, ...tenantWhere },
             include: { publishedBy: true },
             orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
             take: 1,
           });
 
       const activeReleasePromise = prisma.sensitiveLibraryRelease.findFirst({
-        where: { status: "PUBLISHED", isActive: true },
+        where: { status: "PUBLISHED", isActive: true, ...tenantWhere },
         include: { publishedBy: true },
         orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
       });
 
       const listMode = normalizedRuleType === "LIST";
-      const currentGroupsPromise = listMode && tenantId != null
-        ? prisma.sensitiveListGroup.findMany({ where: { tenantId: Number(tenantId) } })
+      const currentGroupsPromise = listMode
+        ? prisma.sensitiveListGroup.findMany({ where: tenantWhere })
         : Promise.resolve([]);
-      const currentEntitiesPromise = entityMode && tenantId != null
-        ? prisma.sensitiveEntity.findMany({ where: { tenantId: Number(tenantId) } })
+      const currentEntitiesPromise = entityMode
+        ? prisma.sensitiveEntity.findMany({ where: tenantWhere })
         : Promise.resolve([]);
-      const currentThemesPromise = themeMode && tenantId != null
-        ? prisma.sensitiveTheme.findMany({ where: { tenantId: Number(tenantId) } })
+      const currentThemesPromise = themeMode
+        ? prisma.sensitiveTheme.findMany({ where: tenantWhere })
         : Promise.resolve([]);
 
       const [releases, activeRelease, currentTerms, currentCooccurrences, currentGroups, currentEntities, currentThemes] = await Promise.all([
         releasesPromise,
         activeReleasePromise,
-        listMode || entityMode || themeMode ? Promise.resolve([]) : prisma.sensitiveLibraryTerm.findMany(),
-        listMode || entityMode || themeMode ? Promise.resolve([]) : prisma.sensitiveLibraryCooccurrence.findMany(),
+        listMode || entityMode || themeMode ? Promise.resolve([]) : prisma.sensitiveLibraryTerm.findMany({ where: tenantWhere }),
+        listMode || entityMode || themeMode ? Promise.resolve([]) : prisma.sensitiveLibraryCooccurrence.findMany({ where: tenantWhere }),
         currentGroupsPromise,
         currentEntitiesPromise,
         currentThemesPromise,
@@ -680,26 +814,35 @@ export function createSensitiveLibraryRepo(prisma) {
       return { items };
     },
 
-    async getEnabledTermsSnapshot() {
-      const rows = await prisma.sensitiveLibraryTerm.findMany({ where: { enabled: true } });
+    async getEnabledTermsSnapshot({ tenantId }) {
+      const safeTenantId = requireTenantId(tenantId);
+      const rows = await prisma.sensitiveLibraryTerm.findMany({
+        where: { tenantId: safeTenantId, enabled: true },
+      });
       return rows.map(toTermDto);
     },
 
-    async getEnabledCooccurrenceSnapshot() {
-      const rows = await prisma.sensitiveLibraryCooccurrence.findMany({ where: { enabled: true } });
+    async getEnabledCooccurrenceSnapshot({ tenantId }) {
+      const safeTenantId = requireTenantId(tenantId);
+      const rows = await prisma.sensitiveLibraryCooccurrence.findMany({
+        where: { tenantId: safeTenantId, enabled: true },
+      });
       return rows.map(toCooccurrenceDto);
     },
 
     async previewDiff({ nextConfigVersion, tenantId } = {}) {
-      const tenantWhere = tenantId != null ? { tenantId: Number(tenantId), enabled: true } : null;
-      const [active, terms, cooccurrences, entities, themes] = await Promise.all([
+      const safeTenantId = requireTenantId(tenantId);
+      const tenantEnabledWhere = { tenantId: safeTenantId, enabled: true };
+      const [active, terms, cooccurrences, entities, themes, listGroups, listItems] = await Promise.all([
         prisma.sensitiveLibraryRelease.findFirst({
-          where: { status: "PUBLISHED", isActive: true },
+          where: { status: "PUBLISHED", isActive: true, tenantId: safeTenantId },
         }),
-        prisma.sensitiveLibraryTerm.findMany({ where: { enabled: true } }),
-        prisma.sensitiveLibraryCooccurrence.findMany({ where: { enabled: true } }),
-        tenantWhere ? prisma.sensitiveEntity.findMany({ where: tenantWhere }) : Promise.resolve([]),
-        tenantWhere ? prisma.sensitiveTheme.findMany({ where: tenantWhere }) : Promise.resolve([]),
+        prisma.sensitiveLibraryTerm.findMany({ where: tenantEnabledWhere }),
+        prisma.sensitiveLibraryCooccurrence.findMany({ where: tenantEnabledWhere }),
+        prisma.sensitiveEntity.findMany({ where: tenantEnabledWhere }),
+        prisma.sensitiveTheme.findMany({ where: tenantEnabledWhere }),
+        prisma.sensitiveListGroup.findMany({ where: tenantEnabledWhere }),
+        prisma.sensitiveListItem.findMany({ where: tenantEnabledWhere }),
       ]);
 
       const currentTermKeys = terms.map(toTermDto).map(canonicalTermKey).filter(Boolean);
@@ -713,15 +856,20 @@ export function createSensitiveLibraryRepo(prisma) {
         })
       );
       const currentThemeKeys = themes.flatMap((theme) => canonicalThemeKeys(theme));
+      const currentListGroupKeys = listGroups.map((group) => String(group.id));
+      const currentListItemKeys = listItems.map((item) => String(item.id));
 
       const activeTerms = active ? parseJsonArray(active.termsJson) : [];
       const activeCooccurrences = active ? parseJsonArray(active.cooccurrencesJson) : [];
+      const activeLists = active ? parseJsonObject(active.listsJson) || { groups: [], items: [] } : { groups: [], items: [] };
       const activeEntities = active ? parseJsonArray(active.entitiesJson) : [];
       const activeThemes = active ? parseJsonArray(active.themesJson) : [];
       const activeTermKeys = activeTerms.map(canonicalTermKey).filter(Boolean);
       const activeCoKeys = activeCooccurrences.flatMap((rule) => canonicalCooccurrenceKeys(rule));
       const activeEntityKeys = activeEntities.flatMap((entity) => canonicalEntityKeys(entity));
       const activeThemeKeys = activeThemes.flatMap((theme) => canonicalThemeKeys(theme));
+      const activeListGroupKeys = (activeLists.groups || []).map((group) => String(group?.id || ""));
+      const activeListItemKeys = (activeLists.items || []).map((item) => String(item?.id || ""));
 
       return {
         nextConfigVersion,
@@ -730,10 +878,14 @@ export function createSensitiveLibraryRepo(prisma) {
           cooccurrencesEnabled: cooccurrences.length,
           entitiesEnabled: entities.length,
           themesEnabled: themes.length,
+          listGroupsEnabled: listGroups.length,
+          listItemsEnabled: listItems.length,
         },
         diffSummary: {
           terms: diffKeySummary(currentTermKeys, activeTermKeys),
           cooccurrences: diffKeySummary(currentCoKeys, activeCoKeys),
+          listGroups: diffKeySummary(currentListGroupKeys, activeListGroupKeys),
+          listItems: diffKeySummary(currentListItemKeys, activeListItemKeys),
           entities: diffKeySummary(currentEntityKeys, activeEntityKeys),
           themes: diffKeySummary(currentThemeKeys, activeThemeKeys),
         },

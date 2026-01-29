@@ -78,8 +78,8 @@ function generateConfigVersion() {
 
 async function buildSnapshot(deps, tenantId) {
   const [terms, cooccurrences, lists, entities, themes] = await Promise.all([
-    deps.sensitiveLibraryRepo.getEnabledTermsSnapshot(),
-    deps.sensitiveLibraryRepo.getEnabledCooccurrenceSnapshot(),
+    deps.sensitiveLibraryRepo.getEnabledTermsSnapshot({ tenantId }),
+    deps.sensitiveLibraryRepo.getEnabledCooccurrenceSnapshot({ tenantId }),
     tenantId != null ? deps.sensitiveListRepo.getEnabledListSnapshot(tenantId) : { groups: [], items: [] },
     tenantId != null ? deps.sensitiveEntityRepo.getEnabledSnapshot({ tenantId }) : [],
     tenantId != null ? deps.sensitiveThemeRepo.getEnabledSnapshot({ tenantId }) : [],
@@ -95,18 +95,24 @@ function handleRouteError(res, error, fallbackMessage) {
 
 router.get("/terms", async (req, res) => {
   const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
   const { page, pageSize } = parsePaging(req);
   const payload = await deps.sensitiveLibraryRepo.listTerms({
+    tenantId,
     page,
     pageSize,
     query: req.query.query,
     enabled: req.query.enabled,
+    published: req.query.published,
   });
   return res.json({ ok: true, ...payload });
 });
 
 router.post("/terms", async (req, res) => {
   const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
   const term = String(req.body?.term || "").trim();
   const category = String(req.body?.category || "").trim();
   const level = normalizeLevel(req.body?.level);
@@ -114,6 +120,7 @@ router.post("/terms", async (req, res) => {
     return res.status(400).json({ ok: false, message: "term/category/level are required" });
   }
   const created = await deps.sensitiveLibraryRepo.createTerm({
+    tenantId,
     data: {
       term,
       language: normalizeLanguage(req.body?.language),
@@ -127,8 +134,10 @@ router.post("/terms", async (req, res) => {
 
 router.put("/terms/:id", async (req, res) => {
   const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
   const id = Number(req.params.id);
-  const existing = await deps.sensitiveLibraryRepo.findTermById({ id });
+  const existing = await deps.sensitiveLibraryRepo.findTermById({ tenantId, id });
   if (!existing) return res.status(404).json({ ok: false, message: "term not found" });
 
   const term = String(req.body?.term ?? existing.term).trim();
@@ -139,6 +148,7 @@ router.put("/terms/:id", async (req, res) => {
   }
 
   const updated = await deps.sensitiveLibraryRepo.updateTerm({
+    tenantId,
     id,
     data: {
       term,
@@ -153,28 +163,36 @@ router.put("/terms/:id", async (req, res) => {
 
 router.patch("/terms/:id/enabled", async (req, res) => {
   const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
   const id = Number(req.params.id);
   const enabled = req.body?.enabled === true;
-  const existing = await deps.sensitiveLibraryRepo.findTermById({ id });
+  const existing = await deps.sensitiveLibraryRepo.findTermById({ tenantId, id });
   if (!existing) return res.status(404).json({ ok: false, message: "term not found" });
-  const updated = await deps.sensitiveLibraryRepo.toggleTermEnabled({ id, enabled });
+  const updated = await deps.sensitiveLibraryRepo.toggleTermEnabled({ tenantId, id, enabled });
   return res.json({ ok: true, item: updated });
 });
 
 router.get("/cooccurrence", async (req, res) => {
   const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
   const { page, pageSize } = parsePaging(req);
   const payload = await deps.sensitiveLibraryRepo.listCooccurrences({
+    tenantId,
     page,
     pageSize,
     query: req.query.query,
     enabled: req.query.enabled,
+    published: req.query.published,
   });
   return res.json({ ok: true, ...payload });
 });
 
 router.post("/cooccurrence", async (req, res) => {
   const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
   const anchor = String(req.body?.anchor || "").trim();
   const companionsRaw = req.body?.companions;
   const level = normalizeLevel(req.body?.level);
@@ -183,6 +201,7 @@ router.post("/cooccurrence", async (req, res) => {
   }
 
   const created = await deps.sensitiveLibraryRepo.createCooccurrence({
+    tenantId,
     data: {
       anchor,
       companions: companionsRaw,
@@ -196,8 +215,10 @@ router.post("/cooccurrence", async (req, res) => {
 
 router.put("/cooccurrence/:id", async (req, res) => {
   const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
   const id = Number(req.params.id);
-  const existing = await deps.sensitiveLibraryRepo.findCooccurrenceById({ id });
+  const existing = await deps.sensitiveLibraryRepo.findCooccurrenceById({ tenantId, id });
   if (!existing) return res.status(404).json({ ok: false, message: "rule not found" });
 
   const anchor = String(req.body?.anchor ?? existing.anchor).trim();
@@ -208,6 +229,7 @@ router.put("/cooccurrence/:id", async (req, res) => {
   }
 
   const updated = await deps.sensitiveLibraryRepo.updateCooccurrence({
+    tenantId,
     id,
     data: {
       anchor,
@@ -222,11 +244,13 @@ router.put("/cooccurrence/:id", async (req, res) => {
 
 router.patch("/cooccurrence/:id/enabled", async (req, res) => {
   const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
   const id = Number(req.params.id);
   const enabled = req.body?.enabled === true;
-  const existing = await deps.sensitiveLibraryRepo.findCooccurrenceById({ id });
+  const existing = await deps.sensitiveLibraryRepo.findCooccurrenceById({ tenantId, id });
   if (!existing) return res.status(404).json({ ok: false, message: "rule not found" });
-  const updated = await deps.sensitiveLibraryRepo.toggleCooccurrenceEnabled({ id, enabled });
+  const updated = await deps.sensitiveLibraryRepo.toggleCooccurrenceEnabled({ tenantId, id, enabled });
   return res.json({ ok: true, item: updated });
 });
 
@@ -243,6 +267,7 @@ router.get("/entities", async (req, res) => {
       tenantId,
       type,
       enabled: req.query.enabled,
+      published: req.query.published,
     });
     return res.json({ ok: true, items });
   } catch (error) {
@@ -329,7 +354,11 @@ router.get("/themes", async (req, res) => {
   const tenantId = requireTenantId(req, res);
   if (tenantId == null) return null;
   try {
-    const items = await deps.sensitiveThemeRepo.listThemes({ tenantId, enabled: req.query.enabled });
+    const items = await deps.sensitiveThemeRepo.listThemes({
+      tenantId,
+      enabled: req.query.enabled,
+      published: req.query.published,
+    });
     return res.json({ ok: true, items });
   } catch (error) {
     return handleRouteError(res, error, "failed to load themes");
@@ -412,48 +441,61 @@ router.patch("/themes/:id/enabled", async (req, res) => {
 
 router.get("/releases", async (req, res) => {
   const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
   const { page, pageSize } = parsePaging(req);
-  const payload = await deps.sensitiveLibraryRepo.listReleases({ page, pageSize });
+  const payload = await deps.sensitiveLibraryRepo.listReleases({ tenantId, page, pageSize });
   return res.json({ ok: true, ...payload });
 });
 
 router.get("/releases/preview", async (req, res) => {
   const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
   const nextConfigVersion = generateConfigVersion();
   const preview = await deps.sensitiveLibraryRepo.previewDiff({
     nextConfigVersion,
-    tenantId: req.user?.tenantId ?? null,
+    tenantId,
   });
   return res.json({ ok: true, ...preview });
 });
 
 router.get("/releases/active", async (req, res) => {
   const deps = req.deps;
-  const active = await deps.sensitiveLibraryRepo.findActivePublishedRelease();
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
+  const active = await deps.sensitiveLibraryRepo.findActivePublishedRelease({ tenantId });
   return res.json({ ok: true, item: active });
 });
 
 router.post("/releases/draft", async (req, res) => {
   const deps = req.deps;
-  const draft = await deps.sensitiveLibraryRepo.createDraftRelease();
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
+  const draft = await deps.sensitiveLibraryRepo.createDraftRelease({ tenantId });
   return res.json({ ok: true, item: draft });
 });
 
 router.get("/releases/:id", async (req, res) => {
   const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
   const id = Number(req.params.id);
-  const item = await deps.sensitiveLibraryRepo.findReleaseById({ id });
+  const item = await deps.sensitiveLibraryRepo.findReleaseById({ tenantId, id });
   if (!item) return res.status(404).json({ ok: false, message: "release not found" });
   return res.json({ ok: true, item });
 });
 
 router.post("/releases/:id/publish", async (req, res) => {
   const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
   const id = Number(req.params.id);
   const configVersion = generateConfigVersion();
   try {
-    const snapshot = await buildSnapshot(deps, req.user?.tenantId ?? null);
+    const snapshot = await buildSnapshot(deps, tenantId);
     const published = await deps.sensitiveLibraryRepo.publishDraftRelease({
+      tenantId,
       draftId: id,
       publishedById: req.user.id,
       configVersion,
@@ -467,12 +509,40 @@ router.post("/releases/:id/publish", async (req, res) => {
 
 router.post("/releases/:id/activate", async (req, res) => {
   const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
   const id = Number(req.params.id);
   try {
-    const activated = await deps.sensitiveLibraryRepo.activateRelease({ id });
+    const activated = await deps.sensitiveLibraryRepo.activateRelease({ tenantId, id });
     return res.json({ ok: true, item: activated });
   } catch (error) {
     return handleRouteError(res, error, "activate failed");
+  }
+});
+
+router.post("/releases/:id/deactivate", async (req, res) => {
+  const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
+  const id = Number(req.params.id);
+  try {
+    const deactivated = await deps.sensitiveLibraryRepo.deactivateRelease({ tenantId, id });
+    return res.json({ ok: true, item: deactivated });
+  } catch (error) {
+    return handleRouteError(res, error, "deactivate failed");
+  }
+});
+
+router.delete("/releases/:id", async (req, res) => {
+  const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
+  const id = Number(req.params.id);
+  try {
+    const deleted = await deps.sensitiveLibraryRepo.deleteDraftRelease({ tenantId, id });
+    return res.json({ ok: true, item: deleted });
+  } catch (error) {
+    return handleRouteError(res, error, "delete failed");
   }
 });
 

@@ -1,6 +1,22 @@
 const LIST_TYPES = new Set(["BLACK", "WHITE"]);
 const MATCH_TYPE = "ISBN";
 
+function parseJsonObject(raw) {
+  if (!raw || typeof raw !== "string") return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+function normalizeBooleanFilter(value) {
+  if (value === true || value === "true") return true;
+  if (value === false || value === "false") return false;
+  return null;
+}
+
 function normalizeListType(value) {
   const raw = String(value || "").trim().toUpperCase();
   return LIST_TYPES.has(raw) ? raw : null;
@@ -88,6 +104,15 @@ export function createPlatformSensitiveListRepo(prisma) {
     async listGroups(args) {
       const { safePage, safePageSize, skip } = parsePaging(args);
       const where = buildGroupWhere(args);
+      const publishedFilter = normalizeBooleanFilter(args.published);
+      if (publishedFilter != null) {
+        const active = await prisma.platformSensitiveLibraryRelease.findFirst({
+          where: { status: "PUBLISHED", isActive: true },
+        });
+        const activeLists = active ? parseJsonObject(active.listsJson) || { groups: [], items: [] } : { groups: [], items: [] };
+        const activeIds = (activeLists.groups || []).map((group) => Number(group?.id)).filter(Number.isFinite);
+        where.id = publishedFilter ? { in: activeIds } : { notIn: activeIds };
+      }
       const [total, items] = await prisma.$transaction([
         prisma.platformSensitiveListGroup.count({ where }),
         prisma.platformSensitiveListGroup.findMany({
@@ -167,6 +192,15 @@ export function createPlatformSensitiveListRepo(prisma) {
     async listItems(args) {
       const { safePage, safePageSize, skip } = parsePaging(args);
       const where = buildItemWhere(args);
+      const publishedFilter = normalizeBooleanFilter(args.published);
+      if (publishedFilter != null) {
+        const active = await prisma.platformSensitiveLibraryRelease.findFirst({
+          where: { status: "PUBLISHED", isActive: true },
+        });
+        const activeLists = active ? parseJsonObject(active.listsJson) || { groups: [], items: [] } : { groups: [], items: [] };
+        const activeIds = (activeLists.items || []).map((item) => Number(item?.id)).filter(Number.isFinite);
+        where.id = publishedFilter ? { in: activeIds } : { notIn: activeIds };
+      }
       const [total, items] = await prisma.$transaction([
         prisma.platformSensitiveListItem.count({ where }),
         prisma.platformSensitiveListItem.findMany({

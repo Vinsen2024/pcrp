@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { apiGet, apiPost } from '../../../api/client'
+import { apiDelete, apiGet, apiPost } from '../../../api/client'
 import type { Paged, SensitiveLibraryPreview, SensitiveLibraryReleaseItem } from '../../../types/dto'
 
 type ReleasesResponse = Paged<SensitiveLibraryReleaseItem> & { ok: true }
@@ -21,6 +21,17 @@ function statusText(status?: string) {
   return status || '-'
 }
 
+function getPreviewChangeCount(preview: SensitiveLibraryPreview) {
+  return (
+    preview.diffSummary.terms.changed
+    + preview.diffSummary.cooccurrences.changed
+    + preview.diffSummary.listGroups.changed
+    + preview.diffSummary.listItems.changed
+    + preview.diffSummary.entities.changed
+    + preview.diffSummary.themes.changed
+  )
+}
+
 export function SensitiveReleasesPage() {
   const [data, setData] = useState<ReleasesResponse | null>(null)
   const [active, setActive] = useState<SensitiveLibraryReleaseItem | null>(null)
@@ -32,10 +43,30 @@ export function SensitiveReleasesPage() {
   const [ok, setOk] = useState('')
   const [publishing, setPublishing] = useState(false)
   const [activatingId, setActivatingId] = useState<number | null>(null)
+  const [deactivatingId, setDeactivatingId] = useState<number | null>(null)
+  const [discardingDraft, setDiscardingDraft] = useState(false)
 
   const [page, setPage] = useState(1)
 
   const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
+  const previewSummary = useMemo(() => {
+    if (!preview) return null
+    const modules = [
+      { key: 'terms', label: '单一词', diff: preview.diffSummary.terms },
+      { key: 'cooccurrences', label: '组合词', diff: preview.diffSummary.cooccurrences },
+      { key: 'listGroups', label: '清单分组', diff: preview.diffSummary.listGroups },
+      { key: 'listItems', label: '清单条目', diff: preview.diffSummary.listItems },
+      { key: 'entities', label: '敏感主体', diff: preview.diffSummary.entities },
+      { key: 'themes', label: '敏感主题', diff: preview.diffSummary.themes },
+    ]
+    const totalChanged = modules.reduce((sum, item) => sum + item.diff.changed, 0)
+    const changedModules = modules.filter((item) => item.diff.changed > 0).map((item) => item.label)
+    return { modules, totalChanged, changedModules }
+  }, [preview])
+  const historyItems = useMemo(
+    () => (data?.items || []).filter((item) => String(item.status).toUpperCase() === 'PUBLISHED'),
+    [data],
+  )
 
   async function load(targetPage = page) {
     setLoading(true)
@@ -73,12 +104,17 @@ export function SensitiveReleasesPage() {
     return resp.item
   }
 
+  async function fetchPreview() {
+    const resp = await apiGet<PreviewResponse>('/api/admin/sensitive/releases/preview')
+    setPreview(resp)
+    return resp
+  }
+
   async function loadPreview() {
     setPreviewing(true)
     setErr('')
     try {
-      const resp = await apiGet<PreviewResponse>('/api/admin/sensitive/releases/preview')
-      setPreview(resp)
+      await fetchPreview()
     } catch (error: any) {
       setErr(error?.message || '预览失败')
     } finally {
@@ -92,13 +128,27 @@ export function SensitiveReleasesPage() {
       setErr('无法创建草稿')
       return
     }
-    if (!confirm(`确认发布草稿 #${currentDraft.id}？发布后 scan 将立即使用新版本。`)) return
+    let currentPreview = preview
+    if (!currentPreview) {
+      try {
+        currentPreview = await fetchPreview()
+      } catch (error: any) {
+        setErr(error?.message || '预览失败，无法发布')
+        return
+      }
+    }
+    const changeCount = currentPreview ? getPreviewChangeCount(currentPreview) : null
+    if (changeCount === 0) {
+      setErr('发布预览显示无变更，已阻止发布。')
+      return
+    }
+    if (!confirm(`确认发布草稿 #${currentDraft.id} 并设为 Active？发布后 scan 将使用新版本。`)) return
     setPublishing(true)
     setErr('')
     setOk('')
     try {
       const resp = await apiPost<{ ok: true; item: SensitiveLibraryReleaseItem }>(`/api/admin/sensitive/releases/${currentDraft.id}/publish`, {})
-      setOk(`发布成功，configVersion=${resp.item.configVersion}。需重新 scan 才生效。`)
+      setOk(`发布成功，Active 已切换至 configVersion=${resp.item.configVersion}。需重新 scan 才生效。`)
       setPreview(null)
       await load(1)
     } catch (error: any) {
@@ -125,24 +175,80 @@ export function SensitiveReleasesPage() {
     }
   }
 
+  async function deactivateRelease(item: SensitiveLibraryReleaseItem) {
+    if (!item.id || String(item.status).toUpperCase() !== 'PUBLISHED' || !item.isActive) return
+    if (!confirm(`确认撤回版本 #${item.id} 的生效状态？撤回后将没有 Active 版本。`)) return
+    setDeactivatingId(item.id)
+    setErr('')
+    setOk('')
+    try {
+      const resp = await apiPost<{ ok: true; item: SensitiveLibraryReleaseItem }>(`/api/admin/sensitive/releases/${item.id}/deactivate`, {})
+      setOk(`已撤回生效版本 #${resp.item.id}。当前无 Active 版本。`)
+      await load(1)
+    } catch (error: any) {
+      setErr(error?.message || '撤回失败')
+    } finally {
+      setDeactivatingId(null)
+    }
+  }
+
+  async function discardDraft() {
+    if (!draft?.id) return
+    if (!confirm(`确认删除草稿 #${draft.id}？`)) return
+    setDiscardingDraft(true)
+    setErr('')
+    setOk('')
+    try {
+      await apiDelete(`/api/admin/sensitive/releases/${draft.id}`)
+      setOk(`草稿 #${draft.id} 已删除。`)
+      setDraft(null)
+      await load(1)
+    } catch (error: any) {
+      setErr(error?.message || '删除失败')
+    } finally {
+      setDiscardingDraft(false)
+    }
+  }
+
   return (
     <div>
       <div className="pageHeader">
         <div>
-          <div className="title">敏感要素库 · 发布版本</div>
-          <div className="small">发布改为显式 active 语义，并提供发布预览与回滚能力。</div>
+          <div className="title">敏感元素库 · 发布版本</div>
+          <div className="small">发布=生成快照并设为 Active，支持预览变更与撤回生效。</div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button onClick={() => load(page)}>刷新</button>
           <button onClick={loadPreview} disabled={previewing}>{previewing ? '预览中…' : '发布预览'}</button>
-          <button className="primary" disabled={publishing} onClick={publishDraft}>
-            {publishing ? '发布中…' : draft ? `发布草稿 #${draft.id}` : '创建草稿并发布'}
+          <button
+            className="primary"
+            disabled={publishing || (previewSummary ? previewSummary.totalChanged === 0 : false)}
+            onClick={publishDraft}
+          >
+            {publishing ? '发布中…' : draft ? `发布并设为 Active #${draft.id}` : '创建草稿并设为 Active'}
           </button>
         </div>
       </div>
 
       {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
       {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
+
+      {draft && (
+        <div className="card">
+          <div className="sectionTitle">草稿</div>
+          <div className="row" style={{ marginTop: 8, justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+            <div className="small">草稿 #{draft.id} · 更新于 {formatTime(draft.updatedAt)}</div>
+            <div className="row" style={{ gap: 8 }}>
+              <button className="ghostButton" disabled={discardingDraft} onClick={discardDraft}>
+                {discardingDraft ? '删除中…' : '取消/删除/废弃草稿'}
+              </button>
+            </div>
+          </div>
+          <div className="small muted" style={{ marginTop: 6 }}>
+            草稿仅用于发布前确认变更，发布或取消后将从草稿箱移除。
+          </div>
+        </div>
+      )}
 
       <div className="card">
         <div className="sectionTitle">当前生效版本</div>
@@ -167,8 +273,16 @@ export function SensitiveReleasesPage() {
       </div>
 
       <div className="card">
-        <div className="sectionTitle">发布预览（相对当前 active）</div>
-        {!preview && <div className="small" style={{ marginTop: 8 }}>点击“发布预览”查看 diff summary。</div>}
+        <div className="sectionTitle">发布预览（相对当前 Active）</div>
+        {!preview && <div className="small" style={{ marginTop: 8 }}>未生成预览，点击“发布预览”查看变更。</div>}
+        {preview && (
+          <div className="small" style={{ marginTop: 8 }}>
+            变更状态：{previewSummary && previewSummary.totalChanged > 0 ? '有变更' : '无变更'}
+            {previewSummary && previewSummary.changedModules.length > 0
+              ? ` · 变更模块：${previewSummary.changedModules.join('、')}`
+              : ' · 变更模块：无'}
+          </div>
+        )}
         {preview && (
           <div className="grid2" style={{ marginTop: 10 }}>
             <div>
@@ -180,6 +294,8 @@ export function SensitiveReleasesPage() {
               <div>
                 terms: {preview.counts.termsEnabled} · co-occurrence: {preview.counts.cooccurrencesEnabled}
                 <br />
+                list groups: {preview.counts.listGroupsEnabled} · list items: {preview.counts.listItemsEnabled}
+                <br />
                 entities: {preview.counts.entitiesEnabled} · themes: {preview.counts.themesEnabled}
               </div>
             </div>
@@ -190,6 +306,14 @@ export function SensitiveReleasesPage() {
             <div>
               <div className="small">co-occurrence diff</div>
               <div>added {preview.diffSummary.cooccurrences.added} · removed {preview.diffSummary.cooccurrences.removed}</div>
+            </div>
+            <div>
+              <div className="small">list groups diff</div>
+              <div>added {preview.diffSummary.listGroups.added} · removed {preview.diffSummary.listGroups.removed}</div>
+            </div>
+            <div>
+              <div className="small">list items diff</div>
+              <div>added {preview.diffSummary.listItems.added} · removed {preview.diffSummary.listItems.removed}</div>
             </div>
             <div>
               <div className="small">entities diff</div>
@@ -210,6 +334,7 @@ export function SensitiveReleasesPage() {
           <thead>
             <tr>
               <th style={{ width: 80 }}>ID</th>
+              <th style={{ width: 120 }}>Tenant</th>
               <th style={{ width: 140 }}>状态</th>
               <th style={{ width: 120 }}>Active</th>
               <th style={{ width: 180 }}>configVersion</th>
@@ -220,9 +345,10 @@ export function SensitiveReleasesPage() {
             </tr>
           </thead>
           <tbody>
-            {data?.items.map((item) => (
+            {historyItems.map((item) => (
               <tr key={item.id}>
                 <td>{item.id}</td>
+                <td>{item.tenantId ?? '-'}</td>
                 <td><span className="badge">{statusText(item.status)}</span></td>
                 <td><span className="badge">{item.isActive ? 'ACTIVE' : '-'}</span></td>
                 <td style={{ fontWeight: 700 }}>{item.configVersion || '-'}</td>
@@ -238,15 +364,20 @@ export function SensitiveReleasesPage() {
                 <td>
                   {String(item.status).toUpperCase() === 'PUBLISHED' && !item.isActive && (
                     <button disabled={activatingId === item.id} onClick={() => activateRelease(item)}>
-                      {activatingId === item.id ? '切换中…' : '设为 active'}
+                      {activatingId === item.id ? '切换中…' : '设为 Active'}
+                    </button>
+                  )}
+                  {String(item.status).toUpperCase() === 'PUBLISHED' && item.isActive && (
+                    <button disabled={deactivatingId === item.id} onClick={() => deactivateRelease(item)}>
+                      {deactivatingId === item.id ? '撤回中…' : '撤回生效'}
                     </button>
                   )}
                 </td>
               </tr>
             ))}
-            {!loading && data && data.items.length === 0 && (
+            {!loading && data && historyItems.length === 0 && (
               <tr>
-                <td colSpan={8} style={{ padding: 16 }}>
+                <td colSpan={9} style={{ padding: 16 }}>
                   <div className="small">暂无发布记录。</div>
                 </td>
               </tr>

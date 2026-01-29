@@ -28,6 +28,7 @@ export function SensitiveThemesPage() {
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
   const [enabledFilter, setEnabledFilter] = useState('')
+  const [publishedFilter, setPublishedFilter] = useState('')
   const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
   const [activeLoading, setActiveLoading] = useState(false)
 
@@ -50,6 +51,7 @@ export function SensitiveThemesPage() {
     try {
       const params = new URLSearchParams()
       if (enabledFilter) params.set('enabled', enabledFilter)
+      if (publishedFilter) params.set('published', publishedFilter)
       const resp = await apiGet<ThemesResponse>(`/api/admin/sensitive/themes?${params.toString()}`)
       setItems(resp.items)
     } catch (error: any) {
@@ -62,7 +64,7 @@ export function SensitiveThemesPage() {
   useEffect(() => {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabledFilter])
+  }, [enabledFilter, publishedFilter])
 
   useEffect(() => {
     const loadActive = async () => {
@@ -162,7 +164,7 @@ export function SensitiveThemesPage() {
           {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未发布'}`}
         </div>
         <div className="small muted" style={{ marginTop: 4 }}>
-          编辑/停用仅更新草稿，需发布新版本后生效。
+          编辑/停用仅更新草稿，发布并设为 Active 后生效。
         </div>
       </div>
 
@@ -172,6 +174,11 @@ export function SensitiveThemesPage() {
             <option value="">全部状态</option>
             <option value="true">启用</option>
             <option value="false">停用</option>
+          </select>
+          <select value={publishedFilter} onChange={(e) => setPublishedFilter(e.target.value)}>
+            <option value="">是否发布</option>
+            <option value="true">已发布</option>
+            <option value="false">未发布</option>
           </select>
         </div>
       </div>

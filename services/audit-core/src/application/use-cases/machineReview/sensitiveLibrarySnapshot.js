@@ -57,8 +57,8 @@ function emptySnapshot() {
   };
 }
 
-export async function resolveSensitiveLibrarySnapshot(deps) {
-  const active = await deps.sensitiveLibraryRepo.findActivePublishedRelease();
+export async function resolveSensitiveLibrarySnapshot(deps, tenantId) {
+  const active = await deps.sensitiveLibraryRepo.findActivePublishedRelease({ tenantId });
   if (!active?.configVersion) {
     return emptySnapshot();
   }

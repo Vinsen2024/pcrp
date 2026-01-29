@@ -795,10 +795,11 @@ async function main() {
 
     const demoTerm =
       (await prisma.sensitiveLibraryTerm.findFirst({
-        where: { term: "演示敏感词", category: "演示分类" },
+        where: { tenantId: demoAuditTenant.id, term: "演示敏感词", category: "演示分类" },
       })) ||
       (await prisma.sensitiveLibraryTerm.create({
         data: {
+          tenantId: demoAuditTenant.id,
           term: "演示敏感词",
           language: "ZH",
           category: "演示分类",
@@ -809,10 +810,11 @@ async function main() {
 
     const demoCooccurrence =
       (await prisma.sensitiveLibraryCooccurrence.findFirst({
-        where: { anchor: "演示锚点" },
+        where: { tenantId: demoAuditTenant.id, anchor: "演示锚点" },
       })) ||
       (await prisma.sensitiveLibraryCooccurrence.create({
         data: {
+          tenantId: demoAuditTenant.id,
           anchor: "演示锚点",
           companionsJson: JSON.stringify(["组合词A", "组合词B"]),
           slop: 48,
@@ -909,15 +911,17 @@ async function main() {
 
     const demoConfigVersion = "demo-seed-v1";
     const existingDemoRelease = await prisma.sensitiveLibraryRelease.findFirst({
-      where: { configVersion: demoConfigVersion },
+      where: { tenantId: demoAuditTenant.id, configVersion: demoConfigVersion },
     });
     await prisma.sensitiveLibraryRelease.updateMany({
+      where: { tenantId: demoAuditTenant.id },
       data: { isActive: false },
     });
     if (existingDemoRelease) {
       await prisma.sensitiveLibraryRelease.update({
         where: { id: existingDemoRelease.id },
         data: {
+          tenantId: demoAuditTenant.id,
           status: "PUBLISHED",
           isActive: true,
           termsJson: JSON.stringify(demoSnapshot.terms),
@@ -932,6 +936,7 @@ async function main() {
     } else {
       await prisma.sensitiveLibraryRelease.create({
         data: {
+          tenantId: demoAuditTenant.id,
           status: "PUBLISHED",
           isActive: true,
           configVersion: demoConfigVersion,

@@ -128,7 +128,7 @@ export async function runMachineReview({ deps, req }) {
     const useMatrix = matrixEnabled && matrixGroups.length > 0;
     const sensitiveSnapshot = useMatrix
       ? { configVersion: effectiveRuleVersion, terms: [], cooccurrences: [], source: "matrix", publishedAt: null }
-      : await resolveSensitiveLibrarySnapshot(deps);
+      : await resolveSensitiveLibrarySnapshot(deps, tenantId);
     if (!effectiveRuleVersion && sensitiveSnapshot.configVersion) {
       effectiveRuleVersion = sensitiveSnapshot.configVersion;
     }

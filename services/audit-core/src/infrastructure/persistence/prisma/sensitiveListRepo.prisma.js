@@ -1,6 +1,32 @@
 const LIST_TYPES = new Set(["BLACK", "WHITE"]);
 const MATCH_TYPE = "ISBN";
 
+function parseJsonObject(raw) {
+  if (!raw || typeof raw !== "string") return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+function normalizeBooleanFilter(value) {
+  if (value === true || value === "true") return true;
+  if (value === false || value === "false") return false;
+  return null;
+}
+
+function requireTenantId(tenantId) {
+  const parsed = Number(tenantId);
+  if (!Number.isFinite(parsed)) {
+    const error = new Error("tenantId is required");
+    error.status = 400;
+    throw error;
+  }
+  return parsed;
+}
+
 function normalizeListType(value) {
   const raw = String(value || "").trim().toUpperCase();
   return LIST_TYPES.has(raw) ? raw : null;
@@ -86,9 +112,18 @@ function mapSnapshotItem(item) {
 export function createSensitiveListRepo(prisma) {
   return {
     async listGroups(args) {
-      const { tenantId } = args;
+      const safeTenantId = requireTenantId(args.tenantId);
       const { safePage, safePageSize, skip } = parsePaging(args);
-      const where = buildGroupWhere(args);
+      const where = buildGroupWhere({ ...args, tenantId: safeTenantId });
+      const publishedFilter = normalizeBooleanFilter(args.published);
+      if (publishedFilter != null) {
+        const active = await prisma.sensitiveLibraryRelease.findFirst({
+          where: { status: "PUBLISHED", isActive: true, tenantId: safeTenantId },
+        });
+        const activeLists = active ? parseJsonObject(active.listsJson) || { groups: [], items: [] } : { groups: [], items: [] };
+        const activeIds = (activeLists.groups || []).map((group) => Number(group?.id)).filter(Number.isFinite);
+        where.id = publishedFilter ? { in: activeIds } : { notIn: activeIds };
+      }
       const [total, items] = await prisma.$transaction([
         prisma.sensitiveListGroup.count({ where }),
         prisma.sensitiveListGroup.findMany({
@@ -107,6 +142,7 @@ export function createSensitiveListRepo(prisma) {
     },
 
     async createGroup({ tenantId, data }) {
+      const safeTenantId = requireTenantId(tenantId);
       const listType = normalizeListType(data?.listType);
       if (!listType) {
         const error = new Error("listType must be BLACK or WHITE");
@@ -115,7 +151,7 @@ export function createSensitiveListRepo(prisma) {
       }
       const created = await prisma.sensitiveListGroup.create({
         data: {
-          tenantId: Number(tenantId),
+          tenantId: safeTenantId,
           name: String(data?.name || "").trim(),
           listType,
           enabled: data?.enabled !== false,
@@ -126,8 +162,9 @@ export function createSensitiveListRepo(prisma) {
     },
 
     async updateGroup({ tenantId, id, data }) {
+      const safeTenantId = requireTenantId(tenantId);
       const existing = await prisma.sensitiveListGroup.findFirst({
-        where: { id: Number(id), tenantId: Number(tenantId) },
+        where: { id: Number(id), tenantId: safeTenantId },
       });
       if (!existing) return null;
       const listType = data?.listType ? normalizeListType(data.listType) : existing.listType;
@@ -148,8 +185,9 @@ export function createSensitiveListRepo(prisma) {
     },
 
     async toggleGroupEnabled({ tenantId, id, enabled }) {
+      const safeTenantId = requireTenantId(tenantId);
       const existing = await prisma.sensitiveListGroup.findFirst({
-        where: { id: Number(id), tenantId: Number(tenantId) },
+        where: { id: Number(id), tenantId: safeTenantId },
       });
       if (!existing) return null;
       const updated = await prisma.sensitiveListGroup.update({
@@ -160,15 +198,26 @@ export function createSensitiveListRepo(prisma) {
     },
 
     async findGroupById({ tenantId, id }) {
+      const safeTenantId = requireTenantId(tenantId);
       const row = await prisma.sensitiveListGroup.findFirst({
-        where: { id: Number(id), tenantId: Number(tenantId) },
+        where: { id: Number(id), tenantId: safeTenantId },
       });
       return row ? toGroupDto(row) : null;
     },
 
     async listItems(args) {
+      const safeTenantId = requireTenantId(args.tenantId);
       const { safePage, safePageSize, skip } = parsePaging(args);
-      const where = buildItemWhere(args);
+      const where = buildItemWhere({ ...args, tenantId: safeTenantId });
+      const publishedFilter = normalizeBooleanFilter(args.published);
+      if (publishedFilter != null) {
+        const active = await prisma.sensitiveLibraryRelease.findFirst({
+          where: { status: "PUBLISHED", isActive: true, tenantId: safeTenantId },
+        });
+        const activeLists = active ? parseJsonObject(active.listsJson) || { groups: [], items: [] } : { groups: [], items: [] };
+        const activeIds = (activeLists.items || []).map((item) => Number(item?.id)).filter(Number.isFinite);
+        where.id = publishedFilter ? { in: activeIds } : { notIn: activeIds };
+      }
       const [total, items] = await prisma.$transaction([
         prisma.sensitiveListItem.count({ where }),
         prisma.sensitiveListItem.findMany({
@@ -187,6 +236,7 @@ export function createSensitiveListRepo(prisma) {
     },
 
     async createItem({ tenantId, data }) {
+      const safeTenantId = requireTenantId(tenantId);
       const matchType = normalizeMatchType(data?.matchType);
       if (!matchType) {
         const error = new Error("matchType must be ISBN");
@@ -194,7 +244,7 @@ export function createSensitiveListRepo(prisma) {
         throw error;
       }
       const group = await prisma.sensitiveListGroup.findFirst({
-        where: { id: Number(data?.groupId), tenantId: Number(tenantId) },
+        where: { id: Number(data?.groupId), tenantId: safeTenantId },
       });
       if (!group) {
         const error = new Error("group not found");
@@ -203,7 +253,7 @@ export function createSensitiveListRepo(prisma) {
       }
       const created = await prisma.sensitiveListItem.create({
         data: {
-          tenantId: Number(tenantId),
+          tenantId: safeTenantId,
           groupId: group.id,
           matchType,
           matchValue: String(data?.matchValue || "").trim(),
@@ -215,11 +265,12 @@ export function createSensitiveListRepo(prisma) {
     },
 
     async createManyItems({ tenantId, items }) {
+      const safeTenantId = requireTenantId(tenantId);
       const rows = Array.isArray(items) ? items : [];
       if (rows.length === 0) return { count: 0 };
       const groupId = Number(rows[0]?.groupId);
       const group = await prisma.sensitiveListGroup.findFirst({
-        where: { id: groupId, tenantId: Number(tenantId) },
+        where: { id: groupId, tenantId: safeTenantId },
       });
       if (!group) {
         const error = new Error("group not found");
@@ -234,7 +285,7 @@ export function createSensitiveListRepo(prisma) {
           throw error;
         }
         return {
-          tenantId: Number(tenantId),
+          tenantId: safeTenantId,
           groupId: group.id,
           matchType,
           matchValue: String(item?.matchValue || "").trim(),
@@ -246,8 +297,9 @@ export function createSensitiveListRepo(prisma) {
     },
 
     async updateItem({ tenantId, id, data }) {
+      const safeTenantId = requireTenantId(tenantId);
       const existing = await prisma.sensitiveListItem.findFirst({
-        where: { id: Number(id), tenantId: Number(tenantId) },
+        where: { id: Number(id), tenantId: safeTenantId },
       });
       if (!existing) return null;
       const matchType = data?.matchType ? normalizeMatchType(data.matchType) : existing.matchType;
@@ -259,7 +311,7 @@ export function createSensitiveListRepo(prisma) {
       let nextGroupId = existing.groupId;
       if (data?.groupId != null) {
         const group = await prisma.sensitiveListGroup.findFirst({
-          where: { id: Number(data.groupId), tenantId: Number(tenantId) },
+          where: { id: Number(data.groupId), tenantId: safeTenantId },
         });
         if (!group) {
           const error = new Error("group not found");
@@ -282,8 +334,9 @@ export function createSensitiveListRepo(prisma) {
     },
 
     async toggleItemEnabled({ tenantId, id, enabled }) {
+      const safeTenantId = requireTenantId(tenantId);
       const existing = await prisma.sensitiveListItem.findFirst({
-        where: { id: Number(id), tenantId: Number(tenantId) },
+        where: { id: Number(id), tenantId: safeTenantId },
       });
       if (!existing) return null;
       const updated = await prisma.sensitiveListItem.update({

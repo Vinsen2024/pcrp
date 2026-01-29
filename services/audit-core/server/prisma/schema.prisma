@@ -166,6 +166,7 @@ model SensitiveTerm {
 
 model SensitiveLibraryTerm {
   id        Int      @id @default(autoincrement())
+  tenantId  Int
   term      String
   language  String?  @default("EN")
   category  String
@@ -176,11 +177,12 @@ model SensitiveLibraryTerm {
 
   @@index([term])
   @@index([category])
-  @@index([enabled])
+  @@index([tenantId, enabled])
 }
 
 model SensitiveLibraryCooccurrence {
   id             Int      @id @default(autoincrement())
+  tenantId       Int
   anchor         String
   companionsJson String
   slop           Int      @default(60)
@@ -190,11 +192,12 @@ model SensitiveLibraryCooccurrence {
   updatedAt      DateTime @updatedAt
 
   @@index([anchor])
-  @@index([enabled])
+  @@index([tenantId, enabled])
 }
 
 model SensitiveLibraryRelease {
   id               Int       @id @default(autoincrement())
+  tenantId         Int
   status           String    @default("DRAFT")
   isActive         Boolean   @default(false)
   configVersion    String?   @unique
@@ -212,6 +215,7 @@ model SensitiveLibraryRelease {
 
   @@index([status, publishedAt])
   @@index([isActive, publishedAt])
+  @@index([tenantId, status, publishedAt])
 }
 
 model PlatformSensitiveLibraryTerm {

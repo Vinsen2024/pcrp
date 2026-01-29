@@ -92,6 +92,7 @@ router.get("/terms", async (req, res) => {
     pageSize,
     query: req.query.query,
     enabled: req.query.enabled,
+    published: req.query.published,
   });
   return res.json({ ok: true, ...payload });
 });
@@ -160,6 +161,7 @@ router.get("/cooccurrence", async (req, res) => {
     pageSize,
     query: req.query.query,
     enabled: req.query.enabled,
+    published: req.query.published,
   });
   return res.json({ ok: true, ...payload });
 });
@@ -231,6 +233,7 @@ router.get("/entities", async (req, res) => {
     const items = await deps.platformSensitiveEntityRepo.listEntities({
       type,
       enabled: req.query.enabled,
+      published: req.query.published,
     });
     return res.json({ ok: true, items });
   } catch (error) {
@@ -308,7 +311,10 @@ router.patch("/entities/:id/enabled", async (req, res) => {
 router.get("/themes", async (req, res) => {
   const deps = req.deps;
   try {
-    const items = await deps.platformSensitiveThemeRepo.listThemes({ enabled: req.query.enabled });
+    const items = await deps.platformSensitiveThemeRepo.listThemes({
+      enabled: req.query.enabled,
+      published: req.query.published,
+    });
     return res.json({ ok: true, items });
   } catch (error) {
     return handleRouteError(res, error, "failed to load themes");
@@ -468,6 +474,28 @@ router.post("/releases/:id/activate", async (req, res) => {
     return res.json({ ok: true, item: activated });
   } catch (error) {
     return handleRouteError(res, error, "activate failed");
+  }
+});
+
+router.post("/releases/:id/deactivate", async (req, res) => {
+  const deps = req.deps;
+  const id = Number(req.params.id);
+  try {
+    const deactivated = await deps.platformSensitiveLibraryRepo.deactivateRelease({ id });
+    return res.json({ ok: true, item: deactivated });
+  } catch (error) {
+    return handleRouteError(res, error, "deactivate failed");
+  }
+});
+
+router.delete("/releases/:id", async (req, res) => {
+  const deps = req.deps;
+  const id = Number(req.params.id);
+  try {
+    const deleted = await deps.platformSensitiveLibraryRepo.deleteDraftRelease({ id });
+    return res.json({ ok: true, item: deleted });
+  } catch (error) {
+    return handleRouteError(res, error, "delete failed");
   }
 });
 

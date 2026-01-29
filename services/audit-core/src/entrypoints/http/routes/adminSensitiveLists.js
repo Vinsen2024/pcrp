@@ -64,6 +64,7 @@ router.get("/groups", async (req, res) => {
     listType: req.query.listType,
     enabled: req.query.enabled,
     query: req.query.query,
+    published: req.query.published,
   });
   return res.json({ ok: true, ...payload });
 });
@@ -150,6 +151,7 @@ router.get("/items", async (req, res) => {
     groupId: req.query.groupId,
     enabled: req.query.enabled,
     matchValue: req.query.matchValue,
+    published: req.query.published,
   });
   return res.json({ ok: true, ...payload });
 });
