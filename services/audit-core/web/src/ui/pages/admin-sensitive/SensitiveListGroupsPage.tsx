@@ -278,7 +278,13 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
   const [data, setData] = useState<ItemsResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
+  const [ok, setOk] = useState('')
   const [page, setPage] = useState(1)
+  const [matchValue, setMatchValue] = useState('')
+  const [reason, setReason] = useState('')
+  const [batchValuesText, setBatchValuesText] = useState('')
+  const [enabled, setEnabled] = useState(true)
+  const [saving, setSaving] = useState(false)
   const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
 
   async function load(targetPage = page) {
@@ -310,6 +316,65 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [group?.id])
 
+  async function saveSingle() {
+    if (!group) return
+    const payload = {
+      groupId: group.id,
+      matchType: 'ISBN',
+      matchValue: matchValue.trim(),
+      reason: reason.trim() || null,
+      enabled,
+    }
+    if (!payload.matchValue) {
+      setErr('请填写 ISBN')
+      return
+    }
+    setSaving(true)
+    setErr('')
+    setOk('')
+    try {
+      await apiPost('/api/admin/sensitive/lists/items', payload)
+      setOk('条目已新增')
+      setMatchValue('')
+      await load(1)
+    } catch (error: any) {
+      setErr(error?.message || '保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function saveBatch() {
+    if (!group) return
+    const values = batchValuesText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+    if (values.length === 0) {
+      setErr('请粘贴 ISBN 列表')
+      return
+    }
+    setSaving(true)
+    setErr('')
+    setOk('')
+    try {
+      const resp = await apiPost<{ ok: true; count: number }>('/api/admin/sensitive/lists/items/batch', {
+        groupId: group.id,
+        matchType: 'ISBN',
+        matchValuesText: values.join('\n'),
+        reason: reason.trim() || null,
+        enabled,
+      })
+      setOk(`批量创建完成：${resp.count} 条`)
+      setBatchValuesText('')
+      await load(1)
+    } catch (error: any) {
+      setErr(error?.message || '批量创建失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   if (!group) {
     return (
       <div className="card">
@@ -324,6 +389,37 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <div className="section-title" style={{ margin: 0 }}>书目明细 · {group.name}</div>
         <div className="small">共 {data?.total ?? 0} 条</div>
+      </div>
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="sectionTitle">添加书目（支持多条）</div>
+        <div className="form-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+          <label className="form-field">
+            <span>ISBN（单条）</span>
+            <input value={matchValue} onChange={(e) => setMatchValue(e.target.value)} placeholder="例如：9787300000000" />
+          </label>
+          <label className="form-field">
+            <span>原因备注</span>
+            <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="可选" />
+          </label>
+        </div>
+        <label className="form-field" style={{ marginTop: 12 }}>
+          <span>批量粘贴（每行一个 ISBN）</span>
+          <textarea value={batchValuesText} onChange={(e) => setBatchValuesText(e.target.value)} rows={4} />
+        </label>
+        <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+          <button onClick={saveSingle} disabled={saving}>
+            {saving ? '提交中…' : '新增单条'}
+          </button>
+          <button className="ghostButton" onClick={saveBatch} disabled={saving}>
+            批量创建
+          </button>
+          <label className="row" style={{ gap: 6, marginLeft: 'auto' }}>
+            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+            <span>启用</span>
+          </label>
+        </div>
+        {err && <div className="small page-error" style={{ marginTop: 8 }}>{err}</div>}
+        {ok && <div className="small" style={{ marginTop: 8, color: '#0f766e' }}>{ok}</div>}
       </div>
       {err && <div className="small page-error" style={{ marginBottom: 8 }}>{err}</div>}
       {loading && <div className="small">加载中…</div>}
