@@ -52,10 +52,27 @@ export function OpsLayout() {
           <span className="navTitle">扩展服务面板</span>
           <span className="navSub">扩展接口与授权状态</span>
         </NavLink>
-        <NavLink to="/ops/risk-factors/terms" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-          <span className="navTitle">风险要素中心</span>
-          <span className="navSub">平台机审敏感要素库</span>
-        </NavLink>
+        <div className="navGroup" style={{ marginTop: 12 }}>
+          <div className="navGroupTitle">风险要素中心</div>
+          <NavLink to="/ops/risk-factors/terms" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">单词/组合要素</span>
+          </NavLink>
+          <NavLink to="/ops/risk-factors/entities" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">敏感主体</span>
+          </NavLink>
+          <NavLink to="/ops/risk-factors/themes" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">敏感主题</span>
+          </NavLink>
+          <NavLink to="/ops/risk-factors/lists" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">清单</span>
+          </NavLink>
+          <NavLink to="/ops/risk-factors/releases" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">版本发布</span>
+          </NavLink>
+          <NavLink to="/ops/risk-factors/tester" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">机审测试器</span>
+          </NavLink>
+        </div>
       </aside>
 
       <main className="main">
