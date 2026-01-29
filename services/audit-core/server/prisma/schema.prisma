@@ -258,7 +258,7 @@ model PlatformSensitiveLibraryRelease {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  publishedBy User? @relation(fields: [publishedById], references: [id])
+  publishedBy User? @relation("PlatformSensitiveLibraryReleasePublishedBy", fields: [publishedById], references: [id])
 
   @@index([status, publishedAt])
   @@index([isActive, publishedAt])
@@ -835,6 +835,7 @@ model User {
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
 
+  platformSensitiveLibraryReleases PlatformSensitiveLibraryRelease[] @relation("PlatformSensitiveLibraryReleasePublishedBy")
   sensitiveLibraryReleases SensitiveLibraryRelease[]
 }
 
