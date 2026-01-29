@@ -12,7 +12,6 @@ import { ReviewPage } from './ui/pages/ReviewPage'
 import { PlatformMasterDataPage } from './ui/pages/PlatformMasterDataPage'
 import { ConfigCenterPage } from './ui/pages/ConfigCenterPage'
 import { AccountManagementPage } from './ui/pages/AccountManagementPage'
-import { PlatformRiskFactorsPage } from './ui/pages/RiskFactorsPage'
 import { ExtensionsPanelPage } from './ui/pages/ExtensionsPanelPage'
 import { NewReviewPage } from './ui/pages/review-new/NewReviewPage'
 import { AssessmentPlaygroundPage } from './ui/pages/review-new/AssessmentPlaygroundPage'
@@ -165,7 +164,6 @@ export function AppRouter() {
             <Route index element={<Navigate to="book-metadata" replace />} />
             <Route path="users" element={<AdminUsersPage />} />
             <Route path="config-center" element={<ConfigCenterPage />} />
-            <Route path="risk-factors" element={<PlatformRiskFactorsPage />} />
             <Route path="book-metadata" element={<PlatformMasterDataPage />} />
             <Route path="extensions" element={<ExtensionsPanelPage />} />
           </Route>

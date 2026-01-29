@@ -44,10 +44,6 @@ export function OpsLayout() {
           <span className="navTitle">图书元数据中心</span>
           <span className="navSub">平台主数据</span>
         </NavLink>
-        <NavLink to="/ops/risk-factors" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-          <span className="navTitle">风险要素中心</span>
-          <span className="navSub">平台风险要素库</span>
-        </NavLink>
         <NavLink to="/ops/config-center" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
           <span className="navTitle">配置中心</span>
           <span className="navSub">AI/机审/抓取配置</span>

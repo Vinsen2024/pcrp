@@ -185,10 +185,6 @@ export function AppLayout() {
               <span className="navTitle">图书元数据中心</span>
               <span className="navSub">平台主数据</span>
             </NavLink>
-            <NavLink to="/ops/risk-factors" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">风险要素中心</span>
-              <span className="navSub">平台风险要素库</span>
-            </NavLink>
             <NavLink to="/ops/users" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
               <span className="navTitle">用户中心</span>
               <span className="navSub">机构与子账号</span>

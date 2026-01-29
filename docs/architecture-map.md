@@ -7,7 +7,7 @@
 | 解析（Excel 解析与任务生成） | `services/audit-core/server/src/routes/imports.js` | audit-core |
 | 词库维护（敏感词） | `services/audit-core/web/src/ui/pages/AdminSensitiveTermsPage.tsx`, `services/audit-core/server/src/routes/sensitiveTerms.js` | audit-core |
 | 规则命中（机审规则与敏感词命中） | `services/audit-core/server/src/routes/machineReview.js` | audit-core |
-| 结果画像（风险信号/记录/决策） | `services/audit-core/web/src/ui/pages/RiskFactorsPage.tsx`, `services/audit-core/server/src/routes/signals.js`, `services/audit-core/server/src/routes/decisions.js` | audit-core |
+| 结果画像（风险信号/记录/决策） | `services/audit-core/server/src/routes/signals.js`, `services/audit-core/server/src/routes/decisions.js` | audit-core |
 | AI 增强（AI 提示/配置） | `services/audit-core/web/src/ui/pages/AdminAiConfigPage.tsx`, `services/audit-core/server/src/routes/ai.js` | extensions |
 | 外部采集（平台主库/字段） | `services/audit-core/web/src/ui/pages/PlatformMasterDataPage.tsx`, `services/audit-core/server/src/routes/platformBooks.js` | extensions |
 | 报表/看板 | `services/audit-core/web/src/ui/pages/DashboardPage.tsx`, `services/audit-core/server/src/routes/dashboard.js` | extensions |
