@@ -40,6 +40,15 @@ export function OpsLayout() {
           <span className="navTitle">租户中心</span>
           <span className="navSub">租户初始化与救援</span>
         </NavLink>
+        <div className="navGroup" style={{ marginTop: 12 }}>
+          <div className="navGroupTitle">服务中心</div>
+          <NavLink
+            to="/ops/service-center/management"
+            className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}
+          >
+            <span className="navTitle">服务管理</span>
+          </NavLink>
+        </div>
         <NavLink to="/ops/book-metadata" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
           <span className="navTitle">图书元数据中心</span>
           <span className="navSub">平台主数据</span>
