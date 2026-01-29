@@ -280,6 +280,7 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
   const [page, setPage] = useState(1)
+  const [isbnQuery, setIsbnQuery] = useState('')
   const [matchValue, setMatchValue] = useState('')
   const [reason, setReason] = useState('')
   const [batchValuesText, setBatchValuesText] = useState('')
@@ -296,6 +297,7 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
       params.set('page', String(targetPage))
       params.set('pageSize', '20')
       params.set('groupId', String(group.id))
+      if (isbnQuery.trim()) params.set('matchValue', isbnQuery.trim())
       const resp = await apiGet<ItemsResponse>(`/api/admin/sensitive/lists/items?${params.toString()}`)
       setData(resp)
       setPage(resp.page)
@@ -315,6 +317,12 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [group?.id])
+
+  useEffect(() => {
+    if (!group) return
+    load(1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isbnQuery])
 
   async function saveSingle() {
     if (!group) return
@@ -389,6 +397,25 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <div className="section-title" style={{ margin: 0 }}>书目明细 · {group.name}</div>
         <div className="small">共 {data?.total ?? 0} 条</div>
+      </div>
+      <div className="row" style={{ gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+        <input
+          value={isbnQuery}
+          onChange={(e) => setIsbnQuery(e.target.value)}
+          placeholder="搜索 ISBN"
+        />
+        <button className="ghostButton" onClick={() => load(1)} disabled={loading}>
+          {loading ? '加载中…' : '查询'}
+        </button>
+        <button
+          className="ghostButton"
+          onClick={() => {
+            setIsbnQuery('')
+            load(1)
+          }}
+        >
+          重置
+        </button>
       </div>
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="sectionTitle">添加书目（支持多条）</div>
