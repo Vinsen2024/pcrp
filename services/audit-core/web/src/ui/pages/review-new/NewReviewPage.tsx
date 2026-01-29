@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode.react'
 import { useLocation, useParams } from 'react-router-dom'
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiUpload } from '../../../api/client'
+import { useEntitlements } from '../../../hooks/useEntitlements'
 import type {
   AssetAnnotation,
   BookAsset,
@@ -75,6 +76,8 @@ type ScanResponse = {
   scanResult: ScanResult
   decision?: DecisionLayer
 }
+
+type MachineReviewTab = 'SELF' | 'PLATFORM'
 
 type RuleMetaStatus = 'ACTIVE' | 'DEPRECATED'
 
@@ -1321,6 +1324,7 @@ export function NewReviewPage() {
   const { taskId: rawTaskId } = useParams()
   const query = useQuery()
   const taskId = Number(rawTaskId)
+  const entitlements = useEntitlements()
   const [task, setTask] = useState<TaskItem | null>(null)
   const [taskErr, setTaskErr] = useState<string | null>(null)
   const [scanHits, setScanHits] = useState<ScanHit[]>([])
@@ -1341,6 +1345,11 @@ export function NewReviewPage() {
   const [decisionEventsOpen, setDecisionEventsOpen] = useState(false)
   const [decisionEventsLoading, setDecisionEventsLoading] = useState(false)
   const [decisionEventsErr, setDecisionEventsErr] = useState<string | null>(null)
+  const [platformScanHits, setPlatformScanHits] = useState<ScanHit[]>([])
+  const [platformScanConfigVersion, setPlatformScanConfigVersion] = useState<string | null>(null)
+  const [platformScanErr, setPlatformScanErr] = useState<string | null>(null)
+  const [platformScanLoading, setPlatformScanLoading] = useState(false)
+  const [machineReviewTab, setMachineReviewTab] = useState<MachineReviewTab>('SELF')
 
   const bookIdFromQuery = query.get('bookId')
   const bookId = task?.isbn || bookIdFromQuery || ''
@@ -1351,6 +1360,11 @@ export function NewReviewPage() {
   const isListAutoDecisionOnly = isAutoDecision && nonListHitsCount === 0
   const listDecisionWithOther = isAutoDecision && nonListHitsCount > 0
   const decisionDisabledReason = isListAutoDecisionOnly ? '名单自动裁决时为只读模式' : null
+  const platformEntitlement = useMemo(
+    () => entitlements.entitlements.find((item) => item.feature === 'PLATFORM_MACHINE_REVIEW') || null,
+    [entitlements.entitlements],
+  )
+  const platformEnabled = platformEntitlement?.enabled === true
 
   const reloadTask = useCallback(async () => {
     if (!Number.isFinite(taskId)) return
@@ -1427,6 +1441,43 @@ export function NewReviewPage() {
     }
     runScan()
   }, [task])
+
+  useEffect(() => {
+    if (!platformEnabled) {
+      setPlatformScanHits([])
+      setPlatformScanConfigVersion(null)
+      setPlatformScanErr(null)
+      setPlatformScanLoading(false)
+      if (machineReviewTab === 'PLATFORM') setMachineReviewTab('SELF')
+      return
+    }
+    if (!task) return
+    const runPlatformScan = async () => {
+      setPlatformScanLoading(true)
+      try {
+        const segments = buildMetadataSegments(task)
+        const resp = await apiPost<ScanResponse>('/api/platform-machine-review/scan?dryRun=true', {
+          taskId: task.id,
+          segments,
+        })
+        setPlatformScanHits(resp.scanResult.hits)
+        setPlatformScanConfigVersion(resp.configVersion ?? resp.scanResult.configVersion ?? null)
+        setPlatformScanErr(null)
+      } catch (error) {
+        setPlatformScanConfigVersion(null)
+        setPlatformScanErr(error instanceof Error ? error.message : '平台机审加载失败')
+      } finally {
+        setPlatformScanLoading(false)
+      }
+    }
+    runPlatformScan()
+  }, [platformEnabled, task])
+
+  useEffect(() => {
+    if (!platformEnabled && machineReviewTab === 'PLATFORM') {
+      setMachineReviewTab('SELF')
+    }
+  }, [machineReviewTab, platformEnabled])
 
   useEffect(() => {
     setDecisionEvents([])
@@ -1776,18 +1827,61 @@ export function NewReviewPage() {
     </>
   )
 
-  return (
-    <div className="review-new-page">
-      <div className="review-new-header">
-        <div>
-          <div className="page-title">风险评估</div>
-          <div className="small">任务 #{Number.isFinite(taskId) ? taskId : '未知'} / ISBN: {bookId || '未解析'}</div>
-        </div>
-        {taskErr && <div className="page-error small">{taskErr}</div>}
+  const renderPlatformScanSections = () => (
+    <section className="review-section">
+      <div className="section-title">平台机审命中</div>
+      {platformScanLoading && <div className="small">平台机审加载中…</div>}
+      {platformScanErr && <div className="small page-error">{platformScanErr}</div>}
+      <div className="small muted" style={{ marginBottom: 8 }}>
+        配置版本：{platformScanConfigVersion || '—'}
       </div>
+      <div className="scan-hit-list">
+        {platformScanHits.map((hit, index) => {
+          const displayTerm = hit.term || hit.termMain || '命中项'
+          return (
+            <div key={`${displayTerm}-${index}`} className="scan-hit-item">
+              <div className="scan-hit-header">
+                <div className="scan-hit-title">
+                  <span>{displayTerm}</span>
+                  {hit.level && <span className={`scan-hit-level level-${String(hit.level).toLowerCase()}`}>{hit.level}</span>}
+                </div>
+                <div className="small muted">{hit.field || 'unknown field'}</div>
+              </div>
+              {hit.snippet && <div className="scan-hit-snippet">{hit.snippet}</div>}
+              <details className="scan-hit-details">
+                <summary>查看结构化解释</summary>
+                <div className="scan-hit-meta">
+                  <div className="scan-hit-meta-row">
+                    <span className="meta-label">ruleId</span>
+                    <span className="meta-value">{getHitRuleId(hit) || '—'}</span>
+                  </div>
+                </div>
+                {hit.explain && (
+                  <pre className="decision-history-json">{JSON.stringify(hit.explain, null, 2)}</pre>
+                )}
+              </details>
+            </div>
+          )
+        })}
+        {!platformScanLoading && platformScanHits.length === 0 && <div className="small">暂无平台机审命中。</div>}
+      </div>
+    </section>
+  )
 
-      <div className="review-new-layout">
-        <main className="review-new-main">
+  const renderMachineReviewTabs = () => (
+    <section className="review-section">
+      {platformEnabled && (
+        <div className="tabs">
+          <button className={`tab ${machineReviewTab === 'SELF' ? 'active' : ''}`} onClick={() => setMachineReviewTab('SELF')}>
+            自主机审
+          </button>
+          <button className={`tab ${machineReviewTab === 'PLATFORM' ? 'active' : ''}`} onClick={() => setMachineReviewTab('PLATFORM')}>
+            平台机审
+          </button>
+        </div>
+      )}
+      {machineReviewTab === 'PLATFORM' && platformEnabled ? renderPlatformScanSections() : (
+        <>
           {isAutoDecision && decisionCardTone && decisionListType && (
             <section
               className="review-section"
@@ -1829,7 +1923,31 @@ export function NewReviewPage() {
               )}
             </section>
           )}
+          {listDecisionWithOther ? (
+            <details className="review-section" style={{ borderStyle: 'dashed' }}>
+              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>名单命中 + 其它风险点（默认折叠，点击展开）</summary>
+              <div style={{ marginTop: 12 }}>{renderRiskSections()}</div>
+            </details>
+          ) : (
+            renderRiskSections()
+          )}
+        </>
+      )}
+    </section>
+  )
 
+  return (
+    <div className="review-new-page">
+      <div className="review-new-header">
+        <div>
+          <div className="page-title">风险评估</div>
+          <div className="small">任务 #{Number.isFinite(taskId) ? taskId : '未知'} / ISBN: {bookId || '未解析'}</div>
+        </div>
+        {taskErr && <div className="page-error small">{taskErr}</div>}
+      </div>
+
+      <div className="review-new-layout">
+        <main className="review-new-main">
           <section className="review-section metadata-card">
             <div className="metadata-cover">
               {coverAsset ? (
@@ -1870,14 +1988,7 @@ export function NewReviewPage() {
             </div>
           </section>
 
-          {listDecisionWithOther ? (
-            <details className="review-section" style={{ borderStyle: 'dashed' }}>
-              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>名单命中 + 其它风险点（默认折叠，点击展开）</summary>
-              <div style={{ marginTop: 12 }}>{renderRiskSections()}</div>
-            </details>
-          ) : (
-            renderRiskSections()
-          )}
+          {renderMachineReviewTabs()}
         </main>
 
         <aside className="review-new-side">
