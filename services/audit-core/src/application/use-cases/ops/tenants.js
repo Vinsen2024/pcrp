@@ -55,7 +55,7 @@ export async function createTenant({ deps, req }) {
       deps.tenantEntitlementRepo.upsert({
         where: { tenantId_feature: { tenantId: tenant.id, feature } },
         update: {},
-        create: { tenantId: tenant.id, feature, enabled: false, quota: 0, usedCount: 0 },
+        create: { tenantId: tenant.id, feature, enabled: true, quota: 0, usedCount: 0 },
       })
     )
   );

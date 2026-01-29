@@ -26,11 +26,12 @@ async function main() {
   });
 
   const defaultEntitlements = [
-    { feature: "AI", enabled: false, quota: 0, usedCount: 0 },
-    { feature: "VECTOR_FILTER", enabled: false, quota: 0, usedCount: 0 },
+    { feature: "AI", enabled: true, quota: 0, usedCount: 0 },
+    { feature: "VECTOR_FILTER", enabled: true, quota: 0, usedCount: 0 },
     { feature: "PLATFORM_MASTER_DATA", enabled: true, quota: 0, usedCount: 0 },
     { feature: "DASHBOARD", enabled: true, quota: 0, usedCount: 0 },
     { feature: "MACHINE_REVIEW", enabled: true, quota: 20, usedCount: 0 },
+    { feature: "PLATFORM_MACHINE_REVIEW", enabled: true, quota: 0, usedCount: 0 },
   ];
 
   await Promise.all(
