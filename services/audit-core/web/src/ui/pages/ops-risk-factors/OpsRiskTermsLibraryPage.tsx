@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
-import type { Paged, SensitiveLevel, SensitiveLibraryTermItem } from '../../../types/dto'
+import type { Paged, SensitiveLevel, SensitiveLibraryReleaseItem, SensitiveLibraryTermItem } from '../../../types/dto'
 import { OpsRiskCooccurrencePage } from './OpsRiskCooccurrencePage'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
@@ -33,6 +33,8 @@ function TermsPanel() {
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
+  const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
+  const [activeLoading, setActiveLoading] = useState(false)
 
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
@@ -43,6 +45,10 @@ function TermsPanel() {
   const [saving, setSaving] = useState(false)
 
   const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
+  const activeTermIds = useMemo(
+    () => new Set((activeRelease?.terms || []).map((item) => item.id)),
+    [activeRelease],
+  )
 
   async function load(targetPage = page) {
     setLoading(true)
@@ -66,6 +72,21 @@ function TermsPanel() {
   useEffect(() => {
     load(1)
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    const loadActive = async () => {
+      setActiveLoading(true)
+      try {
+        const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/ops/risk-factors/releases/active')
+        setActiveRelease(resp.item)
+      } catch {
+        setActiveRelease(null)
+      } finally {
+        setActiveLoading(false)
+      }
+    }
+    loadActive()
   }, [])
 
   function startEdit(item: SensitiveLibraryTermItem) {
@@ -149,6 +170,16 @@ function TermsPanel() {
       {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
       {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
 
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="sectionTitle">当前生效版本</div>
+        <div className="small" style={{ marginTop: 6 }}>
+          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未发布'}`}
+        </div>
+        <div className="small muted" style={{ marginTop: 4 }}>
+          编辑/停用仅更新草稿，需发布新版本后生效。
+        </div>
+      </div>
+
       <div className="card">
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <input placeholder="搜索 term" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -228,6 +259,7 @@ function TermsPanel() {
               <th style={{ width: 100 }}>语言</th>
               <th style={{ width: 160 }}>分类</th>
               <th style={{ width: 120 }}>等级</th>
+              <th style={{ width: 120 }}>已发布</th>
               <th style={{ width: 120 }}>状态</th>
               <th style={{ width: 200 }}>操作</th>
             </tr>
@@ -240,6 +272,7 @@ function TermsPanel() {
                 <td>{getLanguageLabel(item.language)}</td>
                 <td>{item.category}</td>
                 <td><span className="badge">{item.level}</span></td>
+                <td><span className="badge">{activeTermIds.has(item.id) ? '已发布' : '-'}</span></td>
                 <td>
                   <span className="badge">{item.enabled ? '启用' : '停用'}</span>
                 </td>
@@ -253,7 +286,7 @@ function TermsPanel() {
             ))}
             {!loading && data && data.items.length === 0 && (
               <tr>
-                <td colSpan={7} style={{ padding: 16 }}>
+                <td colSpan={8} style={{ padding: 16 }}>
                   <div className="small">暂无数据。</div>
                 </td>
               </tr>

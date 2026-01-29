@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
-import type { Paged, SensitiveLevel, SensitiveLibraryCooccurrenceItem } from '../../../types/dto'
+import type { Paged, SensitiveLevel, SensitiveLibraryCooccurrenceItem, SensitiveLibraryReleaseItem } from '../../../types/dto'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 
@@ -23,6 +23,8 @@ export function SensitiveCooccurrencePage() {
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
+  const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
+  const [activeLoading, setActiveLoading] = useState(false)
 
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
@@ -33,6 +35,10 @@ export function SensitiveCooccurrencePage() {
   const [saving, setSaving] = useState(false)
 
   const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
+  const activeCooccurrenceIds = useMemo(
+    () => new Set((activeRelease?.cooccurrences || []).map((item) => item.id)),
+    [activeRelease],
+  )
 
   async function load(targetPage = page) {
     setLoading(true)
@@ -56,6 +62,21 @@ export function SensitiveCooccurrencePage() {
   useEffect(() => {
     load(1)
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    const loadActive = async () => {
+      setActiveLoading(true)
+      try {
+        const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active')
+        setActiveRelease(resp.item)
+      } catch {
+        setActiveRelease(null)
+      } finally {
+        setActiveLoading(false)
+      }
+    }
+    loadActive()
   }, [])
 
   function startEdit(item: SensitiveLibraryCooccurrenceItem) {
@@ -143,6 +164,16 @@ export function SensitiveCooccurrencePage() {
 
       {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
       {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
+
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="sectionTitle">当前生效版本</div>
+        <div className="small" style={{ marginTop: 6 }}>
+          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未发布'}`}
+        </div>
+        <div className="small muted" style={{ marginTop: 4 }}>
+          编辑/停用仅更新草稿，需发布新版本后生效。
+        </div>
+      </div>
 
       <div className="card">
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -232,6 +263,7 @@ export function SensitiveCooccurrencePage() {
               <th>组合词</th>
               <th style={{ width: 90 }}>窗口</th>
               <th style={{ width: 120 }}>等级</th>
+              <th style={{ width: 120 }}>已发布</th>
               <th style={{ width: 120 }}>状态</th>
               <th style={{ width: 200 }}>操作</th>
             </tr>
@@ -253,6 +285,7 @@ export function SensitiveCooccurrencePage() {
                 </td>
                 <td>{item.slop ?? 60}</td>
                 <td><span className="badge">{item.level}</span></td>
+                <td><span className="badge">{activeCooccurrenceIds.has(item.id) ? '已发布' : '-'}</span></td>
                 <td><span className="badge">{item.enabled ? '启用' : '停用'}</span></td>
                 <td>
                   <div className="row" style={{ gap: 8 }}>
@@ -264,7 +297,7 @@ export function SensitiveCooccurrencePage() {
             ))}
             {!loading && data && data.items.length === 0 && (
               <tr>
-                <td colSpan={7} style={{ padding: 16 }}>
+                <td colSpan={8} style={{ padding: 16 }}>
                   <div className="small">暂无数据。</div>
                 </td>
               </tr>

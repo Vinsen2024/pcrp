@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
-import type { Paged, SensitiveListGroupItem, SensitiveListItem } from '../../../types/dto'
+import type { Paged, SensitiveLibraryReleaseItem, SensitiveListGroupItem, SensitiveListItem } from '../../../types/dto'
 
 type ItemsResponse = Paged<SensitiveListItem> & { ok: true }
 type GroupsResponse = Paged<SensitiveListGroupItem> & { ok: true }
@@ -27,6 +27,8 @@ export function OpsRiskListItemsPage() {
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
+  const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
+  const [activeLoading, setActiveLoading] = useState(false)
 
   const [page, setPage] = useState(1)
   const [groupFilter, setGroupFilter] = useState('')
@@ -45,6 +47,10 @@ export function OpsRiskListItemsPage() {
   }, [groups])
 
   const totalPages = useMemo(() => (itemsData ? Math.max(1, Math.ceil(itemsData.total / itemsData.pageSize)) : 1), [itemsData])
+  const activeItemIds = useMemo(
+    () => new Set((activeRelease?.lists?.items || []).map((item) => item.id)),
+    [activeRelease],
+  )
 
   async function loadGroups() {
     try {
@@ -85,6 +91,21 @@ export function OpsRiskListItemsPage() {
     loadGroups()
     loadItems(1)
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    const loadActive = async () => {
+      setActiveLoading(true)
+      try {
+        const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/ops/risk-factors/releases/active')
+        setActiveRelease(resp.item)
+      } catch {
+        setActiveRelease(null)
+      } finally {
+        setActiveLoading(false)
+      }
+    }
+    loadActive()
   }, [])
 
   function startEdit(item: SensitiveListItem) {
@@ -188,6 +209,16 @@ export function OpsRiskListItemsPage() {
       </div>
 
       <div className="card" style={{ marginBottom: 12 }}>
+        <div className="sectionTitle">当前生效版本</div>
+        <div className="small" style={{ marginTop: 6 }}>
+          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未发布'}`}
+        </div>
+        <div className="small muted" style={{ marginTop: 4 }}>
+          编辑/停用仅更新草稿，需发布新版本后生效。
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 12 }}>
         <div className="small">
           清单变更需要发布后才进入快照；发布为 active 后需重新 scan 才会生效。
         </div>
@@ -276,6 +307,7 @@ export function OpsRiskListItemsPage() {
                 <th style={{ width: 260 }}>分组</th>
                 <th>ISBN</th>
                 <th style={{ width: 180 }}>原因</th>
+                <th style={{ width: 120 }}>已发布</th>
                 <th style={{ width: 100 }}>状态</th>
                 <th style={{ width: 220 }}>创建时间</th>
                 <th style={{ width: 220 }}>更新时间</th>
@@ -291,6 +323,7 @@ export function OpsRiskListItemsPage() {
                     <td>{group ? `${group.name} · ${group.listType}` : `#${item.groupId}`}</td>
                     <td style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}>{item.matchValue}</td>
                     <td>{item.reason || '-'}</td>
+                    <td>{activeItemIds.has(item.id) ? '已发布' : '-'}</td>
                     <td>{item.enabled ? '启用' : '停用'}</td>
                     <td>{new Date(item.createdAt).toLocaleString()}</td>
                     <td>{new Date(item.updatedAt).toLocaleString()}</td>
@@ -307,7 +340,7 @@ export function OpsRiskListItemsPage() {
               })}
               {!loading && (itemsData?.items.length ?? 0) === 0 && (
                 <tr>
-                  <td colSpan={8} className="small">
+                  <td colSpan={9} className="small">
                     暂无条目数据
                   </td>
                 </tr>

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
-import type { Paged, SensitiveListGroupItem, SensitiveListItem, SensitiveListType } from '../../../types/dto'
+import type { Paged, SensitiveLibraryReleaseItem, SensitiveListGroupItem, SensitiveListItem, SensitiveListType } from '../../../types/dto'
 
 const LIST_TYPE_OPTIONS: SensitiveListType[] = ['WHITE', 'BLACK']
 
@@ -17,9 +17,10 @@ type ItemsResponse = Paged<SensitiveListItem> & { ok: true }
 type ListGroupsPanelProps = {
   selectedGroupId: number | null
   onSelectGroup: (group: SensitiveListGroupItem) => void
+  publishedGroupIds: Set<number>
 }
 
-function ListGroupsPanel({ selectedGroupId, onSelectGroup }: ListGroupsPanelProps) {
+function ListGroupsPanel({ selectedGroupId, onSelectGroup, publishedGroupIds }: ListGroupsPanelProps) {
   const [data, setData] = useState<GroupsResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
@@ -196,6 +197,7 @@ function ListGroupsPanel({ selectedGroupId, onSelectGroup }: ListGroupsPanelProp
                 <th style={{ width: 80 }}>ID</th>
                 <th>名称</th>
                 <th style={{ width: 120 }}>类型</th>
+                <th style={{ width: 120 }}>已发布</th>
                 <th style={{ width: 120 }}>状态</th>
                 <th style={{ width: 220 }}>更新时间</th>
                 <th style={{ width: 200 }}>操作</th>
@@ -214,6 +216,7 @@ function ListGroupsPanel({ selectedGroupId, onSelectGroup }: ListGroupsPanelProp
                   <td>{item.id}</td>
                   <td>{item.name}</td>
                   <td>{item.listType}</td>
+                  <td>{publishedGroupIds.has(item.id) ? '已发布' : '-'}</td>
                   <td>{item.enabled ? '启用' : '停用'}</td>
                   <td>{new Date(item.updatedAt).toLocaleString()}</td>
                   <td>
@@ -242,7 +245,7 @@ function ListGroupsPanel({ selectedGroupId, onSelectGroup }: ListGroupsPanelProp
               ))}
               {!loading && (data?.items.length ?? 0) === 0 && (
                 <tr>
-                  <td colSpan={6} className="small">
+                  <td colSpan={7} className="small">
                     暂无分组数据
                   </td>
                 </tr>
@@ -268,9 +271,10 @@ function ListGroupsPanel({ selectedGroupId, onSelectGroup }: ListGroupsPanelProp
 
 type ListItemsPanelProps = {
   group: SensitiveListGroupItem | null
+  publishedItemIds: Set<number>
 }
 
-function ListItemsPanel({ group }: ListItemsPanelProps) {
+function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
   const [data, setData] = useState<ItemsResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
@@ -329,6 +333,7 @@ function ListItemsPanel({ group }: ListItemsPanelProps) {
             <tr>
               <th style={{ width: 80 }}>ID</th>
               <th>ISBN</th>
+              <th style={{ width: 120 }}>已发布</th>
               <th style={{ width: 140 }}>状态</th>
               <th style={{ width: 220 }}>更新时间</th>
             </tr>
@@ -338,13 +343,14 @@ function ListItemsPanel({ group }: ListItemsPanelProps) {
               <tr key={item.id}>
                 <td>{item.id}</td>
                 <td>{item.matchValue}</td>
+                <td>{publishedItemIds.has(item.id) ? '已发布' : '-'}</td>
                 <td>{item.enabled ? '启用' : '停用'}</td>
                 <td>{new Date(item.updatedAt).toLocaleString()}</td>
               </tr>
             ))}
             {!loading && (data?.items.length ?? 0) === 0 && (
               <tr>
-                <td colSpan={4} className="small">
+                <td colSpan={5} className="small">
                   暂无书目
                 </td>
               </tr>
@@ -369,6 +375,31 @@ function ListItemsPanel({ group }: ListItemsPanelProps) {
 
 export function SensitiveListGroupsPage() {
   const [selectedGroup, setSelectedGroup] = useState<SensitiveListGroupItem | null>(null)
+  const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
+  const [activeLoading, setActiveLoading] = useState(false)
+  const publishedGroupIds = useMemo(
+    () => new Set((activeRelease?.lists?.groups || []).map((group) => group.id)),
+    [activeRelease],
+  )
+  const publishedItemIds = useMemo(
+    () => new Set((activeRelease?.lists?.items || []).map((item) => item.id)),
+    [activeRelease],
+  )
+
+  useEffect(() => {
+    const loadActive = async () => {
+      setActiveLoading(true)
+      try {
+        const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active')
+        setActiveRelease(resp.item)
+      } catch {
+        setActiveRelease(null)
+      } finally {
+        setActiveLoading(false)
+      }
+    }
+    loadActive()
+  }, [])
 
   return (
     <div>
@@ -378,15 +409,25 @@ export function SensitiveListGroupsPage() {
           <div className="small">左侧维护分组与新增清单，右侧展示分组下书目明细。</div>
         </div>
       </div>
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="sectionTitle">当前生效版本</div>
+        <div className="small" style={{ marginTop: 6 }}>
+          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未发布'}`}
+        </div>
+        <div className="small muted" style={{ marginTop: 4 }}>
+          编辑/停用仅更新草稿，需发布新版本后生效。
+        </div>
+      </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1fr)', gap: 16 }}>
         <div>
           <ListGroupsPanel
             selectedGroupId={selectedGroup?.id ?? null}
             onSelectGroup={(group) => setSelectedGroup(group)}
+            publishedGroupIds={publishedGroupIds}
           />
         </div>
         <div>
-          <ListItemsPanel group={selectedGroup} />
+          <ListItemsPanel group={selectedGroup} publishedItemIds={publishedItemIds} />
         </div>
       </div>
     </div>

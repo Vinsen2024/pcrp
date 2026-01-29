@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
-import type { Paged, SensitiveListGroupItem, SensitiveListType } from '../../../types/dto'
+import type { Paged, SensitiveLibraryReleaseItem, SensitiveListGroupItem, SensitiveListType } from '../../../types/dto'
 import { OpsRiskListItemsPage } from './OpsRiskListItemsPage'
 
 const LIST_TYPE_OPTIONS: SensitiveListType[] = ['WHITE', 'BLACK']
@@ -25,6 +25,8 @@ function ListGroupsPanel() {
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
+  const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
+  const [activeLoading, setActiveLoading] = useState(false)
 
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
@@ -36,6 +38,10 @@ function ListGroupsPanel() {
   const [saving, setSaving] = useState(false)
 
   const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
+  const activeGroupIds = useMemo(
+    () => new Set((activeRelease?.lists?.groups || []).map((group) => group.id)),
+    [activeRelease],
+  )
 
   async function load(targetPage = page) {
     setLoading(true)
@@ -60,6 +66,21 @@ function ListGroupsPanel() {
   useEffect(() => {
     load(1)
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    const loadActive = async () => {
+      setActiveLoading(true)
+      try {
+        const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/ops/risk-factors/releases/active')
+        setActiveRelease(resp.item)
+      } catch {
+        setActiveRelease(null)
+      } finally {
+        setActiveLoading(false)
+      }
+    }
+    loadActive()
   }, [])
 
   function startEdit(item: SensitiveListGroupItem) {
@@ -126,6 +147,16 @@ function ListGroupsPanel() {
         <div>
           <div className="title">清单管理 · 分组</div>
           <div className="small">维护 BLACK / WHITE 分组，供发布版本快照使用。</div>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="sectionTitle">当前生效版本</div>
+        <div className="small" style={{ marginTop: 6 }}>
+          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未发布'}`}
+        </div>
+        <div className="small muted" style={{ marginTop: 4 }}>
+          编辑/停用仅更新草稿，需发布新版本后生效。
         </div>
       </div>
 
@@ -201,6 +232,7 @@ function ListGroupsPanel() {
                 <th style={{ width: 80 }}>ID</th>
                 <th>名称</th>
                 <th style={{ width: 120 }}>类型</th>
+                <th style={{ width: 120 }}>已发布</th>
                 <th style={{ width: 120 }}>状态</th>
                 <th style={{ width: 220 }}>更新时间</th>
                 <th style={{ width: 200 }}>操作</th>
@@ -212,6 +244,7 @@ function ListGroupsPanel() {
                   <td>{item.id}</td>
                   <td>{item.name}</td>
                   <td>{item.listType}</td>
+                  <td>{activeGroupIds.has(item.id) ? '已发布' : '-'}</td>
                   <td>{item.enabled ? '启用' : '停用'}</td>
                   <td>{new Date(item.updatedAt).toLocaleString()}</td>
                   <td>
@@ -226,7 +259,7 @@ function ListGroupsPanel() {
               ))}
               {!loading && (data?.items.length ?? 0) === 0 && (
                 <tr>
-                  <td colSpan={6} className="small">
+                  <td colSpan={7} className="small">
                     暂无分组数据
                   </td>
                 </tr>

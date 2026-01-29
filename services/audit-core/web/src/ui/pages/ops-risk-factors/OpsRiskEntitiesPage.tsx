@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
-import type { SensitiveEntityItem, SensitiveEntityType, SensitiveLevel } from '../../../types/dto'
+import type { SensitiveEntityItem, SensitiveEntityType, SensitiveLevel, SensitiveLibraryReleaseItem } from '../../../types/dto'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 const ENTITY_TABS: Array<{ key: SensitiveEntityType; label: string }> = [
@@ -46,6 +46,8 @@ export function OpsRiskEntitiesPage() {
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
   const [enabledFilter, setEnabledFilter] = useState('')
+  const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
+  const [activeLoading, setActiveLoading] = useState(false)
 
   const [form, setForm] = useState<EntityFormState>(() => buildEmptyForm('CONTRIBUTOR'))
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -54,6 +56,10 @@ export function OpsRiskEntitiesPage() {
   const sortedItems = useMemo(
     () => [...items].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')),
     [items],
+  )
+  const activeEntityIds = useMemo(
+    () => new Set((activeRelease?.entities || []).map((item) => item.id)),
+    [activeRelease],
   )
 
   async function load(type: SensitiveEntityType = activeType) {
@@ -76,6 +82,21 @@ export function OpsRiskEntitiesPage() {
     load(activeType)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeType, enabledFilter])
+
+  useEffect(() => {
+    const loadActive = async () => {
+      setActiveLoading(true)
+      try {
+        const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/ops/risk-factors/releases/active')
+        setActiveRelease(resp.item)
+      } catch {
+        setActiveRelease(null)
+      } finally {
+        setActiveLoading(false)
+      }
+    }
+    loadActive()
+  }, [])
 
   function resetForm(type: SensitiveEntityType = activeType) {
     setEditingId(null)
@@ -163,6 +184,16 @@ export function OpsRiskEntitiesPage() {
       {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
 
       <div className="card" style={{ marginBottom: 12 }}>
+        <div className="sectionTitle">当前生效版本</div>
+        <div className="small" style={{ marginTop: 6 }}>
+          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未发布'}`}
+        </div>
+        <div className="small muted" style={{ marginTop: 4 }}>
+          编辑/停用仅更新草稿，需发布新版本后生效。
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 12 }}>
         <div className="row" style={{ gap: 8, marginBottom: 10 }}>
           {ENTITY_TABS.map((tab) => (
             <button
@@ -238,6 +269,7 @@ export function OpsRiskEntitiesPage() {
                 <th>名称</th>
                 <th style={{ width: 120 }}>别名数量</th>
                 <th style={{ width: 120 }}>敏感等级</th>
+                <th style={{ width: 120 }}>已发布</th>
                 <th style={{ width: 120 }}>启用状态</th>
                 <th style={{ width: 180 }}>操作</th>
               </tr>
@@ -254,6 +286,7 @@ export function OpsRiskEntitiesPage() {
                   </td>
                   <td>{item.aliasesCount}</td>
                   <td><span className={`badge level-${item.level.toLowerCase()}`}>{item.level}</span></td>
+                  <td><span className="badge">{activeEntityIds.has(item.id) ? '已发布' : '-'}</span></td>
                   <td>{item.enabled ? '启用' : '停用'}</td>
                   <td>
                     <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
