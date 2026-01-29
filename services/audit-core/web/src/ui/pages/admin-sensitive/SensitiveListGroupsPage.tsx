@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
-import type { Paged, SensitiveListGroupItem, SensitiveListType } from '../../../types/dto'
-import { SensitiveListItemsPage } from './SensitiveListItemsPage'
+import type { Paged, SensitiveListGroupItem, SensitiveListItem, SensitiveListType } from '../../../types/dto'
 
 const LIST_TYPE_OPTIONS: SensitiveListType[] = ['WHITE', 'BLACK']
 
@@ -13,14 +12,14 @@ const emptyForm = {
 
 type GroupsResponse = Paged<SensitiveListGroupItem> & { ok: true }
 
-const LIST_TABS = [
-  { key: 'groups', label: '分组' },
-  { key: 'items', label: '书目' },
-] as const
+type ItemsResponse = Paged<SensitiveListItem> & { ok: true }
 
-type ListTabKey = (typeof LIST_TABS)[number]['key']
+type ListGroupsPanelProps = {
+  selectedGroupId: number | null
+  onSelectGroup: (group: SensitiveListGroupItem) => void
+}
 
-function ListGroupsPanel() {
+function ListGroupsPanel({ selectedGroupId, onSelectGroup }: ListGroupsPanelProps) {
   const [data, setData] = useState<GroupsResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
@@ -50,6 +49,9 @@ function ListGroupsPanel() {
       const resp = await apiGet<GroupsResponse>(`/api/admin/sensitive/lists/groups?${params.toString()}`)
       setData(resp)
       setPage(resp.page)
+      if (!selectedGroupId && resp.items.length > 0) {
+        onSelectGroup(resp.items[0])
+      }
     } catch (error: any) {
       setErr(error?.message || '加载失败')
     } finally {
@@ -122,13 +124,6 @@ function ListGroupsPanel() {
 
   return (
     <div>
-      <div className="pageHeader">
-        <div>
-          <div className="title">清单管理 · 分组</div>
-          <div className="small">维护 BLACK / WHITE 分组，供发布版本快照使用。</div>
-        </div>
-      </div>
-
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索分组名称" />
@@ -208,7 +203,14 @@ function ListGroupsPanel() {
             </thead>
             <tbody>
               {data?.items.map((item) => (
-                <tr key={item.id}>
+                <tr
+                  key={item.id}
+                  onClick={() => onSelectGroup(item)}
+                  style={{
+                    background: selectedGroupId === item.id ? 'rgba(59, 130, 246, 0.08)' : undefined,
+                    cursor: 'pointer',
+                  }}
+                >
                   <td>{item.id}</td>
                   <td>{item.name}</td>
                   <td>{item.listType}</td>
@@ -216,8 +218,22 @@ function ListGroupsPanel() {
                   <td>{new Date(item.updatedAt).toLocaleString()}</td>
                   <td>
                     <div className="row" style={{ gap: 8 }}>
-                      <button className="ghostButton" onClick={() => startEdit(item)}>编辑</button>
-                      <button className="ghostButton" onClick={() => toggleEnabled(item)}>
+                      <button
+                        className="ghostButton"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          startEdit(item)
+                        }}
+                      >
+                        编辑
+                      </button>
+                      <button
+                        className="ghostButton"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          toggleEnabled(item)
+                        }}
+                      >
                         {item.enabled ? '停用' : '启用'}
                       </button>
                     </div>
@@ -250,23 +266,129 @@ function ListGroupsPanel() {
   )
 }
 
+type ListItemsPanelProps = {
+  group: SensitiveListGroupItem | null
+}
+
+function ListItemsPanel({ group }: ListItemsPanelProps) {
+  const [data, setData] = useState<ItemsResponse | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
+  const [page, setPage] = useState(1)
+  const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
+
+  async function load(targetPage = page) {
+    if (!group) return
+    setLoading(true)
+    setErr('')
+    try {
+      const params = new URLSearchParams()
+      params.set('page', String(targetPage))
+      params.set('pageSize', '20')
+      params.set('groupId', String(group.id))
+      const resp = await apiGet<ItemsResponse>(`/api/admin/sensitive/lists/items?${params.toString()}`)
+      setData(resp)
+      setPage(resp.page)
+    } catch (error: any) {
+      setErr(error?.message || '条目加载失败')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    setPage(1)
+    if (group) {
+      load(1)
+    } else {
+      setData(null)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [group?.id])
+
+  if (!group) {
+    return (
+      <div className="card">
+        <div className="section-title">书目明细</div>
+        <div className="small">请选择左侧清单分组后查看书目明细。</div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="card">
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <div className="section-title" style={{ margin: 0 }}>书目明细 · {group.name}</div>
+        <div className="small">共 {data?.total ?? 0} 条</div>
+      </div>
+      {err && <div className="small page-error" style={{ marginBottom: 8 }}>{err}</div>}
+      {loading && <div className="small">加载中…</div>}
+      <div style={{ overflow: 'auto' }}>
+        <table className="table" style={{ minWidth: 640 }}>
+          <thead>
+            <tr>
+              <th style={{ width: 80 }}>ID</th>
+              <th>ISBN</th>
+              <th style={{ width: 140 }}>状态</th>
+              <th style={{ width: 220 }}>更新时间</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data?.items.map((item) => (
+              <tr key={item.id}>
+                <td>{item.id}</td>
+                <td>{item.matchValue}</td>
+                <td>{item.enabled ? '启用' : '停用'}</td>
+                <td>{new Date(item.updatedAt).toLocaleString()}</td>
+              </tr>
+            ))}
+            {!loading && (data?.items.length ?? 0) === 0 && (
+              <tr>
+                <td colSpan={4} className="small">
+                  暂无书目
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <div className="row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
+        <button className="ghostButton" disabled={page <= 1 || loading} onClick={() => load(page - 1)}>
+          上一页
+        </button>
+        <div className="small" style={{ alignSelf: 'center' }}>
+          第 {page} / {totalPages} 页
+        </div>
+        <button className="ghostButton" disabled={page >= totalPages || loading} onClick={() => load(page + 1)}>
+          下一页
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function SensitiveListGroupsPage() {
-  const [activeTab, setActiveTab] = useState<ListTabKey>('groups')
+  const [selectedGroup, setSelectedGroup] = useState<SensitiveListGroupItem | null>(null)
 
   return (
     <div>
-      <div className="tabs">
-        {LIST_TABS.map((tab) => (
-          <button
-            key={tab.key}
-            className={`tab ${activeTab === tab.key ? 'active' : ''}`}
-            onClick={() => setActiveTab(tab.key)}
-          >
-            {tab.label}
-          </button>
-        ))}
+      <div className="pageHeader">
+        <div>
+          <div className="title">清单管理</div>
+          <div className="small">左侧维护分组与新增清单，右侧展示分组下书目明细。</div>
+        </div>
       </div>
-      {activeTab === 'groups' ? <ListGroupsPanel /> : <SensitiveListItemsPage />}
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1fr)', gap: 16 }}>
+        <div>
+          <ListGroupsPanel
+            selectedGroupId={selectedGroup?.id ?? null}
+            onSelectGroup={(group) => setSelectedGroup(group)}
+          />
+        </div>
+        <div>
+          <ListItemsPanel group={selectedGroup} />
+        </div>
+      </div>
     </div>
   )
 }
