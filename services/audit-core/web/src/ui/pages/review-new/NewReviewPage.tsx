@@ -1451,7 +1451,7 @@ export function NewReviewPage() {
       if (machineReviewTab === 'PLATFORM') setMachineReviewTab('SELF')
       return
     }
-    if (!task) return
+    if (!task || machineReviewTab !== 'PLATFORM') return
     const runPlatformScan = async () => {
       setPlatformScanLoading(true)
       try {
@@ -1471,7 +1471,7 @@ export function NewReviewPage() {
       }
     }
     runPlatformScan()
-  }, [platformEnabled, task])
+  }, [machineReviewTab, platformEnabled, task])
 
   useEffect(() => {
     if (!platformEnabled && machineReviewTab === 'PLATFORM') {
