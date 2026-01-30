@@ -296,7 +296,6 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
   const [ok, setOk] = useState('')
   const [page, setPage] = useState(1)
   const [isbnQuery, setIsbnQuery] = useState('')
-  const [matchValue, setMatchValue] = useState('')
   const [reason, setReason] = useState('')
   const [batchValuesText, setBatchValuesText] = useState('')
   const [publishedFilter, setPublishedFilter] = useState('')
@@ -341,35 +340,7 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isbnQuery])
 
-  async function saveSingle() {
-    if (!group) return
-    const payload = {
-      groupId: group.id,
-      matchType: 'ISBN',
-      matchValue: matchValue.trim(),
-      reason: reason.trim() || null,
-      enabled,
-    }
-    if (!payload.matchValue) {
-      setErr('请填写 ISBN')
-      return
-    }
-    setSaving(true)
-    setErr('')
-    setOk('')
-    try {
-      await apiPost('/api/admin/sensitive/lists/items', payload)
-      setOk('条目已新增')
-      setMatchValue('')
-      await load(1)
-    } catch (error: any) {
-      setErr(error?.message || '保存失败')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  async function saveBatch() {
+  async function saveItems() {
     if (!group) return
     const values = parseBatchIsbns(batchValuesText)
     if (values.length === 0) {
@@ -387,7 +358,7 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
         reason: reason.trim() || null,
         enabled,
       })
-      setOk(`批量创建完成：${resp.count} 条`)
+      setOk(values.length === 1 ? '条目已新增' : `批量创建完成：${resp.count} 条`)
       setBatchValuesText('')
       await load(1)
     } catch (error: any) {
@@ -441,27 +412,20 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
         </button>
       </div>
       <div className="card" style={{ marginBottom: 12 }}>
-        <div className="sectionTitle">添加书目（支持多条）</div>
+        <div className="sectionTitle">添加书目</div>
         <div className="form-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
-          <label className="form-field">
-            <span>ISBN（单条）</span>
-            <input value={matchValue} onChange={(e) => setMatchValue(e.target.value)} placeholder="例如：9787300000000" />
+          <label className="form-field" style={{ gridColumn: '1 / span 2' }}>
+            <span>ISBN（支持单条或多条；每行一个，或用空格/逗号分隔）</span>
+            <textarea value={batchValuesText} onChange={(e) => setBatchValuesText(e.target.value)} rows={4} />
           </label>
           <label className="form-field">
             <span>原因备注</span>
             <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="可选" />
           </label>
         </div>
-        <label className="form-field" style={{ marginTop: 12 }}>
-          <span>批量粘贴（每行一个 ISBN，或用空格/逗号分隔）</span>
-          <textarea value={batchValuesText} onChange={(e) => setBatchValuesText(e.target.value)} rows={4} />
-        </label>
         <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-          <button onClick={saveSingle} disabled={saving}>
-            {saving ? '提交中…' : '新增单条'}
-          </button>
-          <button className="ghostButton" onClick={saveBatch} disabled={saving}>
-            批量创建
+          <button onClick={saveItems} disabled={saving}>
+            {saving ? '提交中…' : '新增'}
           </button>
           <label className="row" style={{ gap: 6, marginLeft: 'auto' }}>
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
