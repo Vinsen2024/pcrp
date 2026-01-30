@@ -93,6 +93,13 @@ function handleRouteError(res, error, fallbackMessage) {
   return res.status(status).json({ ok: false, message });
 }
 
+function isUniqueConstraintError(error) {
+  if (!error) return false;
+  if (error.code === "P2002") return true;
+  const message = String(error.message || "");
+  return message.includes("Unique constraint") || message.includes("unique constraint");
+}
+
 router.get("/terms", async (req, res) => {
   const deps = req.deps;
   const tenantId = requireTenantId(req, res);
@@ -119,17 +126,24 @@ router.post("/terms", async (req, res) => {
   if (!term || !category || !level) {
     return res.status(400).json({ ok: false, message: "term/category/level are required" });
   }
-  const created = await deps.sensitiveLibraryRepo.createTerm({
-    tenantId,
-    data: {
-      term,
-      language: normalizeLanguage(req.body?.language),
-      category,
-      level,
-      enabled: req.body?.enabled !== false,
-    },
-  });
-  return res.json({ ok: true, item: created });
+  try {
+    const created = await deps.sensitiveLibraryRepo.createTerm({
+      tenantId,
+      data: {
+        term,
+        language: normalizeLanguage(req.body?.language),
+        category,
+        level,
+        enabled: req.body?.enabled !== false,
+      },
+    });
+    return res.json({ ok: true, item: created });
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return res.status(409).json({ ok: false, message: "该敏感词元素已存在" });
+    }
+    return handleRouteError(res, error, "failed to create term");
+  }
 });
 
 router.put("/terms/:id", async (req, res) => {
@@ -199,18 +213,24 @@ router.post("/cooccurrence", async (req, res) => {
   if (!anchor || !companionsRaw || !level) {
     return res.status(400).json({ ok: false, message: "anchor/companions/level are required" });
   }
-
-  const created = await deps.sensitiveLibraryRepo.createCooccurrence({
-    tenantId,
-    data: {
-      anchor,
-      companions: companionsRaw,
-      slop: normalizeSlop(req.body?.slop),
-      level,
-      enabled: req.body?.enabled !== false,
-    },
-  });
-  return res.json({ ok: true, item: created });
+  try {
+    const created = await deps.sensitiveLibraryRepo.createCooccurrence({
+      tenantId,
+      data: {
+        anchor,
+        companions: companionsRaw,
+        slop: normalizeSlop(req.body?.slop),
+        level,
+        enabled: req.body?.enabled !== false,
+      },
+    });
+    return res.json({ ok: true, item: created });
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return res.status(409).json({ ok: false, message: "该组合要素元素已存在" });
+    }
+    return handleRouteError(res, error, "failed to create cooccurrence");
+  }
 });
 
 router.put("/cooccurrence/:id", async (req, res) => {
@@ -299,6 +319,9 @@ router.post("/entities", async (req, res) => {
     });
     return res.json({ ok: true, item: created });
   } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return res.status(409).json({ ok: false, message: "该敏感主体元素已存在" });
+    }
     return handleRouteError(res, error, "failed to create entity");
   }
 });
@@ -389,6 +412,9 @@ router.post("/themes", async (req, res) => {
     });
     return res.json({ ok: true, item: created });
   } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return res.status(409).json({ ok: false, message: "该敏感主题元素已存在" });
+    }
     return handleRouteError(res, error, "failed to create theme");
   }
 });

@@ -43,6 +43,13 @@ function handleRouteError(res, error, fallbackMessage) {
   return res.status(status).json({ ok: false, message });
 }
 
+function isUniqueConstraintError(error) {
+  if (!error) return false;
+  if (error.code === "P2002") return true;
+  const message = String(error.message || "");
+  return message.includes("Unique constraint") || message.includes("unique constraint");
+}
+
 function ensureTenantOrRespond(req, res) {
   const { tenantId, error } = ensureTenant(req);
   if (error) {
@@ -94,6 +101,9 @@ router.post("/groups", async (req, res) => {
     });
     return res.json({ ok: true, item: created });
   } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return res.status(409).json({ ok: false, message: "该清单分组元素已存在" });
+    }
     return handleRouteError(res, error, "创建分组失败");
   }
 });
@@ -183,6 +193,9 @@ router.post("/items", async (req, res) => {
     });
     return res.json({ ok: true, item: created });
   } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return res.status(409).json({ ok: false, message: "该清单条目元素已存在" });
+    }
     return handleRouteError(res, error, "创建条目失败");
   }
 });
@@ -215,6 +228,9 @@ router.post("/items/batch", async (req, res) => {
     });
     return res.json({ ok: true, count: result.count, matchValues });
   } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return res.status(409).json({ ok: false, message: "该清单条目元素已存在" });
+    }
     return handleRouteError(res, error, "批量创建失败");
   }
 });
