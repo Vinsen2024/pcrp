@@ -225,14 +225,6 @@ export function OpsRiskEntitiesPage() {
         <div className="sectionTitle">新建 / 编辑主体</div>
         <div className="grid2" style={{ marginTop: 10 }}>
           <label>
-            <div className="small muted">主体类型</div>
-            <select value={form.type} onChange={(e) => setForm((prev) => ({ ...prev, type: e.target.value as SensitiveEntityType }))}>
-              {ENTITY_TABS.map((tab) => (
-                <option key={tab.key} value={tab.key}>{tab.label}</option>
-              ))}
-            </select>
-          </label>
-          <label>
             <div className="small muted">名称</div>
             <input value={form.name} onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))} placeholder="主体名称" />
           </label>
