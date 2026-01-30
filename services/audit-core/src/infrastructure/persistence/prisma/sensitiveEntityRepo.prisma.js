@@ -8,16 +8,6 @@ function parseJsonArray(raw) {
   }
 }
 
-function parseJsonArray(raw) {
-  if (!raw || typeof raw !== "string") return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (_error) {
-    return [];
-  }
-}
-
 function normalizeLevel(level) {
   const raw = String(level || "").toUpperCase();
   if (["HIGH", "MEDIUM", "LOW"].includes(raw)) return raw;
