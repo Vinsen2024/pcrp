@@ -47,6 +47,7 @@ export function SensitiveEntitiesPage() {
   const [ok, setOk] = useState('')
   const [enabledFilter, setEnabledFilter] = useState('')
   const [publishedFilter, setPublishedFilter] = useState('')
+  const [query, setQuery] = useState('')
   const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
   const [activeLoading, setActiveLoading] = useState(false)
 
@@ -58,6 +59,14 @@ export function SensitiveEntitiesPage() {
     () => [...items].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')),
     [items],
   )
+  const filteredItems = useMemo(() => {
+    const trimmed = query.trim().toLowerCase()
+    if (!trimmed) return sortedItems
+    return sortedItems.filter((item) => {
+      if (item.name.toLowerCase().includes(trimmed)) return true
+      return (item.aliases || []).some((alias) => alias.toLowerCase().includes(trimmed))
+    })
+  }, [query, sortedItems])
   const activeEntityIds = useMemo(
     () => new Set((activeRelease?.entities || []).map((item) => item.id)),
     [activeRelease],
@@ -208,6 +217,11 @@ export function SensitiveEntitiesPage() {
           ))}
         </div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索名称 / alias"
+          />
           <select value={enabledFilter} onChange={(e) => setEnabledFilter(e.target.value)}>
             <option value="">全部状态</option>
             <option value="true">启用</option>
@@ -259,8 +273,8 @@ export function SensitiveEntitiesPage() {
       <div className="card">
         <div className="sectionTitle">主体列表</div>
         {loading && <div className="small" style={{ marginTop: 8 }}>加载中…</div>}
-        {!loading && sortedItems.length === 0 && <div className="small" style={{ marginTop: 8 }}>暂无数据</div>}
-        {!loading && sortedItems.length > 0 && (
+        {!loading && filteredItems.length === 0 && <div className="small" style={{ marginTop: 8 }}>暂无数据</div>}
+        {!loading && filteredItems.length > 0 && (
           <table className="table" style={{ marginTop: 10 }}>
             <thead>
               <tr>
@@ -274,7 +288,7 @@ export function SensitiveEntitiesPage() {
               </tr>
             </thead>
             <tbody>
-              {sortedItems.map((item) => (
+              {filteredItems.map((item) => (
                 <tr key={item.id}>
                   <td>{item.type}</td>
                   <td>
