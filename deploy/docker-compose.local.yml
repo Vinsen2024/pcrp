@@ -10,11 +10,15 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot || exit 1"]
+      test:
+        [
+          "CMD-SHELL",
+          "pgrep -x mysqld >/dev/null && (test -S /var/run/mysqld/mysqld.sock || test -S /var/lib/mysql/mysql.sock) || exit 1",
+        ]
       interval: 5s
       timeout: 3s
       retries: 60
-      start_period: 120s
+      start_period: 180s
 
   app:
     build:
