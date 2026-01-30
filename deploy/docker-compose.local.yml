@@ -13,7 +13,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "pgrep -x mysqld >/dev/null && (test -S /var/run/mysqld/mysqld.sock || test -S /var/lib/mysql/mysql.sock) || exit 1",
+          "mysqladmin ping --silent --socket=/var/run/mysqld/mysqld.sock -uroot 2>/dev/null || mysqladmin ping --silent --socket=/var/lib/mysql/mysql.sock -uroot 2>/dev/null || mysqladmin ping --silent -h 127.0.0.1 -uroot 2>/dev/null || exit 1",
         ]
       interval: 5s
       timeout: 3s
