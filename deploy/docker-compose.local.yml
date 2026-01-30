@@ -10,10 +10,11 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      test: ["CMD-SHELL", "mysqladmin ping --socket=/var/run/mysqld/mysqld.sock -uroot || exit 1"]
       interval: 5s
       timeout: 3s
-      retries: 20
+      retries: 60
+      start_period: 120s
 
   app:
     build:
