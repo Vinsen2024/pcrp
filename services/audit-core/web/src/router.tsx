@@ -170,8 +170,7 @@ export function AppRouter() {
           <Route element={<OpsLayout />}>
             <Route index element={<Navigate to="book-metadata" replace />} />
             <Route path="users" element={<AdminUsersPage />} />
-            <Route path="service-center" element={<Navigate to="service-center/management" replace />} />
-            <Route path="service-center/management" element={<AdminUsersPage />} />
+            <Route path="service-center/*" element={<Navigate to="users" replace />} />
             <Route path="config-center" element={<ConfigCenterPage />} />
             <Route path="book-metadata" element={<PlatformMasterDataPage />} />
             <Route path="extensions" element={<ExtensionsPanelPage />} />
