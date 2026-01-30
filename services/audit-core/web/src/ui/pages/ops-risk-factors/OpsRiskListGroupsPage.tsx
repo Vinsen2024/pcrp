@@ -285,6 +285,14 @@ type ListItemsPanelProps = {
   publishedItemIds: Set<number>
 }
 
+function parseBatchIsbns(text: string) {
+  const values = text
+    .split(/[\s,，]+/)
+    .map((value) => value.trim())
+    .filter(Boolean)
+  return Array.from(new Set(values))
+}
+
 function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
   const [data, setData] = useState<ItemsResponse | null>(null)
   const [loading, setLoading] = useState(false)
@@ -367,10 +375,7 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
 
   async function saveBatch() {
     if (!group) return
-    const values = batchValuesText
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
+    const values = parseBatchIsbns(batchValuesText)
     if (values.length === 0) {
       setErr('请粘贴 ISBN 列表')
       return
@@ -415,6 +420,9 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
         <input
           value={isbnQuery}
           onChange={(e) => setIsbnQuery(e.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') load(1)
+          }}
           placeholder="搜索 ISBN"
         />
         <select value={publishedFilter} onChange={(e) => setPublishedFilter(e.target.value)}>
@@ -449,7 +457,7 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
           </label>
         </div>
         <label className="form-field" style={{ marginTop: 12 }}>
-          <span>批量粘贴（每行一个 ISBN）</span>
+          <span>批量粘贴（每行一个 ISBN，或用空格/逗号分隔）</span>
           <textarea value={batchValuesText} onChange={(e) => setBatchValuesText(e.target.value)} rows={4} />
         </label>
         <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
