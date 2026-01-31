@@ -216,6 +216,26 @@ function buildMetadataSegments(task: TaskItem | null) {
     }))
 }
 
+function getBookValue(book: Record<string, unknown>, keys: string[]) {
+  for (const key of keys) {
+    const value = book[key]
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim()
+    }
+  }
+  return ''
+}
+
+function formatBookTitle(book: Record<string, unknown>) {
+  const title = getBookValue(book, ['title', 'bookName', 'name'])
+  const subtitle = getBookValue(book, ['subtitle', 'subTitle'])
+  const translated = getBookValue(book, ['translatedTitle', 'translationTitle', 'foreignTitle'])
+  const parts = [title || '—']
+  if (subtitle) parts.push(`副书名：${subtitle}`)
+  if (translated) parts.push(`译名：${translated}`)
+  return parts.join(' · ')
+}
+
 function getCoverAsset(taskAssets: BookAsset[], bookAssets: BookAsset[], mockAssets: BookAsset[]) {
   const isCover = (asset: BookAsset) => asset.role === 'METADATA' && asset.type === 'COVER' && asset.status === 'ACTIVE'
   return taskAssets.find(isCover) || bookAssets.find(isCover) || mockAssets.find(isCover) || null
@@ -1606,6 +1626,29 @@ export function NewReviewPage() {
   }, [bookAssets, bookId, taskAssets, taskId])
   const coverAsset = useMemo(() => getCoverAsset(taskAssets, bookAssets, mockAssets), [bookAssets, mockAssets, taskAssets])
   const mockContentAssets = useMemo(() => filterContentAssets(mockAssets), [mockAssets])
+  const bookRecord = useMemo(() => (task?.book ? (task.book as Record<string, unknown>) : {}), [task?.book])
+  const titleText = useMemo(() => formatBookTitle(bookRecord), [bookRecord])
+  const authorText = useMemo(() => getBookValue(bookRecord, ['author', 'authors']), [bookRecord])
+  const editorText = useMemo(() => getBookValue(bookRecord, ['editor', 'chiefEditor']), [bookRecord])
+  const translatorText = useMemo(() => getBookValue(bookRecord, ['translator', 'translation']), [bookRecord])
+  const languageText = useMemo(() => getBookValue(bookRecord, ['language', 'lang']), [bookRecord])
+  const publishCountryText = useMemo(() => getBookValue(bookRecord, ['publishCountry', 'country', 'region']), [bookRecord])
+  const categoryText = useMemo(() => getBookValue(bookRecord, ['category', 'classification']), [bookRecord])
+  const subjectText = useMemo(() => getBookValue(bookRecord, ['keywords', 'subject', 'topic']), [bookRecord])
+  const audienceText = useMemo(() => getBookValue(bookRecord, ['targetAudience', 'ageRange', 'audience']), [bookRecord])
+  const summaryText = useMemo(() => getBookValue(bookRecord, ['summary', 'contentSummary', 'contentIntro']), [bookRecord])
+  const authorIntroText = useMemo(() => getBookValue(bookRecord, ['authorIntro', 'authorSummary']), [bookRecord])
+  const catalogText = useMemo(() => getBookValue(bookRecord, ['catalog', 'contents', 'toc']), [bookRecord])
+  const otherIntroText = useMemo(
+    () => getBookValue(bookRecord, ['reviewExcerpt', 'awards', 'seriesIntro', 'otherInfo']),
+    [bookRecord],
+  )
+  const bindingText = useMemo(() => getBookValue(bookRecord, ['binding']), [bookRecord])
+  const editionText = useMemo(() => getBookValue(bookRecord, ['edition', 'version']), [bookRecord])
+  const pagesText = useMemo(() => getBookValue(bookRecord, ['pages', 'pageCount', 'page_count']), [bookRecord])
+  const sizeText = useMemo(() => getBookValue(bookRecord, ['size', 'dimensions']), [bookRecord])
+  const weightText = useMemo(() => getBookValue(bookRecord, ['weight']), [bookRecord])
+  const priceText = useMemo(() => getBookValue(bookRecord, ['price', 'pricing', 'listPrice']), [bookRecord])
 
   const imageFacts = useMemo(() => riskFacts.filter((fact) => fact.type === 'IMAGE'), [riskFacts])
   const metadataHits = useMemo(() => scanHits.filter((hit) => isMetadataHit(hit)), [scanHits])
@@ -1948,7 +1991,10 @@ export function NewReviewPage() {
 
       <div className="review-new-layout">
         <main className="review-new-main">
-          <section className="review-section metadata-card">
+          <section className="review-section metadata-card" style={{ position: 'relative' }}>
+            <span className="badge" style={{ position: 'absolute', top: 12, right: 12 }}>
+              来源：{task?.source || '—'}
+            </span>
             <div className="metadata-cover">
               {coverAsset ? (
                 <button className="cover-thumb" onClick={() => openViewer(coverAsset)}>
@@ -1962,15 +2008,27 @@ export function NewReviewPage() {
               <div className="section-title">图书基本信息</div>
               <div className="metadata-grid">
                 <div>
+                  <div className="meta-label">ISBN</div>
+                  <div className="meta-value">{bookId || '—'}</div>
+                </div>
+                <div>
                   <div className="meta-label">书名</div>
-                  <div className="meta-value">{task?.book?.title || '—'}</div>
+                  <div className="meta-value">{titleText}</div>
                 </div>
                 <div>
                   <div className="meta-label">
                     作者
                     {renderFieldRiskIcon(authorFieldHits)}
                   </div>
-                  <div className="meta-value">{task?.book?.author || '—'}</div>
+                  <div className="meta-value">{authorText || '—'}</div>
+                </div>
+                <div>
+                  <div className="meta-label">编者</div>
+                  <div className="meta-value">{editorText || '—'}</div>
+                </div>
+                <div>
+                  <div className="meta-label">译者</div>
+                  <div className="meta-value">{translatorText || '—'}</div>
                 </div>
                 <div>
                   <div className="meta-label">
@@ -1980,10 +2038,80 @@ export function NewReviewPage() {
                   <div className="meta-value">{task?.book?.publisher || '—'}</div>
                 </div>
                 <div>
-                  <div className="meta-label">出版日期</div>
+                  <div className="meta-label">出版时间</div>
                   <div className="meta-value">{task?.book?.publishDate || '—'}</div>
                 </div>
+                <div>
+                  <div className="meta-label">语种</div>
+                  <div className="meta-value">{languageText || '—'}</div>
+                </div>
+                <div>
+                  <div className="meta-label">出版国别/地区</div>
+                  <div className="meta-value">{publishCountryText || '—'}</div>
+                </div>
+                <div>
+                  <div className="meta-label">分类</div>
+                  <div className="meta-value">{categoryText || '—'}</div>
+                </div>
+                <div>
+                  <div className="meta-label">主题词</div>
+                  <div className="meta-value">{subjectText || '—'}</div>
+                </div>
+                <div>
+                  <div className="meta-label">目标读者/年龄段</div>
+                  <div className="meta-value">{audienceText || '—'}</div>
+                </div>
               </div>
+              <details className="metadata-details" style={{ marginTop: 12 }}>
+                <summary>简介/摘要信息</summary>
+                <div className="metadata-grid" style={{ marginTop: 8 }}>
+                  <div style={{ gridColumn: '1 / span 2' }}>
+                    <div className="meta-label">内容简介</div>
+                    <div className="meta-value">{summaryText || '—'}</div>
+                  </div>
+                  <div style={{ gridColumn: '1 / span 2' }}>
+                    <div className="meta-label">作者简介</div>
+                    <div className="meta-value">{authorIntroText || '—'}</div>
+                  </div>
+                  <div style={{ gridColumn: '1 / span 2' }}>
+                    <div className="meta-label">目录</div>
+                    <div className="meta-value">{catalogText || '—'}</div>
+                  </div>
+                  <div style={{ gridColumn: '1 / span 2' }}>
+                    <div className="meta-label">其他</div>
+                    <div className="meta-value">{otherIntroText || '—'}</div>
+                  </div>
+                </div>
+              </details>
+              <details className="metadata-details" style={{ marginTop: 8 }}>
+                <summary>版本信息</summary>
+                <div className="metadata-grid" style={{ marginTop: 8 }}>
+                  <div>
+                    <div className="meta-label">装帧</div>
+                    <div className="meta-value">{bindingText || task?.book?.binding || '—'}</div>
+                  </div>
+                  <div>
+                    <div className="meta-label">版次</div>
+                    <div className="meta-value">{editionText || '—'}</div>
+                  </div>
+                  <div>
+                    <div className="meta-label">页数</div>
+                    <div className="meta-value">{pagesText || '—'}</div>
+                  </div>
+                  <div>
+                    <div className="meta-label">尺寸</div>
+                    <div className="meta-value">{sizeText || '—'}</div>
+                  </div>
+                  <div>
+                    <div className="meta-label">重量</div>
+                    <div className="meta-value">{weightText || '—'}</div>
+                  </div>
+                  <div>
+                    <div className="meta-label">定价</div>
+                    <div className="meta-value">{priceText || '—'}</div>
+                  </div>
+                </div>
+              </details>
               <div className="small metadata-tip">封面被视为元数据的一部分（role=METADATA,type=COVER）。</div>
             </div>
           </section>
