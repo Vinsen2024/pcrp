@@ -2229,22 +2229,19 @@ export function NewReviewPage() {
                   <div className="meta-value">{bookId || '—'}</div>
                 </div>
               </div>
-              <div className="metadata-grid" style={{ marginTop: 12 }}>
-                <div style={{ gridColumn: '1 / span 2' }}>
-                  <TextClampBlock label="内容简介" value={summaryText} />
-                </div>
-                <div style={{ gridColumn: '1 / span 2' }}>
-                  <TextClampBlock label="作者简介" value={authorIntroText} />
-                </div>
-                <div style={{ gridColumn: '1 / span 2' }}>
-                  <TextClampBlock label="目录/摘要" value={catalogText} />
-                </div>
-                <div style={{ gridColumn: '1 / span 2' }}>
-                  <TextClampBlock label="其他" value={otherIntroText} />
-                </div>
-              </div>
-              <details className="metadata-details" style={{ marginTop: 8 }}>
-                <summary>版本信息</summary>
+              <div className="small metadata-tip">封面被视为元数据的一部分（role=METADATA,type=COVER）。</div>
+            </div>
+            <div className="metadata-bottom">
+              <TextClampBlock label="内容简介" value={summaryText} />
+              <div className="metadata-divider" />
+              <TextClampBlock label="作者简介" value={authorIntroText} />
+              <div className="metadata-divider" />
+              <TextClampBlock label="目录/摘要" value={catalogText} />
+              <div className="metadata-divider" />
+              <TextClampBlock label="其他" value={otherIntroText} />
+              <div className="metadata-divider" />
+              <div className="metadata-text-block">
+                <div className="meta-label">版本信息</div>
                 <div className="metadata-grid" style={{ marginTop: 8 }}>
                   <div>
                     <div className="meta-label">装帧</div>
@@ -2271,8 +2268,7 @@ export function NewReviewPage() {
                     <div className="meta-value">{priceText || '—'}</div>
                   </div>
                 </div>
-              </details>
-              <div className="small metadata-tip">封面被视为元数据的一部分（role=METADATA,type=COVER）。</div>
+              </div>
             </div>
           </section>
 
