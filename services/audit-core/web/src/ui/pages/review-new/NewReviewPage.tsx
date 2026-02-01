@@ -1029,6 +1029,43 @@ function buildActionDetails(form: DecisionFormState) {
   return Object.keys(actionDetails).length > 0 ? actionDetails : null
 }
 
+type TextClampBlockProps = {
+  label: string
+  value: string
+}
+
+function TextClampBlock({ label, value }: TextClampBlockProps) {
+  const [expanded, setExpanded] = useState(false)
+  const displayValue = value || '—'
+  return (
+    <div className="metadata-text-block">
+      <div className="meta-label">{label}</div>
+      <div
+        className="meta-value"
+        style={{
+          whiteSpace: 'pre-wrap',
+          overflow: expanded ? 'visible' : 'hidden',
+          display: expanded ? 'block' : '-webkit-box',
+          WebkitBoxOrient: 'vertical',
+          WebkitLineClamp: expanded ? undefined : 5,
+        }}
+      >
+        {displayValue}
+      </div>
+      {value && (
+        <button
+          className="btn btn-ghost"
+          type="button"
+          style={{ paddingLeft: 0 }}
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded ? '收起' : '展开'}
+        </button>
+      )}
+    </div>
+  )
+}
+
 type RedactEditorProps = {
   rows: RedactRow[]
   onChange: (rows: RedactRow[]) => void
@@ -2144,30 +2181,18 @@ export function NewReviewPage() {
             </div>
             <div className="metadata-info">
               <div className="section-title">图书基本信息</div>
-              <div className="metadata-grid">
-                <div>
-                  <div className="meta-label">ISBN</div>
-                  <div className="meta-value">{bookId || '—'}</div>
-                </div>
-                <div>
-                  <div className="meta-label">书名</div>
-                  <div className="meta-value">{titleText}</div>
-                </div>
-                <div>
-                  <div className="meta-label">
-                    作者
+              <div className="metadata-title">{titleText}</div>
+              <div className="metadata-contributors">
+                {authorText && (
+                  <div className="meta-value">
+                    作者：{authorText}
                     {renderFieldRiskIcon(authorFieldHits)}
                   </div>
-                  <div className="meta-value">{authorText || '—'}</div>
-                </div>
-                <div>
-                  <div className="meta-label">编者</div>
-                  <div className="meta-value">{editorText || '—'}</div>
-                </div>
-                <div>
-                  <div className="meta-label">译者</div>
-                  <div className="meta-value">{translatorText || '—'}</div>
-                </div>
+                )}
+                {editorText && <div className="meta-value">编者：{editorText}</div>}
+                {translatorText && <div className="meta-value">译者：{translatorText}</div>}
+              </div>
+              <div className="metadata-grid" style={{ marginTop: 8 }}>
                 <div>
                   <div className="meta-label">
                     出版社
@@ -2199,28 +2224,25 @@ export function NewReviewPage() {
                   <div className="meta-label">目标读者/年龄段</div>
                   <div className="meta-value">{audienceText || '—'}</div>
                 </div>
-              </div>
-              <details className="metadata-details" style={{ marginTop: 12 }}>
-                <summary>简介/摘要信息</summary>
-                <div className="metadata-grid" style={{ marginTop: 8 }}>
-                  <div style={{ gridColumn: '1 / span 2' }}>
-                    <div className="meta-label">内容简介</div>
-                    <div className="meta-value">{summaryText || '—'}</div>
-                  </div>
-                  <div style={{ gridColumn: '1 / span 2' }}>
-                    <div className="meta-label">作者简介</div>
-                    <div className="meta-value">{authorIntroText || '—'}</div>
-                  </div>
-                  <div style={{ gridColumn: '1 / span 2' }}>
-                    <div className="meta-label">目录</div>
-                    <div className="meta-value">{catalogText || '—'}</div>
-                  </div>
-                  <div style={{ gridColumn: '1 / span 2' }}>
-                    <div className="meta-label">其他</div>
-                    <div className="meta-value">{otherIntroText || '—'}</div>
-                  </div>
+                <div>
+                  <div className="meta-label">ISBN</div>
+                  <div className="meta-value">{bookId || '—'}</div>
                 </div>
-              </details>
+              </div>
+              <div className="metadata-grid" style={{ marginTop: 12 }}>
+                <div style={{ gridColumn: '1 / span 2' }}>
+                  <TextClampBlock label="内容简介" value={summaryText} />
+                </div>
+                <div style={{ gridColumn: '1 / span 2' }}>
+                  <TextClampBlock label="作者简介" value={authorIntroText} />
+                </div>
+                <div style={{ gridColumn: '1 / span 2' }}>
+                  <TextClampBlock label="目录/摘要" value={catalogText} />
+                </div>
+                <div style={{ gridColumn: '1 / span 2' }}>
+                  <TextClampBlock label="其他" value={otherIntroText} />
+                </div>
+              </div>
               <details className="metadata-details" style={{ marginTop: 8 }}>
                 <summary>版本信息</summary>
                 <div className="metadata-grid" style={{ marginTop: 8 }}>
