@@ -154,6 +154,11 @@ export function AppLayout() {
           <span className="navSub">待审任务入口</span>
         </NavLink>
 
+        <NavLink to="/app/book-metadata" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+          <span className="navTitle">图书元数据库</span>
+          <span className="navSub">租户侧图书元数据</span>
+        </NavLink>
+
         <div className="navGroup">
           <div className="navGroupTitle">敏感元素库</div>
           <NavLink to="/app/admin/sensitive/terms" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
