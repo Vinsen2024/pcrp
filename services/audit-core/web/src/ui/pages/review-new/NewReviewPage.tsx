@@ -18,7 +18,7 @@ import type {
 } from '../../../types/dto'
 import { resolveAssetUrl } from '../review/utils'
 import type { RedactRow } from '../review/types'
-import { parsePages } from '../../utils/parsePages'
+import { parsePages } from '../../../utils/parsePages'
 
 type ScanExplain = {
   ruleId?: string | null
