@@ -17,6 +17,8 @@ import type {
   UploadSessionResp,
 } from '../../../types/dto'
 import { resolveAssetUrl } from '../review/utils'
+import type { RedactRow } from '../review/types'
+import { parsePages } from '../../../utils/parsePages'
 
 type ScanExplain = {
   ruleId?: string | null
@@ -142,10 +144,10 @@ const CONTENT_ROLES: BookAssetRole[] = ['CONTENT', 'EVIDENCE']
 const CONTENT_TYPES: BookAssetType[] = ['ILLUSTRATION', 'TOC', 'COPYRIGHT', 'OTHER']
 
 const DECISION_TYPE_OPTIONS = [
-  { value: 'PASS_ONCE', label: '通过一次' },
+  { value: 'PASS_ONCE', label: '单次通过' },
   { value: 'PASS_FOREVER', label: '永久通过（免人审）' },
-  { value: 'PASS_WITH_ACTION', label: '通过但需动作' },
-  { value: 'REJECT', label: '拒绝' },
+  { value: 'PASS_WITH_ACTION', label: '处置后通过' },
+  { value: 'REJECT', label: '不通过' },
 ] as const
 
 const SCOPE_TYPE_OPTIONS = [
@@ -166,7 +168,11 @@ type DecisionFormState = {
   decisionType: ReviewDecision['decisionType']
   scopeType: ReviewDecision['scopeType']
   scopeCustomerIdsText: string
-  actionDetailsText: string
+  useRedact: boolean
+  useTear: boolean
+  useStamp: boolean
+  redactRows: RedactRow[]
+  tearPagesText: string
   remark: string
 }
 
@@ -174,7 +180,11 @@ const DEFAULT_DECISION_FORM: DecisionFormState = {
   decisionType: 'PASS_ONCE',
   scopeType: 'GLOBAL',
   scopeCustomerIdsText: '',
-  actionDetailsText: '',
+  useRedact: false,
+  useTear: false,
+  useStamp: false,
+  redactRows: [],
+  tearPagesText: '',
   remark: '',
 }
 
@@ -989,15 +999,128 @@ function parseScopeCustomerIds(text: string) {
     .filter((v) => Number.isFinite(v))
 }
 
-function safeParseJson(text: string) {
-  if (!text.trim()) return { value: null as Record<string, unknown> | null, error: null as string | null }
-  try {
-    const parsed = JSON.parse(text)
-    if (parsed && typeof parsed === 'object') return { value: parsed as Record<string, unknown>, error: null }
-    return { value: null, error: 'actionDetails 需为 JSON 对象' }
-  } catch (_err) {
-    return { value: null, error: 'actionDetails JSON 解析失败' }
+function parseActionDetails(actionDetails?: Record<string, unknown> | null) {
+  const redact = Array.isArray(actionDetails?.redact) ? (actionDetails?.redact as RedactRow[]) : []
+  const tear = Array.isArray(actionDetails?.tear) ? (actionDetails?.tear as number[]) : []
+  const stamp = Boolean(actionDetails?.stamp)
+  return {
+    useRedact: redact.length > 0,
+    useTear: tear.length > 0,
+    useStamp: stamp,
+    redactRows: redact,
+    tearPagesText: tear.length > 0 ? tear.join(',') : '',
   }
+}
+
+function buildActionDetails(form: DecisionFormState) {
+  const actionDetails: Record<string, unknown> = {}
+  if (form.useRedact && form.redactRows.length > 0) {
+    actionDetails.redact = form.redactRows
+  }
+  if (form.useTear) {
+    const tearPages = parsePages(form.tearPagesText)
+    if (tearPages.length > 0) {
+      actionDetails.tear = tearPages
+    }
+  }
+  if (form.useStamp) {
+    actionDetails.stamp = true
+  }
+  return Object.keys(actionDetails).length > 0 ? actionDetails : null
+}
+
+type TextClampBlockProps = {
+  label: string
+  value: string
+}
+
+function TextClampBlock({ label, value }: TextClampBlockProps) {
+  const [expanded, setExpanded] = useState(false)
+  const displayValue = value || '—'
+  return (
+    <div className="metadata-text-block">
+      <div className="meta-label">{label}</div>
+      <div
+        className="meta-value"
+        style={{
+          whiteSpace: 'pre-wrap',
+          overflow: expanded ? 'visible' : 'hidden',
+          display: expanded ? 'block' : '-webkit-box',
+          WebkitBoxOrient: 'vertical',
+          WebkitLineClamp: expanded ? undefined : 5,
+        }}
+      >
+        {displayValue}
+      </div>
+      {value && (
+        <button
+          className="btn btn-ghost"
+          type="button"
+          style={{ paddingLeft: 0 }}
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded ? '收起' : '展开'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+type RedactEditorProps = {
+  rows: RedactRow[]
+  onChange: (rows: RedactRow[]) => void
+  disabled?: boolean
+}
+
+function RedactEditor({ rows, onChange, disabled = false }: RedactEditorProps) {
+  return (
+    <div>
+      <div className="row small" style={{ fontWeight: 700 }}>
+        <div style={{ width: 70 }}>页码</div>
+        <div style={{ flex: 1 }}>涂改内容</div>
+        <div style={{ width: 80 }} />
+      </div>
+      {rows.map((r, idx) => (
+        <div key={idx} className="row" style={{ marginTop: 6 }}>
+          <input
+            className="input"
+            style={{ width: 70 }}
+            value={String(r.page)}
+            disabled={disabled}
+            onChange={(e) => {
+              const n = Number(e.target.value)
+              const next = [...rows]
+              next[idx] = { ...next[idx], page: Number.isFinite(n) ? n : 0 }
+              onChange(next)
+            }}
+          />
+          <input
+            className="input"
+            style={{ flex: 1 }}
+            placeholder="涂改内容"
+            value={r.text}
+            disabled={disabled}
+            onChange={(e) => {
+              const next = [...rows]
+              next[idx] = { ...next[idx], text: e.target.value }
+              onChange(next)
+            }}
+          />
+          <button className="btn btn-ghost" disabled={disabled} onClick={() => onChange(rows.filter((_, i) => i !== idx))}>
+            删除
+          </button>
+        </div>
+      ))}
+      <button
+        className="btn btn-secondary"
+        style={{ marginTop: 8 }}
+        disabled={disabled}
+        onClick={() => onChange([...rows, { page: 0, text: '' }])}
+      >
+        + 添加一行
+      </button>
+    </div>
+  )
 }
 
 function decisionHint(decision: ReviewDecision | null) {
@@ -1025,11 +1148,12 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
       setForm(DEFAULT_DECISION_FORM)
       return
     }
+    const parsedAction = parseActionDetails(next.actionDetails)
     setForm({
       decisionType: next.decisionType,
       scopeType: next.scopeType,
       scopeCustomerIdsText: next.scopeCustomerIds.join(','),
-      actionDetailsText: next.actionDetails ? JSON.stringify(next.actionDetails, null, 2) : '',
+      ...parsedAction,
       remark: next.remark || '',
     })
   }, [])
@@ -1067,7 +1191,17 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
   useEffect(() => {
     setSuccess(null)
     setFormError(null)
-  }, [form.decisionType, form.scopeType, form.scopeCustomerIdsText, form.actionDetailsText, form.remark])
+  }, [
+    form.decisionType,
+    form.scopeType,
+    form.scopeCustomerIdsText,
+    form.useRedact,
+    form.useTear,
+    form.useStamp,
+    form.redactRows,
+    form.tearPagesText,
+    form.remark,
+  ])
 
   const hint = decisionHint(decision)
   const isDraft = decision?.status === 'DRAFT'
@@ -1078,13 +1212,13 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
   const formatDecisionType = useCallback((value: ReviewDecision['decisionType'] | undefined) => {
     switch (value) {
       case 'PASS_ONCE':
-        return '通过一次'
+        return '单次通过'
       case 'PASS_FOREVER':
         return '永久通过'
       case 'PASS_WITH_ACTION':
-        return '通过但需动作'
+        return '处置后通过'
       case 'REJECT':
-        return '拒绝'
+        return '不通过'
       default:
         return value || '-'
     }
@@ -1103,11 +1237,10 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
 
   const buildPayload = useCallback(() => {
     const scopeCustomerIds = form.scopeType === 'CUSTOMER' ? parseScopeCustomerIds(form.scopeCustomerIdsText) : []
-    const actionParsed = safeParseJson(form.actionDetailsText)
-    if (actionParsed.error) return { error: actionParsed.error }
+    const actionDetails = buildActionDetails(form)
 
-    if (form.decisionType === 'PASS_WITH_ACTION' && !actionParsed.value) {
-      return { error: 'PASS_WITH_ACTION 需要 actionDetails（JSON）' }
+    if (form.decisionType === 'PASS_WITH_ACTION' && !actionDetails) {
+      return { error: '处置后通过需要选择处置方式' }
     }
     if (form.scopeType === 'CUSTOMER' && scopeCustomerIds.length === 0) {
       return { error: 'CUSTOMER 作用域需要填写客户 ID' }
@@ -1118,7 +1251,7 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
         decisionType: form.decisionType,
         scopeType: form.scopeType,
         scopeCustomerIds,
-        actionDetails: actionParsed.value,
+        actionDetails,
         remark: form.remark.trim() || null,
       },
     }
@@ -1258,17 +1391,59 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
       )}
 
       {form.decisionType === 'PASS_WITH_ACTION' && (
-        <label className="decision-field" style={{ marginTop: 8 }}>
-          <span className="meta-label">actionDetails（JSON）</span>
-          <textarea
-            className="textarea"
-            rows={5}
-            value={form.actionDetailsText}
-            disabled={!editable}
-            placeholder='例如：{\"action\":\"remove_page\",\"page\":12}'
-            onChange={(e) => setForm((prev) => ({ ...prev, actionDetailsText: e.target.value }))}
-          />
-        </label>
+        <div className="decision-field" style={{ marginTop: 8 }}>
+          <div className="section-title" style={{ marginBottom: 4 }}>处置方式</div>
+          <div className="small">当裁决类型选择“处置后通过”时可勾选</div>
+          <label className="row" style={{ marginTop: 8 }}>
+            <input
+              type="checkbox"
+              checked={form.useRedact}
+              disabled={!editable}
+              onChange={(e) => setForm((prev) => ({ ...prev, useRedact: e.target.checked }))}
+            />
+            <span>涂改</span>
+          </label>
+          {form.useRedact && (
+            <div style={{ marginTop: 8 }}>
+              <RedactEditor
+                rows={form.redactRows}
+                onChange={(rows) => setForm((prev) => ({ ...prev, redactRows: rows }))}
+                disabled={!editable}
+              />
+            </div>
+          )}
+          <label className="row" style={{ marginTop: 8 }}>
+            <input
+              type="checkbox"
+              checked={form.useTear}
+              disabled={!editable}
+              onChange={(e) => setForm((prev) => ({ ...prev, useTear: e.target.checked }))}
+            />
+            <span>撕页</span>
+          </label>
+          {form.useTear && (
+            <div className="row" style={{ marginTop: 8 }}>
+              <div className="small" style={{ width: 120 }}>页码</div>
+              <input
+                className="input"
+                style={{ flex: 1 }}
+                placeholder="例如 13,14-16"
+                value={form.tearPagesText}
+                disabled={!editable}
+                onChange={(e) => setForm((prev) => ({ ...prev, tearPagesText: e.target.value }))}
+              />
+            </div>
+          )}
+          <label className="row" style={{ marginTop: 8 }}>
+            <input
+              type="checkbox"
+              checked={form.useStamp}
+              disabled={!editable}
+              onChange={(e) => setForm((prev) => ({ ...prev, useStamp: e.target.checked }))}
+            />
+            <span>盖章</span>
+          </label>
+        </div>
       )}
 
       <label className="decision-field" style={{ marginTop: 8 }}>
@@ -2006,30 +2181,18 @@ export function NewReviewPage() {
             </div>
             <div className="metadata-info">
               <div className="section-title">图书基本信息</div>
-              <div className="metadata-grid">
-                <div>
-                  <div className="meta-label">ISBN</div>
-                  <div className="meta-value">{bookId || '—'}</div>
-                </div>
-                <div>
-                  <div className="meta-label">书名</div>
-                  <div className="meta-value">{titleText}</div>
-                </div>
-                <div>
-                  <div className="meta-label">
-                    作者
+              <div className="metadata-title">{titleText}</div>
+              <div className="metadata-contributors">
+                {authorText && (
+                  <div className="meta-value">
+                    作者：{authorText}
                     {renderFieldRiskIcon(authorFieldHits)}
                   </div>
-                  <div className="meta-value">{authorText || '—'}</div>
-                </div>
-                <div>
-                  <div className="meta-label">编者</div>
-                  <div className="meta-value">{editorText || '—'}</div>
-                </div>
-                <div>
-                  <div className="meta-label">译者</div>
-                  <div className="meta-value">{translatorText || '—'}</div>
-                </div>
+                )}
+                {editorText && <div className="meta-value">编者：{editorText}</div>}
+                {translatorText && <div className="meta-value">译者：{translatorText}</div>}
+              </div>
+              <div className="metadata-grid" style={{ marginTop: 8 }}>
                 <div>
                   <div className="meta-label">
                     出版社
@@ -2061,30 +2224,24 @@ export function NewReviewPage() {
                   <div className="meta-label">目标读者/年龄段</div>
                   <div className="meta-value">{audienceText || '—'}</div>
                 </div>
-              </div>
-              <details className="metadata-details" style={{ marginTop: 12 }}>
-                <summary>简介/摘要信息</summary>
-                <div className="metadata-grid" style={{ marginTop: 8 }}>
-                  <div style={{ gridColumn: '1 / span 2' }}>
-                    <div className="meta-label">内容简介</div>
-                    <div className="meta-value">{summaryText || '—'}</div>
-                  </div>
-                  <div style={{ gridColumn: '1 / span 2' }}>
-                    <div className="meta-label">作者简介</div>
-                    <div className="meta-value">{authorIntroText || '—'}</div>
-                  </div>
-                  <div style={{ gridColumn: '1 / span 2' }}>
-                    <div className="meta-label">目录</div>
-                    <div className="meta-value">{catalogText || '—'}</div>
-                  </div>
-                  <div style={{ gridColumn: '1 / span 2' }}>
-                    <div className="meta-label">其他</div>
-                    <div className="meta-value">{otherIntroText || '—'}</div>
-                  </div>
+                <div>
+                  <div className="meta-label">ISBN</div>
+                  <div className="meta-value">{bookId || '—'}</div>
                 </div>
-              </details>
-              <details className="metadata-details" style={{ marginTop: 8 }}>
-                <summary>版本信息</summary>
+              </div>
+              <div className="small metadata-tip">封面被视为元数据的一部分（role=METADATA,type=COVER）。</div>
+            </div>
+            <div className="metadata-bottom">
+              <TextClampBlock label="内容简介" value={summaryText} />
+              <div className="metadata-divider" />
+              <TextClampBlock label="作者简介" value={authorIntroText} />
+              <div className="metadata-divider" />
+              <TextClampBlock label="目录/摘要" value={catalogText} />
+              <div className="metadata-divider" />
+              <TextClampBlock label="其他" value={otherIntroText} />
+              <div className="metadata-divider" />
+              <div className="metadata-text-block">
+                <div className="meta-label">版本信息</div>
                 <div className="metadata-grid" style={{ marginTop: 8 }}>
                   <div>
                     <div className="meta-label">装帧</div>
@@ -2111,8 +2268,7 @@ export function NewReviewPage() {
                     <div className="meta-value">{priceText || '—'}</div>
                   </div>
                 </div>
-              </details>
-              <div className="small metadata-tip">封面被视为元数据的一部分（role=METADATA,type=COVER）。</div>
+              </div>
             </div>
           </section>
 

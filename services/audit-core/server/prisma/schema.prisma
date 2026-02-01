@@ -20,9 +20,27 @@ model Book {
   isbn        String   @unique
   title       String
   author      String?
+  subtitle    String?
+  translatedTitle String?
+  editor      String?
+  translator  String?
   publisher   String?
   publishDate String?
+  language    String?
+  publishCountry String?
+  category    String?
+  subject     String?
+  audience    String?
+  summary     String?
+  authorIntro String?
+  catalog     String?
+  otherInfo   String?
   binding     String?
+  edition     String?
+  pages       String?
+  size        String?
+  weight      String?
+  price       String?
   coverUrl    String?
   createdAt   DateTime @default(now())
 }

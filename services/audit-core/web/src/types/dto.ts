@@ -11,7 +11,32 @@ export type TaskItem = {
   customerId?: number | null
   referenceTaskId?: number | null
   usePlatformData?: boolean
-  book: { title: string; author?: string | null; publisher?: string | null; publishDate?: string | null; binding?: string | null; coverUrl?: string | null } | null
+  book: {
+    title: string
+    author?: string | null
+    subtitle?: string | null
+    translatedTitle?: string | null
+    editor?: string | null
+    translator?: string | null
+    publisher?: string | null
+    publishDate?: string | null
+    language?: string | null
+    publishCountry?: string | null
+    category?: string | null
+    subject?: string | null
+    audience?: string | null
+    summary?: string | null
+    authorIntro?: string | null
+    catalog?: string | null
+    otherInfo?: string | null
+    binding?: string | null
+    edition?: string | null
+    pages?: string | null
+    size?: string | null
+    weight?: string | null
+    price?: string | null
+    coverUrl?: string | null
+  } | null
   machineResult?: string | null
   lockedBy?: string | null
   lockedAt?: string | null
@@ -65,7 +90,32 @@ export type RecordItem = {
   taskType: string
   source: string
   isbn: string
-  book: { title: string; author?: string | null; publisher?: string | null; publishDate?: string | null; binding?: string | null; coverUrl?: string | null } | null
+  book: {
+    title: string
+    author?: string | null
+    subtitle?: string | null
+    translatedTitle?: string | null
+    editor?: string | null
+    translator?: string | null
+    publisher?: string | null
+    publishDate?: string | null
+    language?: string | null
+    publishCountry?: string | null
+    category?: string | null
+    subject?: string | null
+    audience?: string | null
+    summary?: string | null
+    authorIntro?: string | null
+    catalog?: string | null
+    otherInfo?: string | null
+    binding?: string | null
+    edition?: string | null
+    pages?: string | null
+    size?: string | null
+    weight?: string | null
+    price?: string | null
+    coverUrl?: string | null
+  } | null
   machineResult?: string | null
   humanResult: string
   decision?: string | null
