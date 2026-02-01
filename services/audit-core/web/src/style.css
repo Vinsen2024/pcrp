@@ -156,9 +156,9 @@ mark{background:#FEF08A;color:#7C2D12;padding:0 2px;border-radius:4px}
 .section-title{font-weight:700}
 .metadata-card{display:grid;grid-template-columns:140px minmax(0,1fr);gap:12px;align-items:start}
 .metadata-cover{display:flex}
-.cover-thumb{border:1px solid var(--border);border-radius:12px;overflow:hidden;padding:0;background:#fff;cursor:zoom-in;width:140px;height:190px;display:flex}
+.cover-thumb{border:1px solid var(--border);border-radius:12px;overflow:hidden;padding:0;background:#fff;cursor:zoom-in;width:170px;height:230px;display:flex}
 .cover-thumb img{width:100%;height:100%;object-fit:cover}
-.cover-placeholder{width:140px;height:190px;border-radius:12px;border:1px dashed var(--border);display:flex;align-items:center;justify-content:center;color:var(--muted);background:#F8FAFC}
+.cover-placeholder{width:170px;height:230px;border-radius:12px;border:1px dashed var(--border);display:flex;align-items:center;justify-content:center;color:var(--muted);background:#F8FAFC}
 .metadata-info{display:flex;flex-direction:column;gap:8px}
 .metadata-title{font-size:18px;font-weight:700}
 .metadata-contributors{display:flex;flex-direction:column;gap:4px}

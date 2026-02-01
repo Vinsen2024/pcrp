@@ -2180,7 +2180,6 @@ export function NewReviewPage() {
               )}
             </div>
             <div className="metadata-info">
-              <div className="section-title">图书基本信息</div>
               <div className="metadata-title">{titleText}</div>
               <div className="metadata-contributors">
                 {authorText && (
@@ -2193,41 +2192,17 @@ export function NewReviewPage() {
                 {translatorText && <div className="meta-value">译者：{translatorText}</div>}
               </div>
               <div className="metadata-grid" style={{ marginTop: 8 }}>
-                <div>
-                  <div className="meta-label">
-                    出版社
-                    {renderFieldRiskIcon(publisherFieldHits)}
-                  </div>
-                  <div className="meta-value">{task?.book?.publisher || '—'}</div>
+                <div className="meta-value">
+                  出版社：{task?.book?.publisher || '—'}
+                  {renderFieldRiskIcon(publisherFieldHits)}
                 </div>
-                <div>
-                  <div className="meta-label">出版时间</div>
-                  <div className="meta-value">{task?.book?.publishDate || '—'}</div>
-                </div>
-                <div>
-                  <div className="meta-label">语种</div>
-                  <div className="meta-value">{languageText || '—'}</div>
-                </div>
-                <div>
-                  <div className="meta-label">出版国别/地区</div>
-                  <div className="meta-value">{publishCountryText || '—'}</div>
-                </div>
-                <div>
-                  <div className="meta-label">分类</div>
-                  <div className="meta-value">{categoryText || '—'}</div>
-                </div>
-                <div>
-                  <div className="meta-label">主题词</div>
-                  <div className="meta-value">{subjectText || '—'}</div>
-                </div>
-                <div>
-                  <div className="meta-label">目标读者/年龄段</div>
-                  <div className="meta-value">{audienceText || '—'}</div>
-                </div>
-                <div>
-                  <div className="meta-label">ISBN</div>
-                  <div className="meta-value">{bookId || '—'}</div>
-                </div>
+                <div className="meta-value">出版时间：{task?.book?.publishDate || '—'}</div>
+                <div className="meta-value">语种：{languageText || '—'}</div>
+                <div className="meta-value">出版国别/地区：{publishCountryText || '—'}</div>
+                <div className="meta-value">分类：{categoryText || '—'}</div>
+                <div className="meta-value">主题词：{subjectText || '—'}</div>
+                <div className="meta-value">目标读者/年龄段：{audienceText || '—'}</div>
+                <div className="meta-value">ISBN：{bookId || '—'}</div>
               </div>
               <div className="small metadata-tip">封面被视为元数据的一部分（role=METADATA,type=COVER）。</div>
             </div>
