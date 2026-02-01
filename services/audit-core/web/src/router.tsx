@@ -10,6 +10,7 @@ import { LoginPage } from './ui/pages/LoginPage'
 import { AdminUsersPage } from './ui/pages/AdminUsersPage'
 import { ReviewPage } from './ui/pages/ReviewPage'
 import { PlatformMasterDataPage } from './ui/pages/PlatformMasterDataPage'
+import { BookMetadataPluginRoutes } from './plugins/book-metadata/BookMetadataPluginRoutes'
 import { ConfigCenterPage } from './ui/pages/ConfigCenterPage'
 import { AccountManagementPage } from './ui/pages/AccountManagementPage'
 import { ExtensionsPanelPage } from './ui/pages/ExtensionsPanelPage'
@@ -163,6 +164,7 @@ export function AppRouter() {
               }
             />
             <Route path="account" element={<AccountManagementPage />} />
+            <BookMetadataPluginRoutes />
           </Route>
         </Route>
 
