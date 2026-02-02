@@ -88,7 +88,7 @@ function handleAuthStatus(status: number, payload: unknown): AuthHandledPayload 
   notifyError(message)
   if (status === 401 && typeof window !== 'undefined') {
     clearAuth()
-    window.location.href = '/login'
+    if (window.location.pathname !== '/login') window.location.href = '/login'
   }
   return { handled: true, message }
 }
