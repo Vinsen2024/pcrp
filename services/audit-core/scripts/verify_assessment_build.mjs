@@ -1,7 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { resolve, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const repoRoot = resolve(new URL('.', import.meta.url).pathname, '../../..')
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const repoRoot = resolve(__dirname, '../../..')
 const distAssetsDir = resolve(repoRoot, 'services/audit-core/web/dist/assets')
 const orderPagePath = resolve(repoRoot, 'services/audit-core/web/src/ui/pages/OrderPage.tsx')
 

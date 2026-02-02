@@ -88,7 +88,6 @@ export function AppRouter() {
                 </DevOnlyGuard>
               }
             />
-            <Route path="debug/entrypoints" element={<EntrypointsPage />} />
             <Route
               path="debug/entrypoints"
               element={
@@ -97,7 +96,6 @@ export function AppRouter() {
                 </DevOnlyGuard>
               }
             />
-            <Route path="debug/entrypoints" element={<EntrypointsPage />} />
             <Route
               path="admin/sensitive/lists/groups"
               element={
@@ -164,7 +162,7 @@ export function AppRouter() {
               }
             />
             <Route path="account" element={<AccountManagementPage />} />
-            <BookMetadataPluginRoutes />
+            {BookMetadataPluginRoutes()}
           </Route>
         </Route>
 
