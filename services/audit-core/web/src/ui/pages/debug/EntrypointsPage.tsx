@@ -25,7 +25,7 @@ export function EntrypointsPage() {
           <div className="page-title">Entrypoint Self-Check</div>
           <div className="small muted">仅 dev/test 环境可访问，用于检查关键入口是否可见。</div>
         </div>
-        <button className="btn btn-ghost" onClick={() => navigate('/app/order')}>
+        <button className="btn btn-ghost" onClick={() => navigate('/app/order/pending')}>
           返回任务列表
         </button>
       </div>
