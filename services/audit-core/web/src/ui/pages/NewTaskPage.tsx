@@ -31,6 +31,7 @@ export function NewTaskPage() {
   const [binding, setBinding] = useState('')
   const [coverUrlInput, setCoverUrlInput] = useState('')
   const [coverUrls, setCoverUrls] = useState<string[]>([])
+  const [coverPreviewIndex, setCoverPreviewIndex] = useState<number | null>(null)
   const [editor, setEditor] = useState('')
   const [translator, setTranslator] = useState('')
   const [language, setLanguage] = useState('')
@@ -47,6 +48,22 @@ export function NewTaskPage() {
 
   const toast = (message: string, variant: 'success' | 'error' | 'info' = 'info') => {
     window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }))
+  }
+
+  const closeCoverPreview = () => {
+    setCoverPreviewIndex(null)
+  }
+
+  const activePreviewUrl = coverPreviewIndex != null ? coverUrls[coverPreviewIndex] : ''
+
+  function removeCoverAt(index: number) {
+    setCoverUrls((prev) => prev.filter((_, idx) => idx !== index))
+    setCoverPreviewIndex((prev) => {
+      if (prev == null) return prev
+      if (index === prev) return null
+      if (index < prev) return prev - 1
+      return prev
+    })
   }
 
   async function downloadTemplate() {
@@ -168,7 +185,13 @@ export function NewTaskPage() {
           <div className="book-metadata-detail">
             <div className="book-metadata-detail-media">
               {coverUrls[0] ? (
-                <img src={coverUrls[0]} alt="封面预览" />
+                <button
+                  type="button"
+                  className="book-metadata-preview"
+                  onClick={() => setCoverPreviewIndex(0)}
+                >
+                  <img src={coverUrls[0]} alt="封面预览" />
+                </button>
               ) : (
                 <div className="book-metadata-detail-placeholder">暂无封面</div>
               )}
@@ -227,19 +250,38 @@ export function NewTaskPage() {
               {coverUrls.length > 0 && (
                 <div className="book-metadata-image-list">
                   {coverUrls.map((url, index) => (
-                    <button
-                      key={`${url}-${index}`}
-                      type="button"
-                      className={`book-metadata-thumb ${index === 0 ? 'active' : ''}`}
-                      onClick={() => setCoverUrls((prev) => {
-                        const next = [...prev]
-                        const [picked] = next.splice(index, 1)
-                        return [picked, ...next]
-                      })}
-                      title="设为主封面"
-                    >
-                      <img src={url} alt={`封面${index + 1}`} />
-                    </button>
+                    <div key={`${url}-${index}`} className="book-metadata-thumb-item">
+                      <button
+                        type="button"
+                        className={`book-metadata-thumb ${index === 0 ? 'active' : ''}`}
+                        onClick={() => setCoverUrls((prev) => {
+                          const next = [...prev]
+                          const [picked] = next.splice(index, 1)
+                          return [picked, ...next]
+                        })}
+                        title="设为主封面"
+                      >
+                        <img src={url} alt={`封面${index + 1}`} />
+                      </button>
+                      <div className="book-metadata-thumb-actions">
+                        <button
+                          type="button"
+                          className="thumb-action-button"
+                          onClick={() => setCoverPreviewIndex(index)}
+                          title="查看大图"
+                        >
+                          🔍
+                        </button>
+                        <button
+                          type="button"
+                          className="thumb-action-button is-danger"
+                          onClick={() => removeCoverAt(index)}
+                          title="删除图片"
+                        >
+                          🗑
+                        </button>
+                      </div>
+                    </div>
                   ))}
                 </div>
               )}
@@ -368,6 +410,39 @@ export function NewTaskPage() {
           </div>
         </div>
       </div>
+
+      {activePreviewUrl && coverPreviewIndex != null && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="image-viewer-card">
+            <div className="image-viewer-header">
+              <span>封面预览</span>
+              <button type="button" className="btn btn-ghost" onClick={closeCoverPreview}>关闭</button>
+            </div>
+            <img className="image-viewer-image" src={activePreviewUrl} alt={`封面${coverPreviewIndex + 1}`} />
+            {coverUrls.length > 1 && (
+              <div className="image-viewer-controls">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={coverPreviewIndex === 0}
+                  onClick={() => setCoverPreviewIndex((prev) => (prev == null ? 0 : Math.max(0, prev - 1)))}
+                >
+                  上一张
+                </button>
+                <div className="small muted">第 {coverPreviewIndex + 1} / {coverUrls.length} 张</div>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={coverPreviewIndex >= coverUrls.length - 1}
+                  onClick={() => setCoverPreviewIndex((prev) => (prev == null ? 0 : Math.min(coverUrls.length - 1, prev + 1)))}
+                >
+                  下一张
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

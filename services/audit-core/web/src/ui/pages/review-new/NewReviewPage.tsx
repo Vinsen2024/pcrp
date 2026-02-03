@@ -1805,6 +1805,17 @@ export function NewReviewPage() {
     const url = task?.book?.coverUrl
     return typeof url === 'string' && url.trim() ? url.trim() : ''
   }, [task?.book?.coverUrl])
+  const coverUrls = useMemo(() => {
+    const urls = task?.book?.coverUrls
+    if (Array.isArray(urls) && urls.length > 0) {
+      return urls
+        .map((item) => (typeof item === 'string' ? item.trim() : ''))
+        .filter(Boolean)
+    }
+    return coverUrl ? [coverUrl] : []
+  }, [coverUrl, task?.book?.coverUrls])
+  const [coverIndex, setCoverIndex] = useState(0)
+  const [coverViewerIndex, setCoverViewerIndex] = useState<number | null>(null)
   const mockContentAssets = useMemo(() => filterContentAssets(mockAssets), [mockAssets])
   const bookRecord = useMemo(() => (task?.book ? (task.book as Record<string, unknown>) : {}), [task?.book])
   const titleText = useMemo(() => formatBookTitle(bookRecord), [bookRecord])
@@ -1914,6 +1925,10 @@ export function NewReviewPage() {
   const openViewer = useCallback((asset: BookAsset, isMock?: boolean) => {
     setViewer({ asset, isMock })
   }, [])
+
+  useEffect(() => {
+    setCoverIndex(0)
+  }, [coverUrls.length])
 
   const handleViewerChanged = useCallback(async () => {
     await reloadAll()
@@ -2213,9 +2228,45 @@ export function NewReviewPage() {
                 <button className="cover-thumb" onClick={() => openViewer(coverAsset)}>
                   <img src={resolveAssetUrl(coverAsset.url)} alt="封面" />
                 </button>
-              ) : coverUrl ? (
-                <div className="cover-thumb">
-                  <img src={coverUrl} alt="封面" />
+              ) : coverUrls.length > 0 ? (
+                <div className="cover-carousel">
+                  <button className="cover-thumb" onClick={() => setCoverViewerIndex(coverIndex)}>
+                    <img src={coverUrls[coverIndex]} alt="封面" />
+                  </button>
+                  {coverUrls.length > 1 && (
+                    <div className="book-metadata-carousel">
+                      <button
+                        type="button"
+                        className="ghostButton"
+                        disabled={coverIndex === 0}
+                        onClick={() => setCoverIndex((prev) => Math.max(0, prev - 1))}
+                      >
+                        上一张
+                      </button>
+                      <div className="book-metadata-carousel-indicators">
+                        {coverUrls.map((url, index) => (
+                          <button
+                            key={`${url}-${index}`}
+                            type="button"
+                            className={`book-metadata-carousel-dot ${index === coverIndex ? 'active' : ''}`}
+                            onClick={() => setCoverIndex(index)}
+                            aria-label={`切换到第${index + 1}张`}
+                          />
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className="ghostButton"
+                        disabled={coverIndex >= coverUrls.length - 1}
+                        onClick={() => setCoverIndex((prev) => Math.min(coverUrls.length - 1, prev + 1))}
+                      >
+                        下一张
+                      </button>
+                    </div>
+                  )}
+                  {coverUrls.length > 1 && (
+                    <div className="small muted">第 {coverIndex + 1} / {coverUrls.length} 张</div>
+                  )}
                 </div>
               ) : (
                 <div className="cover-placeholder">暂无封面</div>
@@ -2290,6 +2341,38 @@ export function NewReviewPage() {
 
       {viewer && (
         <AssetViewerModal state={viewer} onClose={() => setViewer(null)} onChanged={handleViewerChanged} disabledReason={decisionDisabledReason} />
+      )}
+      {coverViewerIndex != null && coverUrls[coverViewerIndex] && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="image-viewer-card">
+            <div className="image-viewer-header">
+              <span>封面预览</span>
+              <button type="button" className="btn btn-ghost" onClick={() => setCoverViewerIndex(null)}>关闭</button>
+            </div>
+            <img className="image-viewer-image" src={coverUrls[coverViewerIndex]} alt={`封面${coverViewerIndex + 1}`} />
+            {coverUrls.length > 1 && (
+              <div className="image-viewer-controls">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={coverViewerIndex === 0}
+                  onClick={() => setCoverViewerIndex((prev) => (prev == null ? 0 : Math.max(0, prev - 1)))}
+                >
+                  上一张
+                </button>
+                <div className="small muted">第 {coverViewerIndex + 1} / {coverUrls.length} 张</div>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={coverViewerIndex >= coverUrls.length - 1}
+                  onClick={() => setCoverViewerIndex((prev) => (prev == null ? 0 : Math.min(coverUrls.length - 1, prev + 1)))}
+                >
+                  下一张
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   )
