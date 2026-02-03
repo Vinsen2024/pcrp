@@ -1801,6 +1801,10 @@ export function NewReviewPage() {
     return createMockAssets(bookId, taskId)
   }, [bookAssets, bookId, taskAssets, taskId])
   const coverAsset = useMemo(() => getCoverAsset(taskAssets, bookAssets, mockAssets), [bookAssets, mockAssets, taskAssets])
+  const coverUrl = useMemo(() => {
+    const url = task?.book?.coverUrl
+    return typeof url === 'string' && url.trim() ? url.trim() : ''
+  }, [task?.book?.coverUrl])
   const mockContentAssets = useMemo(() => filterContentAssets(mockAssets), [mockAssets])
   const bookRecord = useMemo(() => (task?.book ? (task.book as Record<string, unknown>) : {}), [task?.book])
   const titleText = useMemo(() => formatBookTitle(bookRecord), [bookRecord])
@@ -2209,6 +2213,10 @@ export function NewReviewPage() {
                 <button className="cover-thumb" onClick={() => openViewer(coverAsset)}>
                   <img src={resolveAssetUrl(coverAsset.url)} alt="封面" />
                 </button>
+              ) : coverUrl ? (
+                <div className="cover-thumb">
+                  <img src={coverUrl} alt="封面" />
+                </div>
               ) : (
                 <div className="cover-placeholder">暂无封面</div>
               )}
