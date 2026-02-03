@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode.react'
-import { useLocation, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiUpload } from '../../../api/client'
 import { useEntitlements } from '../../../hooks/useEntitlements'
 import type {
@@ -10,6 +10,7 @@ import type {
   BookAssetType,
   NormalizedBbox,
   RiskFact,
+  RiskFactLevel,
   ReviewDecisionEventItem,
   ReviewDecision,
   ReviewDecisionHistoryItem,
@@ -444,9 +445,10 @@ type UploadPanelProps = {
   bookId: string
   onUploaded: () => Promise<void> | void
   disabledReason?: string | null
+  existingAssetUrls?: string[]
 }
 
-function UploadPanel({ taskId, bookId, onUploaded, disabledReason }: UploadPanelProps) {
+function UploadPanel({ taskId, bookId, onUploaded, disabledReason, existingAssetUrls = [] }: UploadPanelProps) {
   const [session, setSession] = useState<UploadSessionResp | null>(null)
   const [sessionErr, setSessionErr] = useState<string | null>(null)
   const [role, setRole] = useState<BookAssetRole>('CONTENT')
@@ -550,6 +552,7 @@ function UploadPanel({ taskId, bookId, onUploaded, disabledReason }: UploadPanel
           bookId={bookId}
           role={role}
           type={type}
+          existingAssetUrls={existingAssetUrls}
           onClose={() => setQrOpen(false)}
           onUploaded={onUploaded}
         />
@@ -564,13 +567,19 @@ type QrUploadModalProps = {
   bookId: string
   role: BookAssetRole
   type: BookAssetType
+  existingAssetUrls?: string[]
   onClose: () => void
   onUploaded: () => Promise<void> | void
 }
 
-function QrUploadModal({ session, taskId, bookId, role, type, onClose, onUploaded }: QrUploadModalProps) {
+function QrUploadModal({ session, taskId, bookId, role, type, existingAssetUrls = [], onClose, onUploaded }: QrUploadModalProps) {
   const [files, setFiles] = useState<{ id: number; url: string }[]>([])
   const processedIdsRef = useRef<Set<number>>(new Set())
+  const existingUrlsRef = useRef<Set<string>>(new Set(existingAssetUrls))
+
+  useEffect(() => {
+    existingUrlsRef.current = new Set(existingAssetUrls)
+  }, [existingAssetUrls])
 
   const loadFiles = useCallback(async () => {
     const list = await apiGet<{ id: number; url: string }[]>(`/api/upload-sessions/${session.sessionId}/files`)
@@ -586,6 +595,7 @@ function QrUploadModal({ session, taskId, bookId, role, type, onClose, onUploade
       for (let index = 0; index < list.length; index += 1) {
         const file = list[index]
         if (processedIdsRef.current.has(file.id)) continue
+        if (existingUrlsRef.current.has(file.url)) continue
         processedIdsRef.current.add(file.id)
         await apiPost(`/api/books/${bookId}/assets`, {
           taskId,
@@ -594,6 +604,7 @@ function QrUploadModal({ session, taskId, bookId, role, type, onClose, onUploade
           source: 'QR_UPLOAD',
           url: file.url,
         })
+        existingUrlsRef.current.add(file.url)
         await onUploaded()
       }
     }
@@ -937,6 +948,15 @@ function AssetViewerModal({ state, onClose, onChanged, disabledReason }: AssetVi
     await onChanged()
   }, [asset.id, isDisabled, isMock, onChanged, taskIdQuery])
 
+  const handleDeleteAsset = useCallback(async () => {
+    if (isMock || isDisabled) return
+    const confirmed = window.confirm('确认删除当前图片吗？删除后不可恢复。')
+    if (!confirmed) return
+    await apiDelete(`/api/assets/${asset.id}${taskIdQuery}`)
+    await onChanged()
+    onClose()
+  }, [asset.id, isDisabled, isMock, onChanged, onClose, taskIdQuery])
+
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true">
       <div className="modal-card modal-card-large">
@@ -948,6 +968,9 @@ function AssetViewerModal({ state, onClose, onChanged, disabledReason }: AssetVi
             </button>
             <button className="btn btn-secondary" disabled={Boolean(isMock) || isDisabled} title={effectiveDisabledReason || ''} onClick={() => runRecognition('VISION')}>
               运行识别
+            </button>
+            <button className="btn btn-secondary" disabled={Boolean(isMock) || isDisabled} title={effectiveDisabledReason || ''} onClick={handleDeleteAsset}>
+              删除图片
             </button>
             <button className="btn btn-ghost" onClick={onClose}>关闭</button>
           </div>
@@ -1516,6 +1539,7 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
 }
 
 export function NewReviewPage() {
+  const navigate = useNavigate()
   const { taskId: rawTaskId } = useParams()
   const query = useQuery()
   const taskId = Number(rawTaskId)
@@ -1545,6 +1569,16 @@ export function NewReviewPage() {
   const [platformScanErr, setPlatformScanErr] = useState<string | null>(null)
   const [platformScanLoading, setPlatformScanLoading] = useState(false)
   const [machineReviewTab, setMachineReviewTab] = useState<MachineReviewTab>('SELF')
+  const [manualRiskCategory, setManualRiskCategory] = useState<'TERM' | 'ENTITY' | 'THEME'>('TERM')
+  const [manualRiskTerm, setManualRiskTerm] = useState('')
+  const [manualRiskLevel, setManualRiskLevel] = useState<RiskFactLevel>('MEDIUM')
+  const [manualRiskNote, setManualRiskNote] = useState('')
+  const [manualRiskLoading, setManualRiskLoading] = useState(false)
+  const [editingRiskId, setEditingRiskId] = useState<string | null>(null)
+  const [editingRiskCategory, setEditingRiskCategory] = useState<'TERM' | 'ENTITY' | 'THEME'>('TERM')
+  const [editingRiskTerm, setEditingRiskTerm] = useState('')
+  const [editingRiskLevel, setEditingRiskLevel] = useState<RiskFactLevel>('MEDIUM')
+  const [editingRiskNote, setEditingRiskNote] = useState('')
 
   const bookIdFromQuery = query.get('bookId')
   const bookId = task?.isbn || bookIdFromQuery || ''
@@ -1579,7 +1613,7 @@ export function NewReviewPage() {
       const taskResp = await apiGet<AssetsResponse>(`/api/books/${bookId}/assets?taskId=${taskId}`)
       setTaskAssets(taskResp.assets)
       setAssetsErr(null)
-      if (taskResp.assets.length === 0) {
+      if (filterContentAssets(taskResp.assets).length === 0) {
         const bookResp = await apiGet<AssetsResponse>(`/api/books/${bookId}/assets`)
         setBookAssets(bookResp.assets)
       } else {
@@ -1800,6 +1834,21 @@ export function NewReviewPage() {
     return createMockAssets(bookId, taskId)
   }, [bookAssets, bookId, taskAssets, taskId])
   const coverAsset = useMemo(() => getCoverAsset(taskAssets, bookAssets, mockAssets), [bookAssets, mockAssets, taskAssets])
+  const coverUrl = useMemo(() => {
+    const url = task?.book?.coverUrl
+    return typeof url === 'string' && url.trim() ? url.trim() : ''
+  }, [task?.book?.coverUrl])
+  const coverUrls = useMemo(() => {
+    const urls = task?.book?.coverUrls
+    if (Array.isArray(urls) && urls.length > 0) {
+      return urls
+        .map((item) => (typeof item === 'string' ? item.trim() : ''))
+        .filter(Boolean)
+    }
+    return coverUrl ? [coverUrl] : []
+  }, [coverUrl, task?.book?.coverUrls])
+  const [coverIndex, setCoverIndex] = useState(0)
+  const [coverViewerIndex, setCoverViewerIndex] = useState<number | null>(null)
   const mockContentAssets = useMemo(() => filterContentAssets(mockAssets), [mockAssets])
   const bookRecord = useMemo(() => (task?.book ? (task.book as Record<string, unknown>) : {}), [task?.book])
   const titleText = useMemo(() => formatBookTitle(bookRecord), [bookRecord])
@@ -1826,6 +1875,10 @@ export function NewReviewPage() {
   const priceText = useMemo(() => getBookValue(bookRecord, ['price', 'pricing', 'listPrice']), [bookRecord])
 
   const imageFacts = useMemo(() => riskFacts.filter((fact) => fact.type === 'IMAGE'), [riskFacts])
+  const manualRiskFacts = useMemo(
+    () => riskFacts.filter((fact) => fact.source === 'HUMAN' && fact.type === 'TEXT'),
+    [riskFacts],
+  )
   const metadataHits = useMemo(() => scanHits.filter((hit) => isMetadataHit(hit)), [scanHits])
   const textHits = useMemo(() => scanHits.filter((hit) => !isListSignal(hit) && !isMetadataHit(hit)), [scanHits])
 
@@ -1909,6 +1962,10 @@ export function NewReviewPage() {
   const openViewer = useCallback((asset: BookAsset, isMock?: boolean) => {
     setViewer({ asset, isMock })
   }, [])
+
+  useEffect(() => {
+    setCoverIndex(0)
+  }, [coverUrls.length])
 
   const handleViewerChanged = useCallback(async () => {
     await reloadAll()
@@ -2154,6 +2211,119 @@ export function NewReviewPage() {
     </section>
   )
 
+  const renderMetaRow = (label: string, value: string, suffix?: React.ReactNode) => (
+    <div className="meta-row">
+      <span className="meta-label">{label}：</span>
+      <span className="meta-value">
+        {value}
+        {suffix}
+      </span>
+    </div>
+  )
+
+  const normalizeMetaValue = (value?: string | null) => {
+    if (value == null) return ''
+    const text = String(value).trim()
+    return text
+  }
+
+  const versionFieldRows = useMemo(
+    () => [
+      { label: '装帧', value: normalizeMetaValue(bindingText || task?.book?.binding) },
+      { label: '版次', value: normalizeMetaValue(editionText) },
+      { label: '页数', value: normalizeMetaValue(pagesText) },
+      { label: '尺寸', value: normalizeMetaValue(sizeText) },
+      { label: '重量', value: normalizeMetaValue(weightText) },
+      { label: '定价', value: normalizeMetaValue(priceText) },
+    ],
+    [bindingText, editionText, pagesText, priceText, sizeText, task?.book?.binding, weightText],
+  )
+
+  const handleAddManualRisk = useCallback(async () => {
+    if (!bookId || !Number.isFinite(taskId)) return
+    const term = manualRiskTerm.trim()
+    if (!term) {
+      window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '请填写敏感要素', variant: 'error' } }))
+      return
+    }
+    setManualRiskLoading(true)
+    try {
+      await apiPost(`/api/books/${bookId}/risk-facts`, {
+        taskId,
+        category: manualRiskCategory,
+        termMain: term,
+        level: manualRiskLevel,
+        note: manualRiskNote.trim(),
+      })
+      setManualRiskTerm('')
+      setManualRiskNote('')
+      await reloadRiskFacts()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '新增敏感信息失败'
+      window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant: 'error' } }))
+    } finally {
+      setManualRiskLoading(false)
+    }
+  }, [bookId, manualRiskCategory, manualRiskLevel, manualRiskNote, manualRiskTerm, reloadRiskFacts, taskId])
+
+  const startEditManualRisk = useCallback((fact: RiskFact) => {
+    const category = (fact.evidenceJson?.category as 'TERM' | 'ENTITY' | 'THEME') || 'TERM'
+    setEditingRiskId(fact.id)
+    setEditingRiskCategory(category)
+    setEditingRiskTerm(fact.termMain || '')
+    setEditingRiskLevel((fact.level as RiskFactLevel) || 'MEDIUM')
+    setEditingRiskNote(fact.evidenceJson?.note || '')
+  }, [])
+
+  const cancelEditManualRisk = useCallback(() => {
+    setEditingRiskId(null)
+    setEditingRiskTerm('')
+    setEditingRiskNote('')
+  }, [])
+
+  const saveEditManualRisk = useCallback(async () => {
+    if (!bookId || !Number.isFinite(taskId) || !editingRiskId) return
+    const term = editingRiskTerm.trim()
+    if (!term) {
+      window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '请填写敏感要素', variant: 'error' } }))
+      return
+    }
+    setManualRiskLoading(true)
+    try {
+      await apiPatch(`/api/books/${bookId}/risk-facts/${editingRiskId}`, {
+        taskId,
+        category: editingRiskCategory,
+        termMain: term,
+        level: editingRiskLevel,
+        note: editingRiskNote.trim(),
+      })
+      cancelEditManualRisk()
+      await reloadRiskFacts()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '修改敏感信息失败'
+      window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant: 'error' } }))
+    } finally {
+      setManualRiskLoading(false)
+    }
+  }, [bookId, cancelEditManualRisk, editingRiskCategory, editingRiskId, editingRiskLevel, editingRiskNote, editingRiskTerm, reloadRiskFacts, taskId])
+
+  const deleteManualRisk = useCallback(async (fact: RiskFact) => {
+    if (!bookId || !Number.isFinite(taskId)) return
+    const confirmed = window.confirm('确认删除该敏感信息吗？删除后会保留记录。')
+    if (!confirmed) return
+    setManualRiskLoading(true)
+    try {
+      await apiDelete(`/api/books/${bookId}/risk-facts/${fact.id}?taskId=${taskId}`)
+      if (editingRiskId === fact.id) cancelEditManualRisk()
+      await reloadRiskFacts()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '删除敏感信息失败'
+      window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant: 'error' } }))
+    } finally {
+      setManualRiskLoading(false)
+    }
+  }, [bookId, cancelEditManualRisk, editingRiskId, reloadRiskFacts, taskId])
+
   return (
     <div className="review-new-page">
       <div className="review-new-header">
@@ -2161,7 +2331,12 @@ export function NewReviewPage() {
           <div className="page-title">风险评估</div>
           <div className="small">任务 #{Number.isFinite(taskId) ? taskId : '未知'} / ISBN: {bookId || '未解析'}</div>
         </div>
-        {taskErr && <div className="page-error small">{taskErr}</div>}
+        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+          {taskErr && <div className="page-error small">{taskErr}</div>}
+          <button className="ghostButton" onClick={() => navigate('/app/order/pending')}>
+            返回
+          </button>
+        </div>
       </div>
 
       <div className="review-new-layout">
@@ -2175,6 +2350,46 @@ export function NewReviewPage() {
                 <button className="cover-thumb" onClick={() => openViewer(coverAsset)}>
                   <img src={resolveAssetUrl(coverAsset.url)} alt="封面" />
                 </button>
+              ) : coverUrls.length > 0 ? (
+                <div className="cover-carousel">
+                  <button className="cover-thumb" onClick={() => setCoverViewerIndex(coverIndex)}>
+                    <img src={coverUrls[coverIndex]} alt="封面" />
+                  </button>
+                  {coverUrls.length > 1 && (
+                    <div className="book-metadata-carousel">
+                      <button
+                        type="button"
+                        className="ghostButton"
+                        disabled={coverIndex === 0}
+                        onClick={() => setCoverIndex((prev) => Math.max(0, prev - 1))}
+                      >
+                        上一张
+                      </button>
+                      <div className="book-metadata-carousel-indicators">
+                        {coverUrls.map((url, index) => (
+                          <button
+                            key={`${url}-${index}`}
+                            type="button"
+                            className={`book-metadata-carousel-dot ${index === coverIndex ? 'active' : ''}`}
+                            onClick={() => setCoverIndex(index)}
+                            aria-label={`切换到第${index + 1}张`}
+                          />
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className="ghostButton"
+                        disabled={coverIndex >= coverUrls.length - 1}
+                        onClick={() => setCoverIndex((prev) => Math.min(coverUrls.length - 1, prev + 1))}
+                      >
+                        下一张
+                      </button>
+                    </div>
+                  )}
+                  {coverUrls.length > 1 && (
+                    <div className="small muted">第 {coverIndex + 1} / {coverUrls.length} 张</div>
+                  )}
+                </div>
               ) : (
                 <div className="cover-placeholder">暂无封面</div>
               )}
@@ -2182,27 +2397,19 @@ export function NewReviewPage() {
             <div className="metadata-info">
               <div className="metadata-title">{titleText}</div>
               <div className="metadata-contributors">
-                {authorText && (
-                  <div className="meta-value">
-                    作者：{authorText}
-                    {renderFieldRiskIcon(authorFieldHits)}
-                  </div>
-                )}
-                {editorText && <div className="meta-value">编者：{editorText}</div>}
-                {translatorText && <div className="meta-value">译者：{translatorText}</div>}
+                {authorText && renderMetaRow('作者', authorText, renderFieldRiskIcon(authorFieldHits))}
+                {editorText && renderMetaRow('编者', editorText)}
+                {translatorText && renderMetaRow('译者', translatorText)}
               </div>
               <div className="metadata-grid" style={{ marginTop: 8 }}>
-                <div className="meta-value">
-                  出版社：{task?.book?.publisher || '—'}
-                  {renderFieldRiskIcon(publisherFieldHits)}
-                </div>
-                <div className="meta-value">出版时间：{task?.book?.publishDate || '—'}</div>
-                <div className="meta-value">语种：{languageText || '—'}</div>
-                <div className="meta-value">出版国别/地区：{publishCountryText || '—'}</div>
-                <div className="meta-value">分类：{categoryText || '—'}</div>
-                <div className="meta-value">主题词：{subjectText || '—'}</div>
-                <div className="meta-value">目标读者/年龄段：{audienceText || '—'}</div>
-                <div className="meta-value">ISBN：{bookId || '—'}</div>
+                {renderMetaRow('出版社', task?.book?.publisher || '—', renderFieldRiskIcon(publisherFieldHits))}
+                {renderMetaRow('出版时间', task?.book?.publishDate || '—')}
+                {renderMetaRow('语种', languageText || '—')}
+                {renderMetaRow('出版国别/地区', publishCountryText || '—')}
+                {renderMetaRow('分类', categoryText || '—')}
+                {renderMetaRow('主题词', subjectText || '—')}
+                {renderMetaRow('目标读者/年龄段', audienceText || '—')}
+                {renderMetaRow('ISBN', bookId || '—')}
               </div>
               <div className="small metadata-tip">封面被视为元数据的一部分（role=METADATA,type=COVER）。</div>
             </div>
@@ -2218,50 +2425,156 @@ export function NewReviewPage() {
               <div className="metadata-text-block">
                 <div className="meta-label">版本信息</div>
                 <div className="metadata-grid" style={{ marginTop: 8 }}>
-                  <div>
-                    <div className="meta-label">装帧</div>
-                    <div className="meta-value">{bindingText || task?.book?.binding || '—'}</div>
-                  </div>
-                  <div>
-                    <div className="meta-label">版次</div>
-                    <div className="meta-value">{editionText || '—'}</div>
-                  </div>
-                  <div>
-                    <div className="meta-label">页数</div>
-                    <div className="meta-value">{pagesText || '—'}</div>
-                  </div>
-                  <div>
-                    <div className="meta-label">尺寸</div>
-                    <div className="meta-value">{sizeText || '—'}</div>
-                  </div>
-                  <div>
-                    <div className="meta-label">重量</div>
-                    <div className="meta-value">{weightText || '—'}</div>
-                  </div>
-                  <div>
-                    <div className="meta-label">定价</div>
-                    <div className="meta-value">{priceText || '—'}</div>
-                  </div>
+                  {versionFieldRows
+                    .filter((row) => row.value)
+                    .map((row) => (
+                      <div key={row.label}>{renderMetaRow(row.label, row.value)}</div>
+                    ))}
+                  {versionFieldRows.every((row) => !row.value) && (
+                    <div className="small muted">暂无版本信息。</div>
+                  )}
                 </div>
               </div>
             </div>
           </section>
 
+          <section className="review-section">
+            <div className="section-title">人工添加敏感信息</div>
+            {manualRiskFacts.length === 0 && <div className="small muted">暂无人工添加的敏感信息。</div>}
+            {manualRiskFacts.length > 0 && (
+              <div className="profile-list">
+                {manualRiskFacts.map((fact) => {
+                  const category = (fact.evidenceJson?.category as string) || 'TERM'
+                  const categoryLabel = category === 'ENTITY' ? '敏感主体' : category === 'THEME' ? '敏感主题' : '敏感词'
+                  const isEditing = editingRiskId === fact.id
+                  return (
+                    <div key={fact.id} className="profile-item">
+                      {isEditing ? (
+                        <div className="manual-risk-edit">
+                          <div className="manual-risk-edit-row">
+                            <select
+                              className="select"
+                              value={editingRiskCategory}
+                              onChange={(e) => setEditingRiskCategory(e.target.value as 'TERM' | 'ENTITY' | 'THEME')}
+                            >
+                              <option value="TERM">敏感词</option>
+                              <option value="ENTITY">敏感主体</option>
+                              <option value="THEME">敏感主题</option>
+                            </select>
+                            <select
+                              className="select"
+                              value={editingRiskLevel}
+                              onChange={(e) => setEditingRiskLevel(e.target.value as RiskFactLevel)}
+                            >
+                              <option value="LOW">低</option>
+                              <option value="MEDIUM">中</option>
+                              <option value="HIGH">高</option>
+                            </select>
+                            <input
+                              className="input"
+                              value={editingRiskTerm}
+                              onChange={(e) => setEditingRiskTerm(e.target.value)}
+                              placeholder="敏感要素内容"
+                            />
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={editingRiskNote}
+                            onChange={(e) => setEditingRiskNote(e.target.value)}
+                            placeholder="备注（可选）"
+                          />
+                          <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+                            <button className="btn btn-secondary" type="button" onClick={cancelEditManualRisk}>取消</button>
+                            <button className="btn btn-primary" type="button" onClick={saveEditManualRisk} disabled={manualRiskLoading}>
+                              保存
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="profile-item-title">{categoryLabel} · {fact.termMain || '未命名'}</div>
+                          <div className="small">
+                            等级：{fact.level || '未标注'}
+                            {fact.evidenceJson?.note ? ` · 备注：${fact.evidenceJson.note}` : ''}
+                          </div>
+                          <div className="small muted">
+                            添加人：{fact.createdBy ?? '—'} · 添加时间：{formatDateTime(fact.createdAt)}
+                          </div>
+                          <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+                            <button className="btn btn-ghost" type="button" onClick={() => startEditManualRisk(fact)}>编辑</button>
+                            <button className="btn btn-ghost" type="button" onClick={() => deleteManualRisk(fact)}>删除</button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+
           {renderMachineReviewTabs()}
         </main>
 
-        <aside className="review-new-side">
+        <aside className="review-new-side review-new-side-sticky">
           <section className="review-section">
             <div className="section-title">图片资产（CONTENT / EVIDENCE）</div>
             {displayAssets.length === 0 && mockContentAssets.length > 0 && (
               <div className="alert alert-info">Mock Data：当前环境注入了示例图片资产与标注。</div>
             )}
             {Number.isFinite(taskId) && bookId && (
-              <UploadPanel taskId={taskId} bookId={bookId} onUploaded={reloadAll} disabledReason={decisionDisabledReason} />
+              <UploadPanel
+                taskId={taskId}
+                bookId={bookId}
+                onUploaded={reloadAll}
+                disabledReason={decisionDisabledReason}
+                existingAssetUrls={[...taskAssets, ...bookAssets].map((asset) => asset.url)}
+              />
             )}
             {assetsErr && <div className="small page-error">{assetsErr}</div>}
             {loadingAssets && <div className="small">加载中…</div>}
             <AssetsPanel assets={displayAssets} mockAssets={mockContentAssets} onOpen={openViewer} />
+          </section>
+
+          <section className="review-section">
+            <div className="section-title">补充敏感信息</div>
+            <div className="manual-risk-form">
+              <div className="manual-risk-form-row">
+                <select
+                  className="select"
+                  value={manualRiskCategory}
+                  onChange={(e) => setManualRiskCategory(e.target.value as 'TERM' | 'ENTITY' | 'THEME')}
+                >
+                  <option value="TERM">敏感词</option>
+                  <option value="ENTITY">敏感主体</option>
+                  <option value="THEME">敏感主题</option>
+                </select>
+                <select
+                  className="select"
+                  value={manualRiskLevel}
+                  onChange={(e) => setManualRiskLevel(e.target.value as RiskFactLevel)}
+                >
+                  <option value="LOW">低</option>
+                  <option value="MEDIUM">中</option>
+                  <option value="HIGH">高</option>
+                </select>
+              </div>
+              <input
+                className="input"
+                value={manualRiskTerm}
+                onChange={(e) => setManualRiskTerm(e.target.value)}
+                placeholder="输入敏感要素"
+              />
+              <textarea
+                rows={2}
+                value={manualRiskNote}
+                onChange={(e) => setManualRiskNote(e.target.value)}
+                placeholder="备注（可选）"
+              />
+              <button className="btn btn-primary" type="button" onClick={handleAddManualRisk} disabled={manualRiskLoading}>
+                {manualRiskLoading ? '保存中…' : '添加敏感信息'}
+              </button>
+            </div>
           </section>
 
           {Number.isFinite(taskId) && (
@@ -2272,6 +2585,38 @@ export function NewReviewPage() {
 
       {viewer && (
         <AssetViewerModal state={viewer} onClose={() => setViewer(null)} onChanged={handleViewerChanged} disabledReason={decisionDisabledReason} />
+      )}
+      {coverViewerIndex != null && coverUrls[coverViewerIndex] && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="image-viewer-card">
+            <div className="image-viewer-header">
+              <span>封面预览</span>
+              <button type="button" className="btn btn-ghost" onClick={() => setCoverViewerIndex(null)}>关闭</button>
+            </div>
+            <img className="image-viewer-image" src={coverUrls[coverViewerIndex]} alt={`封面${coverViewerIndex + 1}`} />
+            {coverUrls.length > 1 && (
+              <div className="image-viewer-controls">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={coverViewerIndex === 0}
+                  onClick={() => setCoverViewerIndex((prev) => (prev == null ? 0 : Math.max(0, prev - 1)))}
+                >
+                  上一张
+                </button>
+                <div className="small muted">第 {coverViewerIndex + 1} / {coverUrls.length} 张</div>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={coverViewerIndex >= coverUrls.length - 1}
+                  onClick={() => setCoverViewerIndex((prev) => (prev == null ? 0 : Math.min(coverUrls.length - 1, prev + 1)))}
+                >
+                  下一张
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   )

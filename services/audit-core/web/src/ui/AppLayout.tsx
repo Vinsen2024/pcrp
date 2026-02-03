@@ -149,7 +149,7 @@ export function AppLayout() {
           <span className="navSub">统计数据</span>
         </NavLink>
 
-        <NavLink to="/app/order" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+        <NavLink to="/app/order/pending" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
           <span className="navTitle">审读任务</span>
           <span className="navSub">待审任务入口</span>
         </NavLink>

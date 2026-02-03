@@ -16,8 +16,14 @@ export function createRiskFactRepo(prisma) {
         orderBy: { createdAt: "desc" },
       });
     },
+    async findRiskFactById({ id }) {
+      return prisma.riskFact.findUnique({ where: { id } });
+    },
     async createRiskFact({ data }) {
       return prisma.riskFact.create({ data });
+    },
+    async updateRiskFact({ id, data }) {
+      return prisma.riskFact.update({ where: { id }, data });
     },
   };
 }

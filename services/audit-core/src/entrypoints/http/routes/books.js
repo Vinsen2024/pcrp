@@ -4,6 +4,9 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { listBookAssets } from "../../../application/use-cases/assets/listBookAssets.js";
 import { createBookAsset } from "../../../application/use-cases/assets/createBookAsset.js";
 import { listRiskFacts } from "../../../application/use-cases/assets/listRiskFacts.js";
+import { createManualRiskFact } from "../../../application/use-cases/assets/createManualRiskFact.js";
+import { updateManualRiskFact } from "../../../application/use-cases/assets/updateManualRiskFact.js";
+import { deleteManualRiskFact } from "../../../application/use-cases/assets/deleteManualRiskFact.js";
 import { getBookDecision } from "../../../application/use-cases/reviewDecisions/getBookDecision.js";
 import { listDecisionEvents } from "../../../application/use-cases/books/listDecisionEvents.js";
 
@@ -37,6 +40,30 @@ router.post("/:bookId/assets", asyncHandler(async (req, res) => {
 router.get("/:bookId/risk-facts", asyncHandler(async (req, res) => {
   const deps = req.deps;
   const payload = await listRiskFacts({ deps, req });
+  if (payload?.body?.error) return res.status(payload.status).json(payload.body);
+  return res.json(payload);
+}));
+
+// POST /api/books/:bookId/risk-facts
+router.post("/:bookId/risk-facts", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await createManualRiskFact({ deps, req });
+  if (payload?.body?.error) return res.status(payload.status).json(payload.body);
+  return res.json(payload);
+}));
+
+// PATCH /api/books/:bookId/risk-facts/:riskFactId
+router.patch("/:bookId/risk-facts/:riskFactId", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await updateManualRiskFact({ deps, req });
+  if (payload?.body?.error) return res.status(payload.status).json(payload.body);
+  return res.json(payload);
+}));
+
+// DELETE /api/books/:bookId/risk-facts/:riskFactId
+router.delete("/:bookId/risk-facts/:riskFactId", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await deleteManualRiskFact({ deps, req });
   if (payload?.body?.error) return res.status(payload.status).json(payload.body);
   return res.json(payload);
 }));
