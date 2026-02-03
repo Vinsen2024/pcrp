@@ -221,6 +221,13 @@ mark{background:#FEF08A;color:#7C2D12;padding:0 2px;border-radius:4px}
 .book-metadata-detail-body{display:flex;flex-direction:column;gap:12px}
 .book-metadata-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 .book-metadata-detail-field{display:flex;flex-direction:column;gap:6px}
+.book-metadata-upload-row{display:flex;flex-direction:column;gap:8px;width:100%}
+.book-metadata-url-input{display:flex;gap:8px;width:100%}
+.book-metadata-url-input input{flex:1}
+.book-metadata-image-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px;width:100%}
+.book-metadata-thumb{border:1px solid var(--border);border-radius:10px;overflow:hidden;padding:0;background:#fff;cursor:pointer}
+.book-metadata-thumb.active{border-color:#2563EB;box-shadow:0 0 0 2px rgba(37,99,235,.2)}
+.book-metadata-thumb img{width:100%;height:100%;aspect-ratio:3/4;object-fit:cover;display:block}
 @media (max-width: 900px){.book-metadata-detail{grid-template-columns:1fr}}
 .badge-success{background:#ECFDF3;border-color:#ABEFC6;color:#067647}
 .badge-warn{background:#FFF7ED;border-color:#FED7AA;color:#9A3412}
