@@ -1,7 +1,7 @@
 import {
   consumeDecisionIfNeeded,
   resolveReusablePassForeverDecision,
-} from "../services/reviewDecisionService.js";
+} from "../../services/reviewDecisionService.js";
 
 const ALLOWED_TASK_TYPES = ["ORDER", "PHYSICAL"];
 const ALLOWED_SOURCES = ["RBS", "ERP", "PHYSICAL"];
