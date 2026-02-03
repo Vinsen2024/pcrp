@@ -13,6 +13,7 @@ export type BookItem = {
   status: BookStatus
   updatedAt: string
   summary: string
+  coverUrls?: string[]
 }
 
 export type FieldConfig = {
@@ -49,6 +50,11 @@ const initialData: BookItem[] = [
     status: '在售',
     updatedAt: '2024-08-18 10:30',
     summary: `本书围绕平台型业务的战略定位、用户增长与生态治理展开，系统拆解平台从0到1的搭建路径，并结合真实案例讲述如何在多方参与者之间建立价值交换与治理机制。内容包含产品规划、数据指标、运营策略、风控设计与协作流程等模块，配套实操方法与复盘清单，适合希望建立平台化思维与落地方法的产品与运营人员。书中补充了平台常见失败模式的诊断清单、角色协同的沟通模板以及指标看板的搭建思路，帮助读者在真实业务环境中快速落地并持续迭代。此外还提供跨部门协作的会议纪要范式与关键指标监控清单，便于团队建立稳定的增长节奏与治理反馈机制。`,
+    coverUrls: [
+      'https://images.unsplash.com/photo-1524995997946-a1c2e315a42f?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1524578271613-d550eacf6090?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1528207776546-365bb710ee93?auto=format&fit=crop&w=900&q=80',
+    ],
   },
   {
     id: 2,
@@ -60,6 +66,10 @@ const initialData: BookItem[] = [
     status: '在售',
     updatedAt: '2024-08-16 09:12',
     summary: `一封封穿越时空的书信串起主人公在海边城市的成长轨迹。故事从一场旧宅修缮开始，逐步揭开家族与城市共同经历的变迁。作者以细腻的语言描绘街巷、码头与潮汐的记忆，同时通过人物的抉择呈现勇气与遗憾。全书兼具情感张力与时代气息，适合喜欢城市文学与成长叙事的读者。附录收录若干城市旧影与作者写作手记，让读者更直观地感受城市纹理与人物心境的交错。书末还补充了人物年表与地理索引，帮助读者把握时间线与场景流转。`,
+    coverUrls: [
+      'https://images.unsplash.com/photo-1455885666463-4ef2b4b9b551?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1481627834876-b7833e8f5570?auto=format&fit=crop&w=900&q=80',
+    ],
   },
   {
     id: 3,
@@ -71,6 +81,7 @@ const initialData: BookItem[] = [
     status: '停售',
     updatedAt: '2024-08-14 16:45',
     summary: `本书以探险队的故事结构讲解基础科学概念，从天空与气象、地质与海洋到能源与材料，设置了多个孩子视角的实验与观察任务。每一章配有图解、实验步骤与安全提示，帮助小读者建立科学思维与动手能力。文字浅显易懂，适合亲子共读或课堂延伸阅读，激发对自然世界的好奇心。书末还提供科学小词典与延伸阅读清单，鼓励孩子继续探索并记录自己的观察日记。附加的“安全实验指南”帮助家长更好地陪伴孩子完成实验。`,
+    coverUrls: ['https://images.unsplash.com/photo-1481627834876-b7833e8f5570?auto=format&fit=crop&w=900&q=80'],
   },
   {
     id: 4,
@@ -224,6 +235,7 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
   const pageSize = 4
   const [editing, setEditing] = useState(false)
   const [editDraft, setEditDraft] = useState<BookItem | null>(rows[0] ?? null)
+  const [detailImageIndex, setDetailImageIndex] = useState(0)
   const [fields, setFields] = useState<FieldConfig[]>(() => loadState(storageKey).fields)
   const [newField, setNewField] = useState<FieldConfig>({
     field: '',
@@ -245,6 +257,7 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
     status: '在售',
     updatedAt: nowString(),
     summary: '',
+    coverUrls: [],
   })
   const [importResult, setImportResult] = useState<ImportResult | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -257,6 +270,22 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
     () => rows.find((item) => item.id === selectedId) ?? null,
     [rows, selectedId],
   )
+
+  const detailFields = useMemo(
+    () => [
+      { label: 'ISBN', value: selected?.isbn ?? '', editable: false, key: 'isbn' },
+      { label: '图书名称', value: selected?.title ?? '', editable: true, key: 'title' },
+      { label: '图书分类', value: selected?.category ?? '', editable: true, key: 'category' },
+      { label: '作者', value: selected?.author ?? '', editable: true, key: 'author' },
+      { label: '出版社', value: selected?.publisher ?? '', editable: true, key: 'publisher' },
+      { label: '状态', value: selected?.status ?? '', editable: true, key: 'status' },
+      { label: '最近更新', value: selected?.updatedAt ?? '', editable: false, key: 'updatedAt' },
+    ],
+    [selected],
+  )
+
+  const detailImages = useMemo(() => selected?.coverUrls?.filter(Boolean) ?? [], [selected?.coverUrls])
+  const activeDetailImage = detailImages[detailImageIndex] || ''
 
   const filteredRows = useMemo(() => {
     return rows.filter((item) => (
@@ -325,6 +354,7 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
     setDetailOpen(true)
     setEditing(false)
     setEditDraft(null)
+    setDetailImageIndex(0)
     resetMessage()
   }
 
@@ -373,6 +403,7 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
       status: '在售',
       updatedAt: nowString(),
       summary: '',
+      coverUrls: [],
     })
     setCreateOpen(true)
     resetMessage()
@@ -776,78 +807,101 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
               </div>
             </div>
 
-            <div style={{ display: 'grid', gap: 10 }}>
-              <div className="row" style={{ flexWrap: 'wrap' }}>
-                <label style={{ flex: 1, minWidth: 220 }}>
-                  <div className="small">ISBN</div>
-                  <input value={editing ? editDraft?.isbn ?? '' : selected.isbn} disabled />
-                </label>
-                <label style={{ flex: 1, minWidth: 220 }}>
-                  <div className="small">图书名称</div>
-                  <input
-                    value={editing ? editDraft?.title ?? '' : selected.title}
-                    disabled={!editing}
-                    onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, title: e.target.value } : prev))}
-                  />
-                </label>
-                <label style={{ flex: 1, minWidth: 220 }}>
-                  <div className="small">图书分类</div>
-                  <select
-                    value={editing ? editDraft?.category ?? selected.category : selected.category}
-                    disabled={!editing}
-                    onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, category: e.target.value as BookCategory } : prev))}
-                  >
-                    {categoryOptions.map((item) => (
-                      <option key={item} value={item}>{item}</option>
-                    ))}
-                  </select>
-                </label>
+            <div className="book-metadata-detail">
+              <div className="book-metadata-detail-media">
+                {activeDetailImage ? (
+                  <img src={activeDetailImage} alt={`${selected.title}-cover`} />
+                ) : (
+                  <div className="book-metadata-detail-placeholder">暂无封面</div>
+                )}
+                {detailImages.length > 1 && (
+                  <div className="book-metadata-carousel">
+                    <button
+                      type="button"
+                      className="ghostButton"
+                      disabled={detailImageIndex === 0}
+                      onClick={() => setDetailImageIndex((prev) => Math.max(0, prev - 1))}
+                    >
+                      上一张
+                    </button>
+                    <div className="book-metadata-carousel-indicators">
+                      {detailImages.map((url, index) => (
+                        <button
+                          key={`${url}-${index}`}
+                          type="button"
+                          className={`book-metadata-carousel-dot ${index === detailImageIndex ? 'active' : ''}`}
+                          onClick={() => setDetailImageIndex(index)}
+                          aria-label={`切换到第${index + 1}张`}
+                        />
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="ghostButton"
+                      disabled={detailImageIndex >= detailImages.length - 1}
+                      onClick={() => setDetailImageIndex((prev) => Math.min(detailImages.length - 1, prev + 1))}
+                    >
+                      下一张
+                    </button>
+                  </div>
+                )}
+                {detailImages.length > 0 && (
+                  <div className="small muted">第 {detailImageIndex + 1} / {detailImages.length} 张</div>
+                )}
               </div>
 
-              <div className="row" style={{ flexWrap: 'wrap' }}>
-                <label style={{ flex: 1, minWidth: 220 }}>
-                  <div className="small">作者</div>
-                  <input
-                    value={editing ? editDraft?.author ?? '' : selected.author}
+              <div className="book-metadata-detail-body">
+                <div className="book-metadata-detail-grid">
+                  {detailFields.map((field) => (
+                    <label key={field.key} className="book-metadata-detail-field">
+                      <div className="small muted">{field.label}</div>
+                      {field.key === 'category' ? (
+                        <select
+                          value={editing ? editDraft?.category ?? selected.category : selected.category}
+                          disabled={!editing}
+                          onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, category: e.target.value as BookCategory } : prev))}
+                        >
+                          {categoryOptions.map((item) => (
+                            <option key={item} value={item}>{item}</option>
+                          ))}
+                        </select>
+                      ) : field.key === 'status' ? (
+                        <select
+                          value={editing ? editDraft?.status ?? selected.status : selected.status}
+                          disabled={!editing}
+                          onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, status: e.target.value as BookStatus } : prev))}
+                        >
+                          {statusOptions.map((item) => (
+                            <option key={item} value={item}>{item}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          value={
+                            editing
+                              ? editDraft?.[field.key as keyof BookItem]?.toString() ?? ''
+                              : field.value
+                          }
+                          disabled={!editing || !field.editable}
+                          onChange={(e) =>
+                            setEditDraft((prev) => (prev ? { ...prev, [field.key]: e.target.value } : prev))
+                          }
+                        />
+                      )}
+                    </label>
+                  ))}
+                </div>
+
+                <label className="book-metadata-detail-field">
+                  <div className="small muted">内容简介</div>
+                  <textarea
+                    rows={5}
+                    value={editing ? editDraft?.summary ?? '' : selected.summary}
                     disabled={!editing}
-                    onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, author: e.target.value } : prev))}
+                    onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, summary: e.target.value } : prev))}
                   />
-                </label>
-                <label style={{ flex: 1, minWidth: 220 }}>
-                  <div className="small">出版社</div>
-                  <input
-                    value={editing ? editDraft?.publisher ?? '' : selected.publisher}
-                    disabled={!editing}
-                    onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, publisher: e.target.value } : prev))}
-                  />
-                </label>
-                <label style={{ flex: 1, minWidth: 220 }}>
-                  <div className="small">状态</div>
-                  <select
-                    value={editing ? editDraft?.status ?? selected.status : selected.status}
-                    disabled={!editing}
-                    onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, status: e.target.value as BookStatus } : prev))}
-                  >
-                    {statusOptions.map((item) => (
-                      <option key={item} value={item}>{item}</option>
-                    ))}
-                  </select>
-                </label>
-                <label style={{ flex: 1, minWidth: 220 }}>
-                  <div className="small">最近更新</div>
-                  <input value={selected.updatedAt} disabled />
                 </label>
               </div>
-
-              <label>
-                <div className="small">内容简介</div>
-                <textarea
-                  rows={3}
-                  value={editing ? editDraft?.summary ?? '' : selected.summary}
-                  disabled={!editing}
-                  onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, summary: e.target.value } : prev))}
-                />
-              </label>
             </div>
 
             {message ? <div style={{ color: 'green', marginTop: 10 }}>{message}</div> : null}
