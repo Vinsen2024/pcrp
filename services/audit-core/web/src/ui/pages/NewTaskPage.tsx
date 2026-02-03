@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { apiDownload, apiUpload } from '../../api/client'
+import { apiDownload, apiPost, apiUpload } from '../../api/client'
 import { getStoredUser } from '../../utils/auth'
 
 type TaskSource = '' | 'RBS' | 'ERP' | 'PHYSICAL'
@@ -103,54 +103,30 @@ export function NewTaskPage() {
     }
     setLoading(true)
     try {
-      const headers = [
-        'ISBN(必填)',
-        '书名',
-        '作者',
-        '编者',
-        '译者',
-        '出版社',
-        '机审结果',
-        '出版时间',
-        '装帧',
-        '封面图',
-        '语种',
-        '出版国别/地区',
-        '分类',
-        '主题词',
-        '目标读者/年龄段',
-        '内容简介',
-        '作者简介',
-        '目录/摘要',
-        '其他',
-      ]
-      const values = [
-        isbn.trim(),
-        title.trim(),
-        author.trim(),
-        editor.trim(),
-        translator.trim(),
-        publisher.trim(),
-        machineResult.trim(),
-        publishDate.trim(),
-        binding.trim(),
-        coverUrls[0] || '',
-        language.trim(),
-        publishCountry.trim(),
-        category.trim(),
-        subject.trim(),
-        audience.trim(),
-        summary.trim(),
-        authorIntro.trim(),
-        catalog.trim(),
-        otherIntro.trim(),
-      ]
-      const content = [headers.join(','), values.join(',')].join('\n')
-      const file = new File([content], 'manual-task.csv', { type: 'text/csv;charset=utf-8' })
-      const form = new FormData()
-      form.append('file', file)
-      const resp = await apiUpload<any>(`/api/import/tasks?taskType=${resolvedTaskType}&source=${source}`, form)
-      toast(`新增完成：新增 ${resp.created}，跳过 ${resp.skipped}，错误 ${resp.errorCount}`, 'success')
+      await apiPost('/api/review-tasks/manual', {
+        taskType: resolvedTaskType,
+        source,
+        isbn: isbn.trim(),
+        title: title.trim(),
+        author: author.trim(),
+        editor: editor.trim(),
+        translator: translator.trim(),
+        publisher: publisher.trim(),
+        machineResult: machineResult.trim(),
+        publishDate: publishDate.trim(),
+        binding: binding.trim(),
+        coverUrls,
+        language: language.trim(),
+        publishCountry: publishCountry.trim(),
+        category: category.trim(),
+        subject: subject.trim(),
+        audience: audience.trim(),
+        summary: summary.trim(),
+        authorIntro: authorIntro.trim(),
+        catalog: catalog.trim(),
+        otherInfo: otherIntro.trim(),
+      })
+      toast('新增完成：任务已进入待审读列表', 'success')
       navigate('/app/order/pending')
     } catch (error) {
       const message = error instanceof Error ? error.message : '新增任务失败'
