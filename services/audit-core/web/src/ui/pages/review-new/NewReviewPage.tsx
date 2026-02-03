@@ -444,9 +444,10 @@ type UploadPanelProps = {
   bookId: string
   onUploaded: () => Promise<void> | void
   disabledReason?: string | null
+  existingAssetUrls?: string[]
 }
 
-function UploadPanel({ taskId, bookId, onUploaded, disabledReason }: UploadPanelProps) {
+function UploadPanel({ taskId, bookId, onUploaded, disabledReason, existingAssetUrls = [] }: UploadPanelProps) {
   const [session, setSession] = useState<UploadSessionResp | null>(null)
   const [sessionErr, setSessionErr] = useState<string | null>(null)
   const [role, setRole] = useState<BookAssetRole>('CONTENT')
@@ -550,6 +551,7 @@ function UploadPanel({ taskId, bookId, onUploaded, disabledReason }: UploadPanel
           bookId={bookId}
           role={role}
           type={type}
+          existingAssetUrls={existingAssetUrls}
           onClose={() => setQrOpen(false)}
           onUploaded={onUploaded}
         />
@@ -564,13 +566,19 @@ type QrUploadModalProps = {
   bookId: string
   role: BookAssetRole
   type: BookAssetType
+  existingAssetUrls?: string[]
   onClose: () => void
   onUploaded: () => Promise<void> | void
 }
 
-function QrUploadModal({ session, taskId, bookId, role, type, onClose, onUploaded }: QrUploadModalProps) {
+function QrUploadModal({ session, taskId, bookId, role, type, existingAssetUrls = [], onClose, onUploaded }: QrUploadModalProps) {
   const [files, setFiles] = useState<{ id: number; url: string }[]>([])
   const processedIdsRef = useRef<Set<number>>(new Set())
+  const existingUrlsRef = useRef<Set<string>>(new Set(existingAssetUrls))
+
+  useEffect(() => {
+    existingUrlsRef.current = new Set(existingAssetUrls)
+  }, [existingAssetUrls])
 
   const loadFiles = useCallback(async () => {
     const list = await apiGet<{ id: number; url: string }[]>(`/api/upload-sessions/${session.sessionId}/files`)
@@ -586,6 +594,7 @@ function QrUploadModal({ session, taskId, bookId, role, type, onClose, onUploade
       for (let index = 0; index < list.length; index += 1) {
         const file = list[index]
         if (processedIdsRef.current.has(file.id)) continue
+        if (existingUrlsRef.current.has(file.url)) continue
         processedIdsRef.current.add(file.id)
         await apiPost(`/api/books/${bookId}/assets`, {
           taskId,
@@ -594,6 +603,7 @@ function QrUploadModal({ session, taskId, bookId, role, type, onClose, onUploade
           source: 'QR_UPLOAD',
           url: file.url,
         })
+        existingUrlsRef.current.add(file.url)
         await onUploaded()
       }
     }
@@ -937,6 +947,15 @@ function AssetViewerModal({ state, onClose, onChanged, disabledReason }: AssetVi
     await onChanged()
   }, [asset.id, isDisabled, isMock, onChanged, taskIdQuery])
 
+  const handleDeleteAsset = useCallback(async () => {
+    if (isMock || isDisabled) return
+    const confirmed = window.confirm('确认删除当前图片吗？删除后不可恢复。')
+    if (!confirmed) return
+    await apiDelete(`/api/assets/${asset.id}${taskIdQuery}`)
+    await onChanged()
+    onClose()
+  }, [asset.id, isDisabled, isMock, onChanged, onClose, taskIdQuery])
+
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true">
       <div className="modal-card modal-card-large">
@@ -948,6 +967,9 @@ function AssetViewerModal({ state, onClose, onChanged, disabledReason }: AssetVi
             </button>
             <button className="btn btn-secondary" disabled={Boolean(isMock) || isDisabled} title={effectiveDisabledReason || ''} onClick={() => runRecognition('VISION')}>
               运行识别
+            </button>
+            <button className="btn btn-secondary" disabled={Boolean(isMock) || isDisabled} title={effectiveDisabledReason || ''} onClick={handleDeleteAsset}>
+              删除图片
             </button>
             <button className="btn btn-ghost" onClick={onClose}>关闭</button>
           </div>
@@ -1580,7 +1602,7 @@ export function NewReviewPage() {
       const taskResp = await apiGet<AssetsResponse>(`/api/books/${bookId}/assets?taskId=${taskId}`)
       setTaskAssets(taskResp.assets)
       setAssetsErr(null)
-      if (taskResp.assets.length === 0) {
+      if (filterContentAssets(taskResp.assets).length === 0) {
         const bookResp = await apiGet<AssetsResponse>(`/api/books/${bookId}/assets`)
         setBookAssets(bookResp.assets)
       } else {
@@ -2176,7 +2198,7 @@ export function NewReviewPage() {
 
   const renderMetaRow = (label: string, value: string, suffix?: React.ReactNode) => (
     <div className="meta-row">
-      <span className="meta-label">{label}</span>
+      <span className="meta-label">{label}：</span>
       <span className="meta-value">
         {value}
         {suffix}
@@ -2326,7 +2348,13 @@ export function NewReviewPage() {
               <div className="alert alert-info">Mock Data：当前环境注入了示例图片资产与标注。</div>
             )}
             {Number.isFinite(taskId) && bookId && (
-              <UploadPanel taskId={taskId} bookId={bookId} onUploaded={reloadAll} disabledReason={decisionDisabledReason} />
+              <UploadPanel
+                taskId={taskId}
+                bookId={bookId}
+                onUploaded={reloadAll}
+                disabledReason={decisionDisabledReason}
+                existingAssetUrls={[...taskAssets, ...bookAssets].map((asset) => asset.url)}
+              />
             )}
             {assetsErr && <div className="small page-error">{assetsErr}</div>}
             {loadingAssets && <div className="small">加载中…</div>}
