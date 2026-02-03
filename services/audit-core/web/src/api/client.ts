@@ -6,11 +6,6 @@ type ApiErrorPayload = {
   error?: string
 }
 
-type AuthHandledPayload = {
-  handled: true
-  message: string
-}
-
 const AUTH_MESSAGE = '无权限/请登录'
 
 function normalizeErrorMessage(error: unknown, fallback = '请求失败') {
@@ -82,7 +77,7 @@ async function parseResponseBody(res: Response): Promise<unknown> {
   }
 }
 
-function handleAuthStatus(status: number, payload: unknown): AuthHandledPayload {
+function handleAuthStatus(status: number, payload: unknown): string {
   const fallback = status === 401 ? '未登录或登录已过期' : AUTH_MESSAGE
   const message = getPayloadMessage(payload, fallback)
   notifyError(message)
@@ -90,7 +85,7 @@ function handleAuthStatus(status: number, payload: unknown): AuthHandledPayload 
     clearAuth()
     if (window.location.pathname !== '/login') window.location.href = '/login'
   }
-  return { handled: true, message }
+  return message
 }
 
 function shouldSkipRequest(url: string) {
@@ -111,16 +106,16 @@ async function jsonRequest<T>(url: string, init?: RequestInit): Promise<T> {
   const payloadErrorCode = isRecord(payload) && isRecord(payload.error) ? Number(payload.error.code) : NaN
 
   if (res.status === 401 || res.status === 403) {
-    return handleAuthStatus(res.status, payload) as unknown as T
+    throw new Error(handleAuthStatus(res.status, payload))
   }
 
   if (bodyCode === 401 || bodyCode === 403) {
-    return handleAuthStatus(bodyCode, payload) as unknown as T
+    throw new Error(handleAuthStatus(bodyCode, payload))
   }
 
   if (payloadOk === false) {
     if (payloadErrorCode === 401 || payloadErrorCode === 403) {
-      return handleAuthStatus(payloadErrorCode, isRecord(payload.error) ? payload.error : payload) as unknown as T
+      throw new Error(handleAuthStatus(payloadErrorCode, isRecord(payload.error) ? payload.error : payload))
     }
     const message = getPayloadMessage(isRecord(payload.error) ? payload.error : payload, '请求失败')
     notifyError(message)
