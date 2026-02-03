@@ -24,16 +24,14 @@ export function NewTaskPage() {
 
   const [isbn, setIsbn] = useState('')
   const [title, setTitle] = useState('')
-  const [author, setAuthor] = useState('')
   const [publisher, setPublisher] = useState('')
-  const [machineResult, setMachineResult] = useState('')
   const [publishDate, setPublishDate] = useState('')
+  const [publishDateInput, setPublishDateInput] = useState('')
+  const [publishYear, setPublishYear] = useState('')
   const [binding, setBinding] = useState('')
   const [coverUrlInput, setCoverUrlInput] = useState('')
   const [coverUrls, setCoverUrls] = useState<string[]>([])
   const [coverPreviewIndex, setCoverPreviewIndex] = useState<number | null>(null)
-  const [editor, setEditor] = useState('')
-  const [translator, setTranslator] = useState('')
   const [language, setLanguage] = useState('')
   const [publishCountry, setPublishCountry] = useState('')
   const [category, setCategory] = useState('')
@@ -43,6 +41,9 @@ export function NewTaskPage() {
   const [authorIntro, setAuthorIntro] = useState('')
   const [catalog, setCatalog] = useState('')
   const [otherIntro, setOtherIntro] = useState('')
+  const [contributors, setContributors] = useState<Array<{ role: 'AUTHOR' | 'EDITOR' | 'TRANSLATOR', name: string }>>([])
+  const [contributorRole, setContributorRole] = useState<'AUTHOR' | 'EDITOR' | 'TRANSLATOR'>('AUTHOR')
+  const [contributorName, setContributorName] = useState('')
 
   const resolvedTaskType = useMemo(() => taskType || resolveTaskType(source), [source, taskType])
 
@@ -64,6 +65,28 @@ export function NewTaskPage() {
       if (index < prev) return prev - 1
       return prev
     })
+  }
+
+  const languageOptions = ['中文', '英文', '日文', '韩文', '法文', '德文', '俄文', '西班牙文', '其他']
+  const countryOptions = ['中国', '中国香港', '中国台湾', '美国', '英国', '日本', '韩国', '德国', '法国', '俄罗斯', '西班牙', '其他']
+  const yearOptions = Array.from({ length: 51 }, (_, index) => String(new Date().getFullYear() - index))
+
+  function addContributor() {
+    const name = contributorName.trim()
+    if (!name) {
+      toast('请先填写人员姓名', 'error')
+      return
+    }
+    setContributors((prev) => [...prev, { role: contributorRole, name }])
+    setContributorName('')
+  }
+
+  function removeContributor(index: number) {
+    setContributors((prev) => prev.filter((_, idx) => idx !== index))
+  }
+
+  function normalizeIsbn(value: string) {
+    return value.replace(/-/g, '')
   }
 
   async function downloadTemplate() {
@@ -114,22 +137,25 @@ export function NewTaskPage() {
       toast('请填写 ISBN 与书名', 'error')
       return
     }
-    if (!/^[0-9Xx-]{10,20}$/.test(isbn.trim())) {
+    if (!/^[0-9Xx]{10,20}$/.test(normalizeIsbn(isbn.trim()))) {
       toast('ISBN 格式不正确，请检查后再提交', 'error')
       return
     }
     setLoading(true)
     try {
+      const normalizedIsbn = normalizeIsbn(isbn.trim())
+      const authorNames = contributors.filter((item) => item.role === 'AUTHOR').map((item) => item.name).join('、')
+      const editorNames = contributors.filter((item) => item.role === 'EDITOR').map((item) => item.name).join('、')
+      const translatorNames = contributors.filter((item) => item.role === 'TRANSLATOR').map((item) => item.name).join('、')
       await apiPost('/api/review-tasks/manual', {
         taskType: resolvedTaskType,
         source,
-        isbn: isbn.trim(),
+        isbn: normalizedIsbn,
         title: title.trim(),
-        author: author.trim(),
-        editor: editor.trim(),
-        translator: translator.trim(),
+        author: authorNames,
+        editor: editorNames,
+        translator: translatorNames,
         publisher: publisher.trim(),
-        machineResult: machineResult.trim(),
         publishDate: publishDate.trim(),
         binding: binding.trim(),
         coverUrls,
@@ -172,7 +198,6 @@ export function NewTaskPage() {
           ) : (
             <span className="small muted">仅管理员可导入任务。</span>
           )}
-          <button className="btn btn-ghost" onClick={() => navigate('/app/order/pending')}>返回列表</button>
         </div>
       </div>
 
@@ -323,25 +348,24 @@ export function NewTaskPage() {
                     <option value="PHYSICAL">实物</option>
                   </select>
                 </label>
+              </div>
+
+              <div className="book-metadata-detail-grid">
                 <label className="book-metadata-detail-field">
                   <div className="small muted">ISBN(必填)</div>
-                  <input className="input" value={isbn} onChange={(e) => setIsbn(e.target.value)} />
+                  <input
+                    className="input"
+                    value={isbn}
+                    onChange={(e) => setIsbn(normalizeIsbn(e.target.value))}
+                    placeholder="仅数字或X，自动去除-"
+                  />
                 </label>
+              </div>
+
+              <div className="book-metadata-detail-grid">
                 <label className="book-metadata-detail-field">
                   <div className="small muted">书名(必填)</div>
                   <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
-                </label>
-                <label className="book-metadata-detail-field">
-                  <div className="small muted">作者</div>
-                  <input className="input" value={author} onChange={(e) => setAuthor(e.target.value)} />
-                </label>
-                <label className="book-metadata-detail-field">
-                  <div className="small muted">编者</div>
-                  <input className="input" value={editor} onChange={(e) => setEditor(e.target.value)} />
-                </label>
-                <label className="book-metadata-detail-field">
-                  <div className="small muted">译者</div>
-                  <input className="input" value={translator} onChange={(e) => setTranslator(e.target.value)} />
                 </label>
                 <label className="book-metadata-detail-field">
                   <div className="small muted">出版社</div>
@@ -349,15 +373,64 @@ export function NewTaskPage() {
                 </label>
                 <label className="book-metadata-detail-field">
                   <div className="small muted">出版时间</div>
-                  <input className="input" value={publishDate} onChange={(e) => setPublishDate(e.target.value)} />
+                  <div className="book-metadata-date-field">
+                    <select
+                      className="select"
+                      value={publishYear}
+                      onChange={(e) => {
+                        const value = e.target.value
+                        setPublishYear(value)
+                        if (!publishDateInput) {
+                          setPublishDate(value)
+                        }
+                      }}
+                    >
+                      <option value="">选择年份</option>
+                      {yearOptions.map((year) => (
+                        <option key={year} value={year}>{year}</option>
+                      ))}
+                    </select>
+                    <input
+                      className="input"
+                      type="date"
+                      value={publishDateInput}
+                      onChange={(e) => {
+                        const value = e.target.value
+                        setPublishDateInput(value)
+                        setPublishDate(value || publishYear)
+                      }}
+                    />
+                  </div>
                 </label>
                 <label className="book-metadata-detail-field">
                   <div className="small muted">语种</div>
-                  <input className="input" value={language} onChange={(e) => setLanguage(e.target.value)} />
+                  <input
+                    className="input"
+                    list="language-options"
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value)}
+                    placeholder="选择或输入语种"
+                  />
+                  <datalist id="language-options">
+                    {languageOptions.map((option) => (
+                      <option key={option} value={option} />
+                    ))}
+                  </datalist>
                 </label>
                 <label className="book-metadata-detail-field">
                   <div className="small muted">出版国别/地区</div>
-                  <input className="input" value={publishCountry} onChange={(e) => setPublishCountry(e.target.value)} />
+                  <input
+                    className="input"
+                    list="country-options"
+                    value={publishCountry}
+                    onChange={(e) => setPublishCountry(e.target.value)}
+                    placeholder="选择或输入地区"
+                  />
+                  <datalist id="country-options">
+                    {countryOptions.map((option) => (
+                      <option key={option} value={option} />
+                    ))}
+                  </datalist>
                 </label>
                 <label className="book-metadata-detail-field">
                   <div className="small muted">分类</div>
@@ -372,13 +445,38 @@ export function NewTaskPage() {
                   <input className="input" value={audience} onChange={(e) => setAudience(e.target.value)} />
                 </label>
                 <label className="book-metadata-detail-field">
-                  <div className="small muted">机审结果</div>
-                  <input className="input" value={machineResult} onChange={(e) => setMachineResult(e.target.value)} />
-                </label>
-                <label className="book-metadata-detail-field">
                   <div className="small muted">装帧</div>
                   <input className="input" value={binding} onChange={(e) => setBinding(e.target.value)} />
                 </label>
+              </div>
+
+              <div className="book-metadata-contributors">
+                <div className="small muted">作者/编者/译者</div>
+                <div className="book-metadata-contributors-row">
+                  <select className="select" value={contributorRole} onChange={(e) => setContributorRole(e.target.value as typeof contributorRole)}>
+                    <option value="AUTHOR">作者</option>
+                    <option value="EDITOR">编者</option>
+                    <option value="TRANSLATOR">译者</option>
+                  </select>
+                  <input
+                    className="input"
+                    value={contributorName}
+                    onChange={(e) => setContributorName(e.target.value)}
+                    placeholder="填写姓名"
+                  />
+                  <button className="btn btn-secondary" type="button" onClick={addContributor}>添加</button>
+                </div>
+                {contributors.length > 0 && (
+                  <div className="book-metadata-contributors-list">
+                    {contributors.map((item, index) => (
+                      <div key={`${item.role}-${item.name}-${index}`} className="book-metadata-contributors-item">
+                        <span className="badge badge-muted">{item.role === 'AUTHOR' ? '作者' : item.role === 'EDITOR' ? '编者' : '译者'}</span>
+                        <span>{item.name}</span>
+                        <button className="btn btn-ghost" type="button" onClick={() => removeContributor(index)}>删除</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <label className="book-metadata-detail-field">

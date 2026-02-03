@@ -223,6 +223,15 @@ mark{background:#FEF08A;color:#7C2D12;padding:0 2px;border-radius:4px}
 .book-metadata-detail-body{display:flex;flex-direction:column;gap:12px}
 .book-metadata-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 .book-metadata-detail-field{display:flex;flex-direction:column;gap:6px}
+.book-metadata-date-field{display:flex;gap:8px;flex-wrap:wrap}
+.book-metadata-date-field .select{min-width:120px}
+.book-metadata-date-field .input{min-width:160px}
+.book-metadata-contributors{display:flex;flex-direction:column;gap:8px}
+.book-metadata-contributors-row{display:flex;gap:8px;flex-wrap:wrap}
+.book-metadata-contributors-row .select{min-width:120px}
+.book-metadata-contributors-row .input{min-width:200px;flex:1}
+.book-metadata-contributors-list{display:flex;flex-direction:column;gap:6px}
+.book-metadata-contributors-item{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .book-metadata-upload-row{display:flex;flex-direction:column;gap:8px;width:100%}
 .book-metadata-url-input{display:flex;gap:8px;width:100%}
 .book-metadata-url-input input{flex:1}
