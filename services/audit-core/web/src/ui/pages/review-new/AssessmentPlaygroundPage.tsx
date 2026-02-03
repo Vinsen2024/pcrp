@@ -47,7 +47,7 @@ export function AssessmentPlaygroundPage() {
           >
             进入风险评估（新）
           </button>
-          <button className="btn btn-ghost" onClick={() => navigate('/app/order')}>
+          <button className="btn btn-ghost" onClick={() => navigate('/app/order/pending')}>
             返回任务列表
           </button>
         </div>
