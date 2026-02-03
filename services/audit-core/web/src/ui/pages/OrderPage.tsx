@@ -1,12 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { getStoredUser } from '../../utils/auth'
-import { apiDownload, apiGet, apiPost, apiUpload } from '../../api/client'
+import { apiDownload, apiGet, apiPost } from '../../api/client'
 import type { Paged, TaskItem, RecordItem } from '../../types/dto'
 import { EditRecordModal } from '../review/EditRecordModal'
-import { isAssessmentEnabled, isDevLikeEnv } from '../../utils/assessmentFlag'
+import { isDevLikeEnv } from '../../utils/assessmentFlag'
 
 type Tab = 'PENDING' | 'DONE'
+
+type OrderPageProps = {
+  fixedTab?: Tab
+  hideTabs?: boolean
+}
 
 const STATUS_DETAIL_LABEL: Record<string, string> = {
   PENDING_DECISION: '待裁决',
@@ -28,14 +33,18 @@ function renderStatusDetail(task: TaskItem) {
   return STATUS_DETAIL_LABEL.PENDING_DECISION
 }
 
-export function OrderPage() {
+function resolveTaskType(selectedSource: string) {
+  if (selectedSource === 'PHYSICAL') return 'PHYSICAL'
+  if (selectedSource === 'RBS' || selectedSource === 'ERP') return 'ORDER'
+  return ''
+}
+
+export function OrderPage({ fixedTab, hideTabs }: OrderPageProps) {
   const me = getStoredUser()
   const navigate = useNavigate()
-  const canImport = me?.role === 'ADMIN' || me?.role === 'TENANT_ADMIN'
-  const assessmentEnabled = isAssessmentEnabled()
-
   const [sp, setSp] = useSearchParams()
-  const tab = (sp.get('tab') as Tab) || 'PENDING'
+  const rawTab = (sp.get('tab') as Tab) || 'PENDING'
+  const tab = fixedTab || rawTab
   const rawSourceParam = sp.get('source') || ''
   const sourceParam = rawSourceParam === 'PHYSICAL' ? '' : rawSourceParam
   const taskTypeParam = sp.get('taskType') || (rawSourceParam === 'PHYSICAL' ? 'PHYSICAL' : '')
@@ -59,7 +68,6 @@ export function OrderPage() {
 
   const [editRecord, setEditRecord] = useState<RecordItem | null>(null)
 
-  const fileRef = useRef<HTMLInputElement | null>(null)
   const toast = (message: string, variant: 'success' | 'error' | 'info' = 'info') => {
     window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }))
   }
@@ -95,12 +103,6 @@ export function OrderPage() {
   useEffect(() => {
     setStatusDetail(statusDetailParam)
   }, [statusDetailParam])
-
-  function resolveTaskType(selectedSource: string) {
-    if (selectedSource === 'PHYSICAL') return 'PHYSICAL'
-    if (selectedSource === 'RBS' || selectedSource === 'ERP') return 'ORDER'
-    return ''
-  }
 
   const query = useMemo(() => {
     const q = new URLSearchParams()
@@ -174,32 +176,6 @@ export function OrderPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, query.toString(), scope, mine])
 
-  async function downloadTemplate() {
-    if (!source) {
-      toast('请先选择任务来源', 'error')
-      return
-    }
-    const taskType = resolveTaskType(source)
-    const name = source === 'PHYSICAL' ? '实物-导入模板.xlsx' : `订单-${source}-导入模板.xlsx`
-    await apiDownload(`/api/import/template?taskType=${taskType}&source=${source}`, name)
-  }
-
-  async function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0]
-    e.target.value = ''
-    if (!f) return
-    if (!source) {
-      toast('请先选择任务来源', 'error')
-      return
-    }
-    const taskType = resolveTaskType(source)
-    const form = new FormData()
-    form.append('file', f)
-    const resp = await apiUpload<any>(`/api/import/tasks?taskType=${taskType}&source=${source}`, form)
-    toast(`导入完成：新增 ${resp.created}，跳过 ${resp.skipped}，错误 ${resp.errorCount}`, 'success')
-    await load()
-  }
-
   async function exportDone() {
     const q = new URLSearchParams()
     q.set('isbn', isbn)
@@ -238,13 +214,6 @@ export function OrderPage() {
           <div className="small muted">待审读 / 已审读</div>
         </div>
         <div className="page-actions">
-          {canImport && tab !== 'DONE' ? (
-            <>
-              <button className="btn btn-secondary" onClick={downloadTemplate} disabled={loading}>下载导入模板</button>
-              <button className={`btn btn-primary ${loading ? 'is-loading' : ''}`} onClick={() => fileRef.current?.click()} disabled={loading}>导入审读任务（支持csv/excel格式）</button>
-              <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={onPickFile} />
-            </>
-          ) : null}
           <button className="btn btn-ghost" onClick={() => navigate('/app/physical?tab=OPS')}>实物审读</button>
           {tab === 'DONE' ? (
             <button className={`btn btn-primary ${loading ? 'is-loading' : ''}`} onClick={exportDone} disabled={loading}>导出审读结果{selectedCount() ? `（已选 ${selectedCount()} 条）` : ``}</button>
@@ -255,14 +224,16 @@ export function OrderPage() {
 
       <div className="card">
         <div className="card-header">
-          <div className="tabs" style={{ marginBottom: 0 }}>
-            <button className={`tab ${tab === 'PENDING' ? 'active' : ''}`} onClick={() => setSp({ tab: 'PENDING', source, taskType, statusDetail })}>
-              待审读
-            </button>
-            <button className={`tab ${tab === 'DONE' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', source, taskType, statusDetail })}>
-              已审读
-            </button>
-          </div>
+          {!hideTabs && (
+            <div className="tabs" style={{ marginBottom: 0 }}>
+              <button className={`tab ${tab === 'PENDING' ? 'active' : ''}`} onClick={() => setSp({ tab: 'PENDING', source, taskType, statusDetail })}>
+                待审读
+              </button>
+              <button className={`tab ${tab === 'DONE' ? 'active' : ''}`} onClick={() => setSp({ tab: 'DONE', source, taskType, statusDetail })}>
+                已审读
+              </button>
+            </div>
+          )}
           <div className="small muted">支持 ISBN/书名/作者/出版社筛选</div>
         </div>
 
@@ -280,7 +251,7 @@ export function OrderPage() {
                 const nextSource = next === 'PHYSICAL' ? '' : source
                 if (next === 'PHYSICAL') setSource('')
                 setTaskType(next)
-                setSp({ tab, scope, mine, source: nextSource, taskType: next, statusDetail })
+                setSp({ tab: fixedTab || tab, scope, mine, source: nextSource, taskType: next, statusDetail })
               }}
             >
               <option value="">全部类型</option>
@@ -295,7 +266,7 @@ export function OrderPage() {
                 const nextTaskType = next ? 'ORDER' : taskType
                 setSource(next)
                 if (nextTaskType !== taskType) setTaskType(nextTaskType)
-                setSp({ tab, scope, mine, source: next, taskType: nextTaskType, statusDetail })
+                setSp({ tab: fixedTab || tab, scope, mine, source: next, taskType: nextTaskType, statusDetail })
               }}
             >
               <option value="">全部来源</option>
@@ -308,7 +279,7 @@ export function OrderPage() {
               onChange={(e) => {
                 const next = e.target.value || 'ALL'
                 setStatusDetail(next)
-                setSp({ tab, scope, mine, source, taskType, statusDetail: next })
+                setSp({ tab: fixedTab || tab, scope, mine, source, taskType, statusDetail: next })
               }}
             >
               <option value="ALL">全部状态</option>
@@ -327,7 +298,7 @@ export function OrderPage() {
               setTaskType('')
               setStatusDetail('ALL')
               setPage(1)
-              setSp({ tab, scope, mine, source: '', taskType: '', statusDetail: 'ALL' })
+              setSp({ tab: fixedTab || tab, scope, mine, source: '', taskType: '', statusDetail: 'ALL' })
             }}
             >
               重置
@@ -518,4 +489,12 @@ function Pager(props: { page: number; pageSize: number; total: number; onPage: (
       </div>
     </div>
   )
+}
+
+export function PendingOrderPage() {
+  return <OrderPage fixedTab="PENDING" hideTabs />
+}
+
+export function DoneOrderPage() {
+  return <OrderPage fixedTab="DONE" hideTabs />
 }

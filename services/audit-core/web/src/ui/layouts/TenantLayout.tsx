@@ -47,9 +47,22 @@ export function TenantLayout() {
           <span className="navSub">统计数据</span>
         </NavLink>
 
-        <NavLink to="/app/order" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-          <span className="navTitle">审读任务</span>
-          <span className="navSub">待审任务入口</span>
+        <div className="navGroup">
+          <div className="navGroupTitle">审读任务</div>
+          <NavLink to="/app/order/new" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">新增任务</span>
+          </NavLink>
+          <NavLink to="/app/order/pending" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">待审读</span>
+          </NavLink>
+          <NavLink to="/app/order/done" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">已审读</span>
+          </NavLink>
+        </div>
+
+        <NavLink to="/app/book-metadata" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+          <span className="navTitle">图书元数据库</span>
+          <span className="navSub">租户侧图书元数据</span>
         </NavLink>
 
         <NavLink to="/app/book-metadata" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>

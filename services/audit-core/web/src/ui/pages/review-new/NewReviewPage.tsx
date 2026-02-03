@@ -2192,7 +2192,7 @@ export function NewReviewPage() {
         </div>
         <div className="row" style={{ gap: 8, alignItems: 'center' }}>
           {taskErr && <div className="page-error small">{taskErr}</div>}
-          <button className="ghostButton" onClick={() => navigate('/app/order')}>
+          <button className="ghostButton" onClick={() => navigate('/app/order/pending')}>
             返回
           </button>
         </div>
