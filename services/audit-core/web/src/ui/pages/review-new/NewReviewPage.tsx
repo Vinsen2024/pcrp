@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode.react'
-import { useLocation, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiUpload } from '../../../api/client'
 import { useEntitlements } from '../../../hooks/useEntitlements'
 import type {
@@ -1516,6 +1516,7 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
 }
 
 export function NewReviewPage() {
+  const navigate = useNavigate()
   const { taskId: rawTaskId } = useParams()
   const query = useQuery()
   const taskId = Number(rawTaskId)
@@ -1800,6 +1801,10 @@ export function NewReviewPage() {
     return createMockAssets(bookId, taskId)
   }, [bookAssets, bookId, taskAssets, taskId])
   const coverAsset = useMemo(() => getCoverAsset(taskAssets, bookAssets, mockAssets), [bookAssets, mockAssets, taskAssets])
+  const coverUrl = useMemo(() => {
+    const url = task?.book?.coverUrl
+    return typeof url === 'string' && url.trim() ? url.trim() : ''
+  }, [task?.book?.coverUrl])
   const mockContentAssets = useMemo(() => filterContentAssets(mockAssets), [mockAssets])
   const bookRecord = useMemo(() => (task?.book ? (task.book as Record<string, unknown>) : {}), [task?.book])
   const titleText = useMemo(() => formatBookTitle(bookRecord), [bookRecord])
@@ -2154,6 +2159,34 @@ export function NewReviewPage() {
     </section>
   )
 
+  const renderMetaRow = (label: string, value: string, suffix?: React.ReactNode) => (
+    <div className="meta-row">
+      <span className="meta-label">{label}</span>
+      <span className="meta-value">
+        {value}
+        {suffix}
+      </span>
+    </div>
+  )
+
+  const normalizeMetaValue = (value?: string | null) => {
+    if (value == null) return ''
+    const text = String(value).trim()
+    return text
+  }
+
+  const versionFieldRows = useMemo(
+    () => [
+      { label: '装帧', value: normalizeMetaValue(bindingText || task?.book?.binding) },
+      { label: '版次', value: normalizeMetaValue(editionText) },
+      { label: '页数', value: normalizeMetaValue(pagesText) },
+      { label: '尺寸', value: normalizeMetaValue(sizeText) },
+      { label: '重量', value: normalizeMetaValue(weightText) },
+      { label: '定价', value: normalizeMetaValue(priceText) },
+    ],
+    [bindingText, editionText, pagesText, priceText, sizeText, task?.book?.binding, weightText],
+  )
+
   return (
     <div className="review-new-page">
       <div className="review-new-header">
@@ -2161,7 +2194,12 @@ export function NewReviewPage() {
           <div className="page-title">风险评估</div>
           <div className="small">任务 #{Number.isFinite(taskId) ? taskId : '未知'} / ISBN: {bookId || '未解析'}</div>
         </div>
-        {taskErr && <div className="page-error small">{taskErr}</div>}
+        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+          {taskErr && <div className="page-error small">{taskErr}</div>}
+          <button className="ghostButton" onClick={() => navigate('/app/order/pending')}>
+            返回
+          </button>
+        </div>
       </div>
 
       <div className="review-new-layout">
@@ -2175,6 +2213,10 @@ export function NewReviewPage() {
                 <button className="cover-thumb" onClick={() => openViewer(coverAsset)}>
                   <img src={resolveAssetUrl(coverAsset.url)} alt="封面" />
                 </button>
+              ) : coverUrl ? (
+                <div className="cover-thumb">
+                  <img src={coverUrl} alt="封面" />
+                </div>
               ) : (
                 <div className="cover-placeholder">暂无封面</div>
               )}
@@ -2182,27 +2224,19 @@ export function NewReviewPage() {
             <div className="metadata-info">
               <div className="metadata-title">{titleText}</div>
               <div className="metadata-contributors">
-                {authorText && (
-                  <div className="meta-value">
-                    作者：{authorText}
-                    {renderFieldRiskIcon(authorFieldHits)}
-                  </div>
-                )}
-                {editorText && <div className="meta-value">编者：{editorText}</div>}
-                {translatorText && <div className="meta-value">译者：{translatorText}</div>}
+                {authorText && renderMetaRow('作者', authorText, renderFieldRiskIcon(authorFieldHits))}
+                {editorText && renderMetaRow('编者', editorText)}
+                {translatorText && renderMetaRow('译者', translatorText)}
               </div>
               <div className="metadata-grid" style={{ marginTop: 8 }}>
-                <div className="meta-value">
-                  出版社：{task?.book?.publisher || '—'}
-                  {renderFieldRiskIcon(publisherFieldHits)}
-                </div>
-                <div className="meta-value">出版时间：{task?.book?.publishDate || '—'}</div>
-                <div className="meta-value">语种：{languageText || '—'}</div>
-                <div className="meta-value">出版国别/地区：{publishCountryText || '—'}</div>
-                <div className="meta-value">分类：{categoryText || '—'}</div>
-                <div className="meta-value">主题词：{subjectText || '—'}</div>
-                <div className="meta-value">目标读者/年龄段：{audienceText || '—'}</div>
-                <div className="meta-value">ISBN：{bookId || '—'}</div>
+                {renderMetaRow('出版社', task?.book?.publisher || '—', renderFieldRiskIcon(publisherFieldHits))}
+                {renderMetaRow('出版时间', task?.book?.publishDate || '—')}
+                {renderMetaRow('语种', languageText || '—')}
+                {renderMetaRow('出版国别/地区', publishCountryText || '—')}
+                {renderMetaRow('分类', categoryText || '—')}
+                {renderMetaRow('主题词', subjectText || '—')}
+                {renderMetaRow('目标读者/年龄段', audienceText || '—')}
+                {renderMetaRow('ISBN', bookId || '—')}
               </div>
               <div className="small metadata-tip">封面被视为元数据的一部分（role=METADATA,type=COVER）。</div>
             </div>
@@ -2218,30 +2252,14 @@ export function NewReviewPage() {
               <div className="metadata-text-block">
                 <div className="meta-label">版本信息</div>
                 <div className="metadata-grid" style={{ marginTop: 8 }}>
-                  <div>
-                    <div className="meta-label">装帧</div>
-                    <div className="meta-value">{bindingText || task?.book?.binding || '—'}</div>
-                  </div>
-                  <div>
-                    <div className="meta-label">版次</div>
-                    <div className="meta-value">{editionText || '—'}</div>
-                  </div>
-                  <div>
-                    <div className="meta-label">页数</div>
-                    <div className="meta-value">{pagesText || '—'}</div>
-                  </div>
-                  <div>
-                    <div className="meta-label">尺寸</div>
-                    <div className="meta-value">{sizeText || '—'}</div>
-                  </div>
-                  <div>
-                    <div className="meta-label">重量</div>
-                    <div className="meta-value">{weightText || '—'}</div>
-                  </div>
-                  <div>
-                    <div className="meta-label">定价</div>
-                    <div className="meta-value">{priceText || '—'}</div>
-                  </div>
+                  {versionFieldRows
+                    .filter((row) => row.value)
+                    .map((row) => (
+                      <div key={row.label}>{renderMetaRow(row.label, row.value)}</div>
+                    ))}
+                  {versionFieldRows.every((row) => !row.value) && (
+                    <div className="small muted">暂无版本信息。</div>
+                  )}
                 </div>
               </div>
             </div>
@@ -2250,7 +2268,7 @@ export function NewReviewPage() {
           {renderMachineReviewTabs()}
         </main>
 
-        <aside className="review-new-side">
+        <aside className="review-new-side review-new-side-sticky">
           <section className="review-section">
             <div className="section-title">图片资产（CONTENT / EVIDENCE）</div>
             {displayAssets.length === 0 && mockContentAssets.length > 0 && (
