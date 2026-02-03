@@ -8,6 +8,8 @@ import { saveDecisionDraft } from "../../../application/use-cases/reviewDecision
 import { submitDecision } from "../../../application/use-cases/reviewDecisions/submitDecision.js";
 import { reviseSubmittedDecision } from "../../../application/use-cases/reviewDecisions/reviseSubmittedDecision.js";
 import { reviewAgainTask } from "../../../application/use-cases/reviewDecisions/reviewAgainTask.js";
+import { createManualTask } from "../../../application/use-cases/reviewTasks/createManualTask.js";
+import { requireRoleAny } from "../middleware/auth.js";
 
 const router = express.Router();
 
@@ -72,6 +74,15 @@ router.post(
   "/:taskId/review-again",
   asyncHandler(async (req, res) => {
     const payload = await reviewAgainTask({ deps: req.deps, req });
+    return res.status(payload.status).json(payload.body);
+  }),
+);
+
+router.post(
+  "/manual",
+  requireRoleAny(["ADMIN", "TENANT_ADMIN"]),
+  asyncHandler(async (req, res) => {
+    const payload = await createManualTask({ deps: req.deps, req });
     return res.status(payload.status).json(payload.body);
   }),
 );
