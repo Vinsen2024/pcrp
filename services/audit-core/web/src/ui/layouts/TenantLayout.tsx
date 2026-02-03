@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { clearAuth, getStoredUser } from '../../utils/auth'
 import { isDevLikeEnv } from '../../utils/assessmentFlag'
@@ -7,6 +7,25 @@ export function TenantLayout() {
   const navigate = useNavigate()
   const me = getStoredUser()
   const devLike = isDevLikeEnv()
+  const [toasts, setToasts] = useState<Array<{ id: number; message: string; variant: 'success' | 'error' | 'info' }>>([])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ message: string; variant?: 'success' | 'error' | 'info' }>).detail
+      if (!detail?.message) return
+      const id = Date.now()
+      const variant = detail.variant || 'info'
+      setToasts((prev) => [...prev, { id, message: detail.message, variant }])
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((toast) => toast.id !== id))
+      }, 3200)
+    }
+    window.addEventListener('app:toast', handler)
+    return () => {
+      window.removeEventListener('app:toast', handler)
+    }
+  }, [])
 
   function logout() {
     clearAuth()
@@ -107,6 +126,13 @@ export function TenantLayout() {
       <main className="main">
         <Outlet />
       </main>
+      <div className="toast-container">
+        {toasts.map((toast) => (
+          <div key={toast.id} className={`toast toast-${toast.variant}`}>
+            {toast.message}
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
