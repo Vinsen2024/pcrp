@@ -30,6 +30,13 @@ export function NewTaskPage() {
   const [publishDate, setPublishDate] = useState('')
   const [binding, setBinding] = useState('')
   const [coverUrl, setCoverUrl] = useState('')
+  const [editor, setEditor] = useState('')
+  const [translator, setTranslator] = useState('')
+  const [language, setLanguage] = useState('')
+  const [publishCountry, setPublishCountry] = useState('')
+  const [category, setCategory] = useState('')
+  const [subject, setSubject] = useState('')
+  const [audience, setAudience] = useState('')
 
   const resolvedTaskType = useMemo(() => taskType || resolveTaskType(source), [source, taskType])
 
@@ -77,18 +84,45 @@ export function NewTaskPage() {
       toast('请填写 ISBN 与书名', 'error')
       return
     }
+    if (!/^[0-9Xx-]{10,20}$/.test(isbn.trim())) {
+      toast('ISBN 格式不正确，请检查后再提交', 'error')
+      return
+    }
     setLoading(true)
     try {
-      const headers = ['ISBN(必填)', '书名', '作者', '出版社', '机审结果', '出版时间', '装帧', '封面图']
+      const headers = [
+        'ISBN(必填)',
+        '书名',
+        '作者',
+        '编者',
+        '译者',
+        '出版社',
+        '机审结果',
+        '出版时间',
+        '装帧',
+        '封面图',
+        '语种',
+        '出版国别/地区',
+        '分类',
+        '主题词',
+        '目标读者/年龄段',
+      ]
       const values = [
         isbn.trim(),
         title.trim(),
         author.trim(),
+        editor.trim(),
+        translator.trim(),
         publisher.trim(),
         machineResult.trim(),
         publishDate.trim(),
         binding.trim(),
         coverUrl.trim(),
+        language.trim(),
+        publishCountry.trim(),
+        category.trim(),
+        subject.trim(),
+        audience.trim(),
       ]
       const content = [headers.join(','), values.join(',')].join('\n')
       const file = new File([content], 'manual-task.csv', { type: 'text/csv;charset=utf-8' })
@@ -110,14 +144,25 @@ export function NewTaskPage() {
           <div className="small muted">通过导入或手动新增任务进入待审读列表</div>
         </div>
         <div className="page-actions">
+          {canImport ? (
+            <>
+              <button className="btn btn-secondary" onClick={downloadTemplate} disabled={loading}>下载导入模板</button>
+              <button className={`btn btn-primary ${loading ? 'is-loading' : ''}`} onClick={() => fileRef.current?.click()} disabled={loading}>
+                导入审读任务（支持csv/excel格式）
+              </button>
+              <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={onPickFile} />
+            </>
+          ) : (
+            <span className="small muted">仅管理员可导入任务。</span>
+          )}
           <button className="btn btn-ghost" onClick={() => navigate('/app/order/pending')}>返回列表</button>
         </div>
       </div>
 
       <div className="card">
         <div className="card-header">
-          <div className="sectionTitle">任务来源与类型</div>
-          <div className="small muted">新增任务前请先选择来源与类型</div>
+          <div className="sectionTitle">手动新增任务</div>
+          <div className="small muted">任务来源/类型与图书基本信息一起填写，新增后进入待审读列表</div>
         </div>
         <div className="card-body">
           <div className="table-filter-bar">
@@ -149,43 +194,19 @@ export function NewTaskPage() {
               <option value="ERP">ERP</option>
               <option value="PHYSICAL">实物</option>
             </select>
-          </div>
-        </div>
-      </div>
-
-      <div className="card">
-        <div className="card-header">
-          <div className="sectionTitle">任务获取入口</div>
-          <div className="small muted">支持模板导入或单条手动新增</div>
-        </div>
-        <div className="card-body">
-          {canImport ? (
-            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-              <button className="btn btn-secondary" onClick={downloadTemplate} disabled={loading}>下载导入模板</button>
-              <button className={`btn btn-primary ${loading ? 'is-loading' : ''}`} onClick={() => fileRef.current?.click()} disabled={loading}>
-                导入审读任务（支持csv/excel格式）
-              </button>
-              <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={onPickFile} />
-            </div>
-          ) : (
-            <div className="small muted">仅管理员可导入任务。</div>
-          )}
-        </div>
-      </div>
-
-      <div className="card">
-        <div className="card-header">
-          <div className="sectionTitle">手动新增任务</div>
-          <div className="small muted">字段与任务列表保持一致，确保任务可进入待审流程</div>
-        </div>
-        <div className="card-body">
-          <div className="table-filter-bar">
             <input className="input" placeholder="ISBN(必填)" value={isbn} onChange={(e) => setIsbn(e.target.value)} />
             <input className="input" placeholder="书名(必填)" value={title} onChange={(e) => setTitle(e.target.value)} />
             <input className="input" placeholder="作者" value={author} onChange={(e) => setAuthor(e.target.value)} />
+            <input className="input" placeholder="编者" value={editor} onChange={(e) => setEditor(e.target.value)} />
+            <input className="input" placeholder="译者" value={translator} onChange={(e) => setTranslator(e.target.value)} />
             <input className="input" placeholder="出版社" value={publisher} onChange={(e) => setPublisher(e.target.value)} />
-            <input className="input" placeholder="机审结果" value={machineResult} onChange={(e) => setMachineResult(e.target.value)} />
             <input className="input" placeholder="出版时间" value={publishDate} onChange={(e) => setPublishDate(e.target.value)} />
+            <input className="input" placeholder="语种" value={language} onChange={(e) => setLanguage(e.target.value)} />
+            <input className="input" placeholder="出版国别/地区" value={publishCountry} onChange={(e) => setPublishCountry(e.target.value)} />
+            <input className="input" placeholder="分类" value={category} onChange={(e) => setCategory(e.target.value)} />
+            <input className="input" placeholder="主题词" value={subject} onChange={(e) => setSubject(e.target.value)} />
+            <input className="input" placeholder="目标读者/年龄段" value={audience} onChange={(e) => setAudience(e.target.value)} />
+            <input className="input" placeholder="机审结果" value={machineResult} onChange={(e) => setMachineResult(e.target.value)} />
             <input className="input" placeholder="装帧" value={binding} onChange={(e) => setBinding(e.target.value)} />
             <input className="input" placeholder="封面图URL" value={coverUrl} onChange={(e) => setCoverUrl(e.target.value)} />
             <button className={`btn btn-primary ${loading ? 'is-loading' : ''}`} onClick={createSingleTask} disabled={loading}>
