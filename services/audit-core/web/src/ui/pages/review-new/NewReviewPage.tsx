@@ -10,6 +10,7 @@ import type {
   BookAssetType,
   NormalizedBbox,
   RiskFact,
+  RiskFactLevel,
   ReviewDecisionEventItem,
   ReviewDecision,
   ReviewDecisionHistoryItem,
@@ -1568,6 +1569,16 @@ export function NewReviewPage() {
   const [platformScanErr, setPlatformScanErr] = useState<string | null>(null)
   const [platformScanLoading, setPlatformScanLoading] = useState(false)
   const [machineReviewTab, setMachineReviewTab] = useState<MachineReviewTab>('SELF')
+  const [manualRiskCategory, setManualRiskCategory] = useState<'TERM' | 'ENTITY' | 'THEME'>('TERM')
+  const [manualRiskTerm, setManualRiskTerm] = useState('')
+  const [manualRiskLevel, setManualRiskLevel] = useState<RiskFactLevel>('MEDIUM')
+  const [manualRiskNote, setManualRiskNote] = useState('')
+  const [manualRiskLoading, setManualRiskLoading] = useState(false)
+  const [editingRiskId, setEditingRiskId] = useState<string | null>(null)
+  const [editingRiskCategory, setEditingRiskCategory] = useState<'TERM' | 'ENTITY' | 'THEME'>('TERM')
+  const [editingRiskTerm, setEditingRiskTerm] = useState('')
+  const [editingRiskLevel, setEditingRiskLevel] = useState<RiskFactLevel>('MEDIUM')
+  const [editingRiskNote, setEditingRiskNote] = useState('')
 
   const bookIdFromQuery = query.get('bookId')
   const bookId = task?.isbn || bookIdFromQuery || ''
@@ -1864,6 +1875,10 @@ export function NewReviewPage() {
   const priceText = useMemo(() => getBookValue(bookRecord, ['price', 'pricing', 'listPrice']), [bookRecord])
 
   const imageFacts = useMemo(() => riskFacts.filter((fact) => fact.type === 'IMAGE'), [riskFacts])
+  const manualRiskFacts = useMemo(
+    () => riskFacts.filter((fact) => fact.source === 'HUMAN' && fact.type === 'TEXT'),
+    [riskFacts],
+  )
   const metadataHits = useMemo(() => scanHits.filter((hit) => isMetadataHit(hit)), [scanHits])
   const textHits = useMemo(() => scanHits.filter((hit) => !isListSignal(hit) && !isMetadataHit(hit)), [scanHits])
 
@@ -2224,6 +2239,91 @@ export function NewReviewPage() {
     [bindingText, editionText, pagesText, priceText, sizeText, task?.book?.binding, weightText],
   )
 
+  const handleAddManualRisk = useCallback(async () => {
+    if (!bookId || !Number.isFinite(taskId)) return
+    const term = manualRiskTerm.trim()
+    if (!term) {
+      window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '请填写敏感要素', variant: 'error' } }))
+      return
+    }
+    setManualRiskLoading(true)
+    try {
+      await apiPost(`/api/books/${bookId}/risk-facts`, {
+        taskId,
+        category: manualRiskCategory,
+        termMain: term,
+        level: manualRiskLevel,
+        note: manualRiskNote.trim(),
+      })
+      setManualRiskTerm('')
+      setManualRiskNote('')
+      await reloadRiskFacts()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '新增敏感信息失败'
+      window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant: 'error' } }))
+    } finally {
+      setManualRiskLoading(false)
+    }
+  }, [bookId, manualRiskCategory, manualRiskLevel, manualRiskNote, manualRiskTerm, reloadRiskFacts, taskId])
+
+  const startEditManualRisk = useCallback((fact: RiskFact) => {
+    const category = (fact.evidenceJson?.category as 'TERM' | 'ENTITY' | 'THEME') || 'TERM'
+    setEditingRiskId(fact.id)
+    setEditingRiskCategory(category)
+    setEditingRiskTerm(fact.termMain || '')
+    setEditingRiskLevel((fact.level as RiskFactLevel) || 'MEDIUM')
+    setEditingRiskNote(fact.evidenceJson?.note || '')
+  }, [])
+
+  const cancelEditManualRisk = useCallback(() => {
+    setEditingRiskId(null)
+    setEditingRiskTerm('')
+    setEditingRiskNote('')
+  }, [])
+
+  const saveEditManualRisk = useCallback(async () => {
+    if (!bookId || !Number.isFinite(taskId) || !editingRiskId) return
+    const term = editingRiskTerm.trim()
+    if (!term) {
+      window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '请填写敏感要素', variant: 'error' } }))
+      return
+    }
+    setManualRiskLoading(true)
+    try {
+      await apiPatch(`/api/books/${bookId}/risk-facts/${editingRiskId}`, {
+        taskId,
+        category: editingRiskCategory,
+        termMain: term,
+        level: editingRiskLevel,
+        note: editingRiskNote.trim(),
+      })
+      cancelEditManualRisk()
+      await reloadRiskFacts()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '修改敏感信息失败'
+      window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant: 'error' } }))
+    } finally {
+      setManualRiskLoading(false)
+    }
+  }, [bookId, cancelEditManualRisk, editingRiskCategory, editingRiskId, editingRiskLevel, editingRiskNote, editingRiskTerm, reloadRiskFacts, taskId])
+
+  const deleteManualRisk = useCallback(async (fact: RiskFact) => {
+    if (!bookId || !Number.isFinite(taskId)) return
+    const confirmed = window.confirm('确认删除该敏感信息吗？删除后会保留记录。')
+    if (!confirmed) return
+    setManualRiskLoading(true)
+    try {
+      await apiDelete(`/api/books/${bookId}/risk-facts/${fact.id}?taskId=${taskId}`)
+      if (editingRiskId === fact.id) cancelEditManualRisk()
+      await reloadRiskFacts()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '删除敏感信息失败'
+      window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant: 'error' } }))
+    } finally {
+      setManualRiskLoading(false)
+    }
+  }, [bookId, cancelEditManualRisk, editingRiskId, reloadRiskFacts, taskId])
+
   return (
     <div className="review-new-page">
       <div className="review-new-header">
@@ -2338,6 +2438,81 @@ export function NewReviewPage() {
             </div>
           </section>
 
+          <section className="review-section">
+            <div className="section-title">人工添加敏感信息</div>
+            {manualRiskFacts.length === 0 && <div className="small muted">暂无人工添加的敏感信息。</div>}
+            {manualRiskFacts.length > 0 && (
+              <div className="profile-list">
+                {manualRiskFacts.map((fact) => {
+                  const category = (fact.evidenceJson?.category as string) || 'TERM'
+                  const categoryLabel = category === 'ENTITY' ? '敏感主体' : category === 'THEME' ? '敏感主题' : '敏感词'
+                  const isEditing = editingRiskId === fact.id
+                  return (
+                    <div key={fact.id} className="profile-item">
+                      {isEditing ? (
+                        <div className="manual-risk-edit">
+                          <div className="manual-risk-edit-row">
+                            <select
+                              className="select"
+                              value={editingRiskCategory}
+                              onChange={(e) => setEditingRiskCategory(e.target.value as 'TERM' | 'ENTITY' | 'THEME')}
+                            >
+                              <option value="TERM">敏感词</option>
+                              <option value="ENTITY">敏感主体</option>
+                              <option value="THEME">敏感主题</option>
+                            </select>
+                            <select
+                              className="select"
+                              value={editingRiskLevel}
+                              onChange={(e) => setEditingRiskLevel(e.target.value as RiskFactLevel)}
+                            >
+                              <option value="LOW">低</option>
+                              <option value="MEDIUM">中</option>
+                              <option value="HIGH">高</option>
+                            </select>
+                            <input
+                              className="input"
+                              value={editingRiskTerm}
+                              onChange={(e) => setEditingRiskTerm(e.target.value)}
+                              placeholder="敏感要素内容"
+                            />
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={editingRiskNote}
+                            onChange={(e) => setEditingRiskNote(e.target.value)}
+                            placeholder="备注（可选）"
+                          />
+                          <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+                            <button className="btn btn-secondary" type="button" onClick={cancelEditManualRisk}>取消</button>
+                            <button className="btn btn-primary" type="button" onClick={saveEditManualRisk} disabled={manualRiskLoading}>
+                              保存
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="profile-item-title">{categoryLabel} · {fact.termMain || '未命名'}</div>
+                          <div className="small">
+                            等级：{fact.level || '未标注'}
+                            {fact.evidenceJson?.note ? ` · 备注：${fact.evidenceJson.note}` : ''}
+                          </div>
+                          <div className="small muted">
+                            添加人：{fact.createdBy ?? '—'} · 添加时间：{formatDateTime(fact.createdAt)}
+                          </div>
+                          <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+                            <button className="btn btn-ghost" type="button" onClick={() => startEditManualRisk(fact)}>编辑</button>
+                            <button className="btn btn-ghost" type="button" onClick={() => deleteManualRisk(fact)}>删除</button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+
           {renderMachineReviewTabs()}
         </main>
 
@@ -2359,6 +2534,47 @@ export function NewReviewPage() {
             {assetsErr && <div className="small page-error">{assetsErr}</div>}
             {loadingAssets && <div className="small">加载中…</div>}
             <AssetsPanel assets={displayAssets} mockAssets={mockContentAssets} onOpen={openViewer} />
+          </section>
+
+          <section className="review-section">
+            <div className="section-title">补充敏感信息</div>
+            <div className="manual-risk-form">
+              <div className="manual-risk-form-row">
+                <select
+                  className="select"
+                  value={manualRiskCategory}
+                  onChange={(e) => setManualRiskCategory(e.target.value as 'TERM' | 'ENTITY' | 'THEME')}
+                >
+                  <option value="TERM">敏感词</option>
+                  <option value="ENTITY">敏感主体</option>
+                  <option value="THEME">敏感主题</option>
+                </select>
+                <select
+                  className="select"
+                  value={manualRiskLevel}
+                  onChange={(e) => setManualRiskLevel(e.target.value as RiskFactLevel)}
+                >
+                  <option value="LOW">低</option>
+                  <option value="MEDIUM">中</option>
+                  <option value="HIGH">高</option>
+                </select>
+              </div>
+              <input
+                className="input"
+                value={manualRiskTerm}
+                onChange={(e) => setManualRiskTerm(e.target.value)}
+                placeholder="输入敏感要素"
+              />
+              <textarea
+                rows={2}
+                value={manualRiskNote}
+                onChange={(e) => setManualRiskNote(e.target.value)}
+                placeholder="备注（可选）"
+              />
+              <button className="btn btn-primary" type="button" onClick={handleAddManualRisk} disabled={manualRiskLoading}>
+                {manualRiskLoading ? '保存中…' : '添加敏感信息'}
+              </button>
+            </div>
           </section>
 
           {Number.isFinite(taskId) && (

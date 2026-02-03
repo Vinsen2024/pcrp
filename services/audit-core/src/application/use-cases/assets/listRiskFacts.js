@@ -42,9 +42,13 @@ export async function listRiskFacts({ deps, req }) {
     taskId: taskId ?? null,
   });
 
+  const visibleRiskFacts = riskFacts.filter(
+    (fact) => fact.source !== "HUMAN_DELETED" && fact.source !== "HUMAN_UPDATED"
+  );
+
   return {
     ok: true,
-    riskFacts: riskFacts.map(parseRiskFact),
+    riskFacts: visibleRiskFacts.map(parseRiskFact),
   };
 }
 
