@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { clearAuth, getStoredUser } from '../../utils/auth'
 import { isDevLikeEnv } from '../../utils/assessmentFlag'
@@ -7,6 +7,25 @@ export function TenantLayout() {
   const navigate = useNavigate()
   const me = getStoredUser()
   const devLike = isDevLikeEnv()
+  const [toasts, setToasts] = useState<Array<{ id: number; message: string; variant: 'success' | 'error' | 'info' }>>([])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ message: string; variant?: 'success' | 'error' | 'info' }>).detail
+      if (!detail?.message) return
+      const id = Date.now()
+      const variant = detail.variant || 'info'
+      setToasts((prev) => [...prev, { id, message: detail.message, variant }])
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((toast) => toast.id !== id))
+      }, 3200)
+    }
+    window.addEventListener('app:toast', handler)
+    return () => {
+      window.removeEventListener('app:toast', handler)
+    }
+  }, [])
 
   function logout() {
     clearAuth()
@@ -47,9 +66,22 @@ export function TenantLayout() {
           <span className="navSub">统计数据</span>
         </NavLink>
 
-        <NavLink to="/app/order" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-          <span className="navTitle">审读任务</span>
-          <span className="navSub">待审任务入口</span>
+        <div className="navGroup">
+          <div className="navGroupTitle">审读任务</div>
+          <NavLink to="/app/order/new" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">新增任务</span>
+          </NavLink>
+          <NavLink to="/app/order/pending" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">待审读</span>
+          </NavLink>
+          <NavLink to="/app/order/done" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+            <span className="navTitle">已审读</span>
+          </NavLink>
+        </div>
+
+        <NavLink to="/app/book-metadata" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+          <span className="navTitle">图书元数据库</span>
+          <span className="navSub">租户侧图书元数据</span>
         </NavLink>
 
         <NavLink to="/app/account" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
@@ -94,6 +126,13 @@ export function TenantLayout() {
       <main className="main">
         <Outlet />
       </main>
+      <div className="toast-container">
+        {toasts.map((toast) => (
+          <div key={toast.id} className={`toast toast-${toast.variant}`}>
+            {toast.message}
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
