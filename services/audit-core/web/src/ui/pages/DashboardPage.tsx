@@ -110,27 +110,27 @@ export function DashboardPage() {
       <div className="card" style={{ marginTop: 14 }}>
         <div style={{ fontWeight: 800, marginBottom: 10 }}>全局数据</div>
         <div className="statGrid">
-          <Stat label="订单审读：待处理" value={n(g.orderPending)} to="/app/order?tab=PENDING" />
-          <Stat label="订单审读：本月已完成" value={n(g.orderDoneMonth)} to="/app/order?tab=DONE&scope=month" />
+          <Stat label="订单审读：待处理" value={n(g.orderPending)} to="/app/order/pending" />
+          <Stat label="订单审读：本月已完成" value={n(g.orderDoneMonth)} to="/app/order/done?scope=month" />
 
-          <Stat label="实物审读：待处理" value={n(g.physicalPending)} to="/app/order?tab=PENDING&source=PHYSICAL" />
-          <Stat label="实物审读：本月已完成" value={n(g.physicalDoneMonth)} to="/app/order?tab=DONE&scope=month&source=PHYSICAL" />
+          <Stat label="实物审读：待处理" value={n(g.physicalPending)} to="/app/order/pending?source=PHYSICAL" />
+          <Stat label="实物审读：本月已完成" value={n(g.physicalDoneMonth)} to="/app/order/done?scope=month&source=PHYSICAL" />
 
-          <Stat label="审读通过：本月通过" value={n(g.passMonth)} to="/app/order?tab=DONE&scope=month&result=PASS" />
-          <Stat label="审读通过：累积通过" value={n(g.passTotal)} to="/app/order?tab=DONE&result=PASS" />
+          <Stat label="审读通过：本月通过" value={n(g.passMonth)} to="/app/order/done?scope=month&result=PASS" />
+          <Stat label="审读通过：累积通过" value={n(g.passTotal)} to="/app/order/done?result=PASS" />
 
-          <Stat label="审读拦截：本月拦截" value={n(g.blockMonth)} to="/app/order?tab=DONE&scope=month&result=BLOCK" />
-          <Stat label="审读拦截：累积拦截" value={n(g.blockTotal)} to="/app/order?tab=DONE&result=BLOCK" />
+          <Stat label="审读拦截：本月拦截" value={n(g.blockMonth)} to="/app/order/done?scope=month&result=BLOCK" />
+          <Stat label="审读拦截：累积拦截" value={n(g.blockTotal)} to="/app/order/done?result=BLOCK" />
         </div>
       </div>
 
       <div className="card" style={{ marginTop: 14 }}>
         <div style={{ fontWeight: 800, marginBottom: 10 }}>用户数据（{me?.username || '-'}）</div>
         <div className="statGrid">
-          <Stat label="订单审读：本月已审读" value={n(m.orderMonth)} to="/app/order?tab=DONE&scope=month&mine=1" />
-          <Stat label="订单审读：累积已审读" value={n(m.orderTotal)} to="/app/order?tab=DONE&mine=1" />
-          <Stat label="实物审读：本月已审读" value={n(m.physicalMonth)} to="/app/order?tab=DONE&scope=month&mine=1&source=PHYSICAL" />
-          <Stat label="实物审读：累积已审读" value={n(m.physicalTotal)} to="/app/order?tab=DONE&mine=1&source=PHYSICAL" />
+          <Stat label="订单审读：本月已审读" value={n(m.orderMonth)} to="/app/order/done?scope=month&mine=1" />
+          <Stat label="订单审读：累积已审读" value={n(m.orderTotal)} to="/app/order/done?mine=1" />
+          <Stat label="实物审读：本月已审读" value={n(m.physicalMonth)} to="/app/order/done?scope=month&mine=1&source=PHYSICAL" />
+          <Stat label="实物审读：累积已审读" value={n(m.physicalTotal)} to="/app/order/done?mine=1&source=PHYSICAL" />
         </div>
       </div>
     </div>

@@ -2,7 +2,8 @@ import React from 'react'
 import { Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { TenantLayout } from './ui/layouts/TenantLayout'
 import { OpsLayout } from './ui/layouts/OpsLayout'
-import { OrderPage } from './ui/pages/OrderPage'
+import { DoneOrderPage, PendingOrderPage } from './ui/pages/OrderPage'
+import { NewTaskPage } from './ui/pages/NewTaskPage'
 import { DashboardPage } from './ui/pages/DashboardPage'
 import { PhysicalPage } from './ui/pages/PhysicalPage'
 import { MobileUploadPage } from './ui/pages/MobileUploadPage'
@@ -46,12 +47,12 @@ function LegacyReviewRedirect() {
 function AssessmentRouteGuard({ children }: { children: React.ReactElement }) {
   if (isAssessmentEnabled()) return children
   notifyAssessmentDisabled()
-  return <Navigate to="/app/order" replace />
+  return <Navigate to="/app/order/pending" replace />
 }
 
 function DevOnlyGuard({ children }: { children: React.ReactElement }) {
   if (isDevLikeEnv()) return children
-  return <Navigate to="/app/order" replace />
+  return <Navigate to="/app/order/pending" replace />
 }
 
 export function AppRouter() {
@@ -67,7 +68,10 @@ export function AppRouter() {
           <Route path="/app" element={<TenantLayout />}>
             <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<DashboardPage />} />
-            <Route path="order" element={<OrderPage />} />
+            <Route path="order" element={<Navigate to="order/pending" replace />} />
+            <Route path="order/new" element={<NewTaskPage />} />
+            <Route path="order/pending" element={<PendingOrderPage />} />
+            <Route path="order/done" element={<DoneOrderPage />} />
             <Route path="physical" element={<PhysicalPage />} />
             <Route path="review/:taskId" element={<ReviewPage />} />
             <Route
@@ -187,13 +191,13 @@ export function AppRouter() {
 
         <Route path="/" element={<Navigate to="/app/dashboard" replace />} />
         <Route path="/dashboard" element={<Navigate to="/app/dashboard" replace />} />
-        <Route path="/order" element={<Navigate to="/app/order" replace />} />
+        <Route path="/order" element={<Navigate to="/app/order/pending" replace />} />
         <Route path="/physical" element={<Navigate to="/app/physical" replace />} />
         <Route path="/review/:taskId" element={<LegacyReviewRedirect />} />
         <Route path="/account" element={<Navigate to="/app/account" replace />} />
       </Route>
 
-      <Route path="*" element={<Navigate to="/app/order" replace />} />
+      <Route path="*" element={<Navigate to="/app/order/pending" replace />} />
     </Routes>
   )
 }
