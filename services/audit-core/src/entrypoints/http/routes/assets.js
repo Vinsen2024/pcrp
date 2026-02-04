@@ -6,6 +6,7 @@ import { deleteAssetAnnotation } from "../../../application/use-cases/assets/del
 import { annotationToRiskFact } from "../../../application/use-cases/assets/annotationToRiskFact.js";
 import { createRecognitionJob } from "../../../application/use-cases/assets/createRecognitionJob.js";
 import { listRecognitionJobs } from "../../../application/use-cases/assets/listRecognitionJobs.js";
+import { deleteBookAsset } from "../../../application/use-cases/assets/deleteBookAsset.js";
 
 const router = express.Router();
 
@@ -29,6 +30,14 @@ router.patch("/:assetId/annotations/:annotationId", asyncHandler(async (req, res
 router.delete("/:assetId/annotations/:annotationId", asyncHandler(async (req, res) => {
   const deps = req.deps;
   const payload = await deleteAssetAnnotation({ deps, req });
+  if (payload?.body?.error) return res.status(payload.status).json(payload.body);
+  return res.json(payload);
+}));
+
+// DELETE /api/assets/:assetId
+router.delete("/:assetId", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await deleteBookAsset({ deps, req });
   if (payload?.body?.error) return res.status(payload.status).json(payload.body);
   return res.json(payload);
 }));
