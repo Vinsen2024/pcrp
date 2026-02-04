@@ -20,9 +20,11 @@ export type FieldConfig = {
   field: string
   label: string
   type: '文本' | '枚举' | '日期' | '数值'
+  enumOptions?: string[]
   required: boolean
   editable: boolean
   visible: boolean
+  enabled: boolean
 }
 
 type ImportResult = {
@@ -163,14 +165,14 @@ const initialData: BookItem[] = [
 ]
 
 const initialFields: FieldConfig[] = [
-  { field: 'isbn', label: 'ISBN', type: '文本', required: true, editable: false, visible: true },
-  { field: 'title', label: '图书名称', type: '文本', required: true, editable: true, visible: true },
-  { field: 'category', label: '图书分类', type: '枚举', required: true, editable: true, visible: true },
-  { field: 'author', label: '作者', type: '文本', required: true, editable: true, visible: true },
-  { field: 'publisher', label: '出版社', type: '文本', required: true, editable: true, visible: true },
-  { field: 'status', label: '状态', type: '枚举', required: true, editable: true, visible: true },
-  { field: 'updatedAt', label: '更新时间', type: '日期', required: false, editable: false, visible: true },
-  { field: 'summary', label: '内容简介', type: '文本', required: false, editable: true, visible: true },
+  { field: 'isbn', label: 'ISBN', type: '文本', required: true, editable: false, visible: true, enabled: true },
+  { field: 'title', label: '图书名称', type: '文本', required: true, editable: true, visible: true, enabled: true },
+  { field: 'category', label: '图书分类', type: '枚举', enumOptions: ['文学', '社科', '童书', '教育'], required: true, editable: true, visible: true, enabled: true },
+  { field: 'author', label: '作者', type: '文本', required: true, editable: true, visible: true, enabled: true },
+  { field: 'publisher', label: '出版社', type: '文本', required: true, editable: true, visible: true, enabled: true },
+  { field: 'status', label: '状态', type: '枚举', enumOptions: ['在售', '停售'], required: true, editable: true, visible: true, enabled: true },
+  { field: 'updatedAt', label: '更新时间', type: '日期', required: false, editable: false, visible: true, enabled: true },
+  { field: 'summary', label: '内容简介', type: '文本', required: false, editable: true, visible: true, enabled: true },
 ]
 
 const categoryOptions: BookCategory[] = ['文学', '社科', '童书', '教育']
@@ -178,7 +180,7 @@ const statusOptions: BookStatus[] = ['在售', '停售']
 
 const includesSearch = (value: string, keyword: string) => value.toLowerCase().includes(keyword.toLowerCase())
 
-const STORAGE_VERSION = 1
+const STORAGE_VERSION = 2
 
 function nowString() {
   return new Date().toLocaleString()
@@ -195,9 +197,21 @@ function loadState(storageKey: string) {
     if (parsed.version !== STORAGE_VERSION) {
       return { books: initialData, fields: initialFields }
     }
+    const normalizedFields = (parsed.fields && parsed.fields.length ? parsed.fields : initialFields).map((field) => {
+      const defaultEnumOptions = field.field === 'category'
+        ? ['文学', '社科', '童书', '教育']
+        : field.field === 'status'
+          ? ['在售', '停售']
+          : []
+      return {
+        ...field,
+        enabled: field.enabled ?? true,
+        enumOptions: field.enumOptions ?? defaultEnumOptions,
+      }
+    })
     return {
       books: parsed.books && parsed.books.length ? parsed.books : initialData,
-      fields: parsed.fields && parsed.fields.length ? parsed.fields : initialFields,
+      fields: normalizedFields,
     }
   } catch {
     return { books: initialData, fields: initialFields }
@@ -241,9 +255,11 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
     field: '',
     label: '',
     type: '文本',
+    enumOptions: [],
     required: false,
     editable: true,
     visible: true,
+    enabled: true,
   })
   const [message, setMessage] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
@@ -259,6 +275,8 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
     summary: '',
     coverUrls: [],
   })
+  const [createCoverUrlInput, setCreateCoverUrlInput] = useState('')
+  const [createCoverPreviewIndex, setCreateCoverPreviewIndex] = useState<number | null>(null)
   const [importResult, setImportResult] = useState<ImportResult | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -319,7 +337,12 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
     return filteredRows.slice(start, start + pageSize)
   }, [filteredRows, page, pageSize])
 
-  const visibleFields = useMemo(() => fields.filter((field) => field.visible), [fields])
+  const visibleFields = useMemo(() => fields.filter((field) => field.visible && field.enabled), [fields])
+  const fieldConfigMap = useMemo(() => {
+    const map = new Map<string, FieldConfig>()
+    fields.forEach((field) => map.set(field.field, field))
+    return map
+  }, [fields])
 
   const resetMessage = useCallback(() => {
     setMessage(null)
@@ -376,6 +399,10 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
       setMessage('请填写字段标识与中文名。')
       return
     }
+    if (newField.type === '枚举' && (!newField.enumOptions || newField.enumOptions.length === 0)) {
+      setMessage('枚举字段需要填写枚举值。')
+      return
+    }
     if (fields.some((field) => field.field === fieldKey)) {
       setMessage('字段标识已存在，请更换后再试。')
       return
@@ -385,9 +412,11 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
       field: '',
       label: '',
       type: '文本',
+      enumOptions: [],
       required: false,
       editable: true,
       visible: true,
+      enabled: true,
     })
     setMessage('已新增数据字段配置。')
   }
@@ -405,8 +434,25 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
       summary: '',
       coverUrls: [],
     })
+    setCreateCoverUrlInput('')
+    setCreateCoverPreviewIndex(null)
     setCreateOpen(true)
     resetMessage()
+  }
+
+  function addCreateCoverUrls(urls: string[]) {
+    if (!urls.length) return
+    setCreateDraft((prev) => ({ ...prev, coverUrls: [...(prev.coverUrls ?? []), ...urls] }))
+  }
+
+  function removeCreateCover(index: number) {
+    setCreateDraft((prev) => ({ ...prev, coverUrls: (prev.coverUrls ?? []).filter((_, idx) => idx !== index) }))
+    setCreateCoverPreviewIndex((prev) => {
+      if (prev == null) return prev
+      if (prev === index) return null
+      if (prev > index) return prev - 1
+      return prev
+    })
   }
 
   function createBook() {
@@ -515,6 +561,9 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
     }
     reader.readAsText(file)
   }
+
+  const createCoverUrls = createDraft.coverUrls ?? []
+  const activeCreateCoverUrl = createCoverPreviewIndex != null ? createCoverUrls[createCoverPreviewIndex] : ''
 
   function onFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
@@ -686,6 +735,19 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
                   <option value="数值">数值</option>
                 </select>
               </label>
+              {newField.type === '枚举' && (
+                <label style={{ minWidth: 240 }}>
+                  <div className="small">枚举值</div>
+                  <input
+                    placeholder="用逗号分隔，如: 中文,英文"
+                    value={(newField.enumOptions ?? []).join(',')}
+                    onChange={(e) => {
+                      const next = e.target.value.split(',').map((item) => item.trim()).filter(Boolean)
+                      setNewField((prev) => ({ ...prev, enumOptions: next }))
+                    }}
+                  />
+                </label>
+              )}
               <label className="row" style={{ gap: 6 }}>
                 <span className="small">必填</span>
                 <select
@@ -716,6 +778,16 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
                   <option value="0">隐藏</option>
                 </select>
               </label>
+              <label className="row" style={{ gap: 6 }}>
+                <span className="small">启用</span>
+                <select
+                  value={newField.enabled ? '1' : '0'}
+                  onChange={(e) => setNewField((prev) => ({ ...prev, enabled: e.target.value === '1' }))}
+                >
+                  <option value="1">启用</option>
+                  <option value="0">停用</option>
+                </select>
+              </label>
               <button className="primary" onClick={addField}>新增字段</button>
             </div>
           </div>
@@ -729,6 +801,7 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
                   <span className="badge">{field.type}</span>
                   {field.required ? <span className="badge">必填</span> : <span className="badge">非必填</span>}
                   {field.editable ? <span className="badge">可编辑</span> : <span className="badge">只读</span>}
+                  {field.enabled ? <span className="badge">启用</span> : <span className="badge">停用</span>}
                 </div>
               </div>
             ))}
@@ -740,9 +813,11 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
                 <th style={{ width: 140 }}>字段</th>
                 <th>中文名</th>
                 <th style={{ width: 90 }}>类型</th>
+                <th>枚举值</th>
                 <th style={{ width: 110 }}>必填</th>
                 <th style={{ width: 110 }}>可编辑</th>
                 <th style={{ width: 110 }}>可见</th>
+                <th style={{ width: 110 }}>启用</th>
               </tr>
             </thead>
             <tbody>
@@ -751,6 +826,20 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
                   <td style={{ fontWeight: 700 }}>{field.field}</td>
                   <td>{field.label}</td>
                   <td>{field.type}</td>
+                  <td>
+                    {field.type === '枚举' ? (
+                      <input
+                        value={(field.enumOptions ?? []).join(',')}
+                        onChange={(e) => {
+                          const next = e.target.value.split(',').map((item) => item.trim()).filter(Boolean)
+                          updateFieldConfig(index, { enumOptions: next })
+                        }}
+                        placeholder="用逗号分隔"
+                      />
+                    ) : (
+                      <span className="small muted">—</span>
+                    )}
+                  </td>
                   <td>
                     <select
                       value={field.required ? '1' : '0'}
@@ -776,6 +865,15 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
                     >
                       <option value="1">可见</option>
                       <option value="0">隐藏</option>
+                    </select>
+                  </td>
+                  <td>
+                    <select
+                      value={field.enabled ? '1' : '0'}
+                      onChange={(e) => updateFieldConfig(index, { enabled: e.target.value === '1' })}
+                    >
+                      <option value="1">启用</option>
+                      <option value="0">停用</option>
                     </select>
                   </td>
                 </tr>
@@ -853,25 +951,32 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
               <div className="book-metadata-detail-body">
                 <div className="book-metadata-detail-grid">
                   {detailFields.map((field) => (
+                    fieldConfigMap.get(field.key)?.enabled !== false && fieldConfigMap.get(field.key)?.visible !== false ? (
                     <label key={field.key} className="book-metadata-detail-field">
                       <div className="small muted">{field.label}</div>
-                      {field.key === 'category' ? (
+                      {field.key === 'category' && (fieldConfigMap.get(field.key)?.type === '枚举') ? (
                         <select
                           value={editing ? editDraft?.category ?? selected.category : selected.category}
                           disabled={!editing}
                           onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, category: e.target.value as BookCategory } : prev))}
                         >
-                          {categoryOptions.map((item) => (
+                          {(fieldConfigMap.get(field.key)?.enumOptions?.length
+                            ? fieldConfigMap.get(field.key)?.enumOptions
+                            : categoryOptions
+                          )?.map((item) => (
                             <option key={item} value={item}>{item}</option>
                           ))}
                         </select>
-                      ) : field.key === 'status' ? (
+                      ) : field.key === 'status' && (fieldConfigMap.get(field.key)?.type === '枚举') ? (
                         <select
                           value={editing ? editDraft?.status ?? selected.status : selected.status}
                           disabled={!editing}
                           onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, status: e.target.value as BookStatus } : prev))}
                         >
-                          {statusOptions.map((item) => (
+                          {(fieldConfigMap.get(field.key)?.enumOptions?.length
+                            ? fieldConfigMap.get(field.key)?.enumOptions
+                            : statusOptions
+                          )?.map((item) => (
                             <option key={item} value={item}>{item}</option>
                           ))}
                         </select>
@@ -889,6 +994,7 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
                         />
                       )}
                     </label>
+                    ) : null
                   ))}
                 </div>
 
@@ -988,12 +1094,150 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
                   onChange={(e) => setCreateDraft((prev) => ({ ...prev, summary: e.target.value }))}
                 />
               </label>
+              <div className="book-metadata-detail">
+                <div className="book-metadata-detail-media">
+                  {createCoverUrls[0] ? (
+                    <button
+                      type="button"
+                      className="book-metadata-preview"
+                      onClick={() => setCreateCoverPreviewIndex(0)}
+                    >
+                      <img src={createCoverUrls[0]} alt="封面预览" />
+                    </button>
+                  ) : (
+                    <div className="book-metadata-detail-placeholder">暂无封面</div>
+                  )}
+                  <div className="book-metadata-upload-row">
+                    <label className="btn btn-ghost">
+                      上传图片
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        style={{ display: 'none' }}
+                        onChange={async (event) => {
+                          const files = Array.from(event.target.files || [])
+                          event.target.value = ''
+                          if (!files.length) return
+                          const readers = files.map((file) => new Promise<string>((resolve, reject) => {
+                            const reader = new FileReader()
+                            reader.onload = () => resolve(String(reader.result || ''))
+                            reader.onerror = () => reject(new Error('图片读取失败'))
+                            reader.readAsDataURL(file)
+                          }))
+                          try {
+                            const results = await Promise.all(readers)
+                            addCreateCoverUrls(results.filter(Boolean))
+                          } catch {
+                            setMessage('图片读取失败')
+                          }
+                        }}
+                      />
+                    </label>
+                    <div className="book-metadata-url-input">
+                      <input
+                        className="input"
+                        placeholder="输入图片地址并添加"
+                        value={createCoverUrlInput}
+                        onChange={(e) => setCreateCoverUrlInput(e.target.value)}
+                      />
+                      <button
+                        className="btn btn-secondary"
+                        type="button"
+                        onClick={() => {
+                          const next = createCoverUrlInput.trim()
+                          if (!next) {
+                            setMessage('请先输入图片地址')
+                            return
+                          }
+                          addCreateCoverUrls([next])
+                          setCreateCoverUrlInput('')
+                        }}
+                      >
+                        添加
+                      </button>
+                    </div>
+                  </div>
+                  {createCoverUrls.length > 0 && (
+                    <div className="book-metadata-image-list">
+                      {createCoverUrls.map((url, index) => (
+                        <div key={`${url}-${index}`} className="book-metadata-thumb-item">
+                          <button
+                            type="button"
+                            className={`book-metadata-thumb ${index === 0 ? 'active' : ''}`}
+                            onClick={() => {
+                              setCreateDraft((prev) => {
+                                const list = prev.coverUrls ? [...prev.coverUrls] : []
+                                const [picked] = list.splice(index, 1)
+                                return { ...prev, coverUrls: [picked, ...list] }
+                              })
+                            }}
+                            title="设为主封面"
+                          >
+                            <img src={url} alt={`封面${index + 1}`} />
+                          </button>
+                          <div className="book-metadata-thumb-actions">
+                            <button
+                              type="button"
+                              className="thumb-action-button"
+                              onClick={() => setCreateCoverPreviewIndex(index)}
+                              title="查看大图"
+                            >
+                              🔍
+                            </button>
+                            <button
+                              type="button"
+                              className="thumb-action-button is-danger"
+                              onClick={() => removeCreateCover(index)}
+                              title="删除图片"
+                            >
+                              🗑
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
 
             {message ? <div style={{ color: 'green', marginTop: 10 }}>{message}</div> : null}
           </div>
         </div>
       ) : null}
+      {activeCreateCoverUrl && createCoverPreviewIndex != null && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="image-viewer-card">
+            <div className="image-viewer-header">
+              <span>封面预览</span>
+              <button type="button" className="btn btn-ghost" onClick={() => setCreateCoverPreviewIndex(null)}>关闭</button>
+            </div>
+            <img className="image-viewer-image" src={activeCreateCoverUrl} alt={`封面${createCoverPreviewIndex + 1}`} />
+            {createCoverUrls.length > 1 && (
+              <div className="image-viewer-controls">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={createCoverPreviewIndex === 0}
+                  onClick={() => setCreateCoverPreviewIndex((prev) => (prev == null ? 0 : Math.max(0, prev - 1)))}
+                >
+                  上一张
+                </button>
+                <div className="small muted">第 {createCoverPreviewIndex + 1} / {createCoverUrls.length} 张</div>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={createCoverPreviewIndex >= createCoverUrls.length - 1}
+                  onClick={() => setCreateCoverPreviewIndex((prev) => (prev == null ? 0 : Math.min(createCoverUrls.length - 1, prev + 1)))}
+                >
+                  下一张
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
