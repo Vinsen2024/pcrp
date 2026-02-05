@@ -2242,6 +2242,8 @@ export function NewReviewPage() {
             ? selectedHit.termCompanions[0]
             : ''
           const selectedLocation = selectedHit.location || {}
+          const selectedReasonCode = selectedHit.explain?.evidence?.reasonCode
+          const selectedEvidenceDimension = selectedHit.explain?.evidence?.dimension
           const chapter = selectedLocation.chapter ?? selectedHit.chapter ?? ''
           const page = selectedLocation.page ?? selectedHit.page ?? ''
           const paragraph = selectedLocation.paragraph ?? selectedHit.paragraph ?? ''
@@ -2259,6 +2261,8 @@ export function NewReviewPage() {
                 位置：{[chapter && `章节 ${chapter}`, page && `页码 ${page}`, paragraph && `段落 ${paragraph}`].filter(Boolean).join(' / ') || '—'}
               </div>
               <div className="small" style={{ marginTop: 4 }}>等级：{selectedHit.level || '—'}</div>
+              <div className="small" style={{ marginTop: 4 }}>解释码：{selectedReasonCode || '未标注'}</div>
+              {selectedEvidenceDimension && <div className="small" style={{ marginTop: 4 }}>证据维度：{selectedEvidenceDimension}</div>}
               <div className="small" style={{ marginTop: 4 }}>状态：{selectedHitStatus === 'UNHANDLED' ? '未处理' : selectedHitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
               <div className="softPanel" style={{ marginTop: 8, maxHeight: 140, overflow: 'auto' }}>
                 <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{selectedHit.snippet || '暂无上下文'}</div>
@@ -2291,6 +2295,7 @@ export function NewReviewPage() {
             const hitKey = toAssessmentHitIdentityKey(hit)
             const hitStatus = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
             const pending = assessmentHitPendingMap[hitKey] === true
+            const hitReasonCode = hit.explain?.evidence?.reasonCode
             const isSelected = selectedHitKey === hitKey
             return (
               <div
@@ -2322,6 +2327,7 @@ export function NewReviewPage() {
                   </div>
                 )}
                 {hit.snippet && <div className="scan-hit-snippet">{hit.snippet}</div>}
+                {hitReasonCode && <div className="small muted" style={{ marginTop: 4 }}>解释码：{hitReasonCode}</div>}
                 <div className="small" style={{ marginTop: 4 }}>状态：{hitStatus === 'UNHANDLED' ? '未处理' : hitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
                 <div className="row" style={{ marginTop: 6, gap: 8 }}>
                   <button
