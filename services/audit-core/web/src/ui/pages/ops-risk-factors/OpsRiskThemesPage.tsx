@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
 import type { SensitiveLevel, SensitiveLibraryReleaseItem, SensitiveThemeItem } from '../../../types/dto'
+import { DIMENSION_OPTIONS, getReasonOptions } from '../admin-sensitive/riskDimensions'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 
@@ -10,6 +11,8 @@ type ThemeFormState = {
   code: string
   name: string
   description: string
+  dimension: string
+  reasonCode: string
   level: SensitiveLevel
   enabled: boolean
 }
@@ -18,6 +21,8 @@ const emptyForm: ThemeFormState = {
   code: '',
   name: '',
   description: '',
+  dimension: '',
+  reasonCode: '',
   level: 'MEDIUM',
   enabled: true,
 }
@@ -102,6 +107,8 @@ export function OpsRiskThemesPage() {
       code: item.code,
       name: item.name,
       description: item.description || '',
+      dimension: item.dimension || '',
+      reasonCode: item.reasonCode || '',
       level: item.level,
       enabled: item.enabled,
     })
@@ -114,11 +121,17 @@ export function OpsRiskThemesPage() {
       code: form.code.trim(),
       name: form.name.trim(),
       description: form.description.trim(),
+      dimension: form.dimension,
+      reasonCode: form.reasonCode || null,
       level: form.level,
       enabled: form.enabled,
     }
     if (!payload.code || !payload.name) {
       setErr('请填写 code 与 name')
+      return
+    }
+    if (!payload.dimension) {
+      setErr('请选择风险维度')
       return
     }
     setSaving(true)
@@ -209,6 +222,31 @@ export function OpsRiskThemesPage() {
             <div className="small muted">name</div>
             <input value={form.name} onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))} placeholder="主题名称" />
           </label>
+          <label>
+            <div className="small muted">风险维度</div>
+            <select
+              value={form.dimension}
+              onChange={(e) => setForm((prev) => ({ ...prev, dimension: e.target.value, reasonCode: '' }))}
+            >
+              <option value="">请选择风险维度</option>
+              {DIMENSION_OPTIONS.map((dimension) => (
+                <option key={dimension} value={dimension}>{dimension}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <div className="small muted">解释维度（可选）</div>
+            <select
+              value={form.reasonCode}
+              onChange={(e) => setForm((prev) => ({ ...prev, reasonCode: e.target.value }))}
+              disabled={!form.dimension}
+            >
+              <option value="">解释维度（可选）</option>
+              {getReasonOptions(form.dimension).map((reason) => (
+                <option key={reason} value={reason}>{reason}</option>
+              ))}
+            </select>
+          </label>
           <label style={{ gridColumn: '1 / span 2' }}>
             <div className="small muted">description</div>
             <textarea
@@ -247,6 +285,8 @@ export function OpsRiskThemesPage() {
               <tr>
                 <th>name</th>
                 <th style={{ width: 160 }}>code</th>
+                <th style={{ width: 140 }}>风险维度</th>
+                <th style={{ width: 140 }}>解释维度</th>
                 <th style={{ width: 120 }}>level</th>
                 <th style={{ width: 120 }}>已发布</th>
                 <th style={{ width: 120 }}>enabled</th>
@@ -261,6 +301,8 @@ export function OpsRiskThemesPage() {
                     {item.description && <div className="small muted">{item.description}</div>}
                   </td>
                   <td>{item.code}</td>
+                  <td>{item.dimension || '-'}</td>
+                  <td>{item.reasonCode || '-'}</td>
                   <td><span className={`badge level-${item.level.toLowerCase()}`}>{item.level}</span></td>
                   <td><span className="badge">{activeThemeIds.has(item.id) ? '已发布' : '-'}</span></td>
                   <td>{item.enabled ? '启用' : '停用'}</td>

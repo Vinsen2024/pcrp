@@ -29,6 +29,8 @@ function normalizeEntity(entity) {
     type: String(entity?.type || ""),
     name: String(entity?.name || ""),
     aliases: aliases.map((item) => String(item || "")).filter(Boolean),
+    dimension: entity?.dimension ? String(entity.dimension) : null,
+    reasonCode: entity?.reasonCode ? String(entity.reasonCode) : null,
     level: normalizeLevel(entity?.level),
     enabled: entity?.enabled !== false,
   };
@@ -39,6 +41,8 @@ function normalizeTheme(theme) {
     id: theme?.id,
     code: String(theme?.code || ""),
     name: String(theme?.name || ""),
+    dimension: theme?.dimension ? String(theme.dimension) : null,
+    reasonCode: theme?.reasonCode ? String(theme.reasonCode) : null,
     level: normalizeLevel(theme?.level),
     enabled: theme?.enabled !== false,
   };

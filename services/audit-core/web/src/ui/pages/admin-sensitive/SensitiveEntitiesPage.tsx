@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
 import type { SensitiveEntityItem, SensitiveEntityType, SensitiveLevel, SensitiveLibraryReleaseItem } from '../../../types/dto'
+import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 const ENTITY_TABS: Array<{ key: SensitiveEntityType; label: string }> = [
@@ -14,6 +15,8 @@ type EntityFormState = {
   type: SensitiveEntityType
   name: string
   aliasesText: string
+  dimension: string
+  reasonCode: string
   level: SensitiveLevel
   enabled: boolean
 }
@@ -34,6 +37,8 @@ function buildEmptyForm(type: SensitiveEntityType): EntityFormState {
     type,
     name: '',
     aliasesText: '',
+    dimension: '',
+    reasonCode: '',
     level: 'MEDIUM',
     enabled: true,
   }
@@ -127,6 +132,8 @@ export function SensitiveEntitiesPage() {
       type: item.type,
       name: item.name,
       aliasesText: joinAliases(item.aliases || []),
+      dimension: item.dimension || '',
+      reasonCode: item.reasonCode || '',
       level: item.level,
       enabled: item.enabled,
     })
@@ -140,10 +147,16 @@ export function SensitiveEntitiesPage() {
       setErr('请填写名称')
       return
     }
+    if (!form.dimension) {
+      setErr('请选择风险维度')
+      return
+    }
     const payload = {
       type: editingId ? form.type : activeType,
       name,
       aliasesText: joinAliases(splitAliases(form.aliasesText)),
+      dimension: form.dimension,
+      reasonCode: form.reasonCode || null,
       level: form.level,
       enabled: form.enabled,
     }
@@ -243,6 +256,31 @@ export function SensitiveEntitiesPage() {
             <input value={form.name} onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))} placeholder="主体名称" />
           </label>
           <label>
+            <div className="small muted">风险维度</div>
+            <select
+              value={form.dimension}
+              onChange={(e) => setForm((prev) => ({ ...prev, dimension: e.target.value, reasonCode: '' }))}
+            >
+              <option value="">请选择风险维度</option>
+              {DIMENSION_OPTIONS.map((dimension) => (
+                <option key={dimension} value={dimension}>{dimension}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <div className="small muted">解释维度（可选）</div>
+            <select
+              value={form.reasonCode}
+              onChange={(e) => setForm((prev) => ({ ...prev, reasonCode: e.target.value }))}
+              disabled={!form.dimension}
+            >
+              <option value="">解释维度（可选）</option>
+              {getReasonOptions(form.dimension).map((reason) => (
+                <option key={reason} value={reason}>{reason}</option>
+              ))}
+            </select>
+          </label>
+          <label>
             <div className="small muted">敏感等级</div>
             <select value={form.level} onChange={(e) => setForm((prev) => ({ ...prev, level: e.target.value as SensitiveLevel }))}>
               {LEVEL_OPTIONS.map((level) => (
@@ -281,6 +319,8 @@ export function SensitiveEntitiesPage() {
                 <th style={{ width: 90 }}>类型</th>
                 <th>名称</th>
                 <th style={{ width: 120 }}>别名数量</th>
+                <th style={{ width: 140 }}>风险维度</th>
+                <th style={{ width: 140 }}>解释维度</th>
                 <th style={{ width: 120 }}>敏感等级</th>
                 <th style={{ width: 120 }}>已发布</th>
                 <th style={{ width: 120 }}>启用状态</th>
@@ -298,6 +338,8 @@ export function SensitiveEntitiesPage() {
                     )}
                   </td>
                   <td>{item.aliasesCount}</td>
+                  <td>{item.dimension || '-'}</td>
+                  <td>{item.reasonCode || '-'}</td>
                   <td><span className={`badge level-${item.level.toLowerCase()}`}>{item.level}</span></td>
                   <td><span className="badge">{activeEntityIds.has(item.id) ? '已发布' : '-'}</span></td>
                   <td>{item.enabled ? '启用' : '停用'}</td>

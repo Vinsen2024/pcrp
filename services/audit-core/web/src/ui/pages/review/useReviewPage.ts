@@ -686,7 +686,23 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     }))
   }
 
-  async function refreshMachineData(currentTaskId: number, isbn: string) {
+  
+  async function submitFindingFeedback(findingId: number, status: 'CONFIRMED' | 'FALSE_POSITIVE') {
+    try {
+      await apiPost(`/api/machine-review/findings/${findingId}/feedback`, { status })
+      const patch = (items: MachineReviewFinding[]) =>
+        items.map((item) => item.id === findingId
+          ? { ...item, feedback: { ...(item.feedback || { id: Date.now(), reviewer: 'current', createdAt: new Date().toISOString() }), status } }
+          : item
+        )
+      setMachineFindings((prev) => patch(prev))
+      setPlatformFindings((prev) => patch(prev))
+    } catch (error) {
+      setMachineFindingsErr(getErrorMessage(error, '更新反馈失败'))
+    }
+  }
+
+async function refreshMachineData(currentTaskId: number, isbn: string) {
     try {
       setMachineFindingsLoading(true)
       const findingsResp = await apiGet<{ items: MachineReviewFinding[] }>(`/api/machine-review/findings?taskId=${currentTaskId}`)
@@ -975,6 +991,7 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     setRedactRows,
     setTearPagesText,
     setMachineCategoryFilter,
+    submitFindingFeedback,
     onBack,
   }
 }

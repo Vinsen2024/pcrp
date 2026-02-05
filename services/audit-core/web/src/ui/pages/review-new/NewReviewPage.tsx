@@ -9,6 +9,8 @@ import type {
   BookAssetRole,
   BookAssetType,
   NormalizedBbox,
+  MachineReviewFeedback,
+  MachineReviewFinding,
   RiskFact,
   RiskFactLevel,
   ReviewDecisionEventItem,
@@ -42,12 +44,19 @@ type ScanHit = {
   termMain?: string
   termCompanions?: string[]
   snippet?: string
+  span?: { start?: number | null; end?: number | null }
+  chapter?: string | null
+  page?: string | null
+  paragraph?: string | null
   field?: string | null
   explain?: ScanExplain
   location?: {
     source?: string
     field?: string | null
     value?: string | null
+    chapter?: string | null
+    page?: string | null
+    paragraph?: string | null
   }
 }
 
@@ -81,6 +90,10 @@ type ScanResponse = {
 }
 
 type MachineReviewTab = 'SELF' | 'PLATFORM'
+
+type MachineReviewStatusFilter = 'ALL' | 'UNHANDLED' | 'CONFIRMED' | 'FALSE_POSITIVE'
+
+const RISK_DIMENSIONS = ['领导人', '主权', '政治', '历史', '宗教', '暴恐', '色情', '低俗', '性别'] as const
 
 type RuleMetaStatus = 'ACTIVE' | 'DEPRECATED'
 
@@ -394,6 +407,68 @@ function formatRuleStatus(status: RuleMetaStatus | undefined) {
 
 function isListSignal(hit: ScanHit) {
   return hit.type === 'LIST_SIGNAL'
+}
+
+function isMatrixLikeHit(hit: ScanHit) {
+  const explain = hit.explain || {}
+  const origin = typeof explain?.evidence?.origin === 'string' ? String(explain.evidence.origin).toUpperCase() : ''
+  return Boolean(explain.ruleName || explain.ruleId) || origin === 'PLATFORM'
+}
+
+function getAssessmentHitStatus(
+  key: string,
+  statusMap: Record<string, Exclude<MachineReviewStatusFilter, 'ALL' | 'UNHANDLED'>>
+): Exclude<MachineReviewStatusFilter, 'ALL'> {
+  return statusMap[key] || 'UNHANDLED'
+}
+
+function normalizeKeyPart(value: unknown) {
+  if (value == null) return ''
+  return String(value)
+}
+
+function toAssessmentHitIdentityKey(hit: ScanHit) {
+  const chapter = hit.chapter ?? hit.location?.chapter ?? ''
+  const page = hit.page ?? hit.location?.page ?? ''
+  const paragraph = hit.paragraph ?? hit.location?.paragraph ?? ''
+  return [
+    normalizeKeyPart(hit.category),
+    normalizeKeyPart(hit.termMain || hit.term),
+    normalizeKeyPart(hit.field || hit.location?.field),
+    normalizeKeyPart(hit.span?.start),
+    normalizeKeyPart(hit.span?.end),
+    normalizeKeyPart(chapter),
+    normalizeKeyPart(page),
+    normalizeKeyPart(paragraph),
+  ].join('::')
+}
+
+function toPersistedFindingIdentityKey(finding: MachineReviewFinding) {
+  return [
+    normalizeKeyPart(finding.category),
+    normalizeKeyPart(finding.term),
+    normalizeKeyPart(finding.field),
+    normalizeKeyPart(finding.offsetStart),
+    normalizeKeyPart(finding.offsetEnd),
+    normalizeKeyPart(finding.chapter),
+    normalizeKeyPart(finding.page),
+    normalizeKeyPart(finding.paragraph),
+  ].join('::')
+}
+
+function normalizeFeedbackFromResponse(
+  payload: unknown,
+  status: 'CONFIRMED' | 'FALSE_POSITIVE'
+): MachineReviewFeedback {
+  const record = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : null
+  const feedbackRaw = (record?.feedback && typeof record.feedback === 'object' ? record.feedback : record?.item && typeof record.item === 'object' ? (record.item as Record<string, unknown>).feedback : null) as Record<string, unknown> | null
+  return {
+    id: Number(feedbackRaw?.id || Date.now()),
+    reviewer: String(feedbackRaw?.reviewer || 'CURRENT_USER'),
+    status: String(feedbackRaw?.status || status) === 'FALSE_POSITIVE' ? 'FALSE_POSITIVE' : 'CONFIRMED',
+    note: feedbackRaw?.note == null ? null : String(feedbackRaw.note),
+    createdAt: String(feedbackRaw?.createdAt || new Date().toISOString()),
+  }
 }
 
 function isEntityHit(hit: ScanHit) {
@@ -1569,6 +1644,14 @@ export function NewReviewPage() {
   const [platformScanErr, setPlatformScanErr] = useState<string | null>(null)
   const [platformScanLoading, setPlatformScanLoading] = useState(false)
   const [machineReviewTab, setMachineReviewTab] = useState<MachineReviewTab>('SELF')
+  const [selectedRiskDimension, setSelectedRiskDimension] = useState<string | null>(null)
+  const [selectedReasonCode, setSelectedReasonCode] = useState<string | null>(null)
+  const [selectedHitKey, setSelectedHitKey] = useState<string | null>(null)
+  const [assessmentStatusFilter, setAssessmentStatusFilter] = useState<MachineReviewStatusFilter>('UNHANDLED')
+  const [assessmentHitStatusMap, setAssessmentHitStatusMap] = useState<Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'>>({})
+  const [assessmentHitFindingIdMap, setAssessmentHitFindingIdMap] = useState<Record<string, number>>({})
+  const [assessmentHitPendingMap, setAssessmentHitPendingMap] = useState<Record<string, boolean>>({})
+  const [assessmentFeedbackErr, setAssessmentFeedbackErr] = useState<string | null>(null)
   const [manualRiskCategory, setManualRiskCategory] = useState<'TERM' | 'ENTITY' | 'THEME'>('TERM')
   const [manualRiskTerm, setManualRiskTerm] = useState('')
   const [manualRiskLevel, setManualRiskLevel] = useState<RiskFactLevel>('MEDIUM')
@@ -1670,6 +1753,75 @@ export function NewReviewPage() {
     }
     runScan()
   }, [task])
+
+  useEffect(() => {
+    if (!task) {
+      setAssessmentHitFindingIdMap({})
+      setAssessmentHitStatusMap({})
+      return
+    }
+    let cancelled = false
+    const loadPersistedFindings = async () => {
+      try {
+        const resp = await apiGet<{ items: MachineReviewFinding[] }>(`/api/machine-review/findings?taskId=${task.id}`)
+        if (cancelled) return
+        const idMap: Record<string, number> = {}
+        const statusMap: Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'> = {}
+        ;(resp.items || []).forEach((finding) => {
+          const key = toPersistedFindingIdentityKey(finding)
+          if (!(key in idMap)) idMap[key] = Number(finding.id)
+          if (finding.feedback?.status) {
+            statusMap[key] = finding.feedback.status === 'FALSE_POSITIVE' ? 'FALSE_POSITIVE' : 'CONFIRMED'
+          }
+        })
+        setAssessmentHitFindingIdMap(idMap)
+        setAssessmentHitStatusMap(statusMap)
+      } catch {
+        if (!cancelled) {
+          setAssessmentHitFindingIdMap({})
+          setAssessmentHitStatusMap({})
+        }
+      }
+    }
+    loadPersistedFindings()
+    return () => {
+      cancelled = true
+    }
+  }, [task])
+
+  const submitFindingFeedback = useCallback(async (
+    hit: ScanHit,
+    status: 'CONFIRMED' | 'FALSE_POSITIVE'
+  ) => {
+    const key = toAssessmentHitIdentityKey(hit)
+    const findingId = assessmentHitFindingIdMap[key]
+    if (!findingId) {
+      setAssessmentFeedbackErr('该命中暂无可回写的落库记录，请先执行正式机审后再反馈')
+      return
+    }
+    const prevStatus = assessmentHitStatusMap[key]
+    setAssessmentFeedbackErr(null)
+    setAssessmentHitPendingMap((prev) => ({ ...prev, [key]: true }))
+    setAssessmentHitStatusMap((prev) => ({ ...prev, [key]: status }))
+    try {
+      const resp = await apiPost(`/api/machine-review/findings/${findingId}/feedback`, { status })
+      const feedback = normalizeFeedbackFromResponse(resp, status)
+      setAssessmentHitStatusMap((prev) => ({
+        ...prev,
+        [key]: feedback.status,
+      }))
+    } catch (error) {
+      setAssessmentHitStatusMap((prev) => {
+        const next = { ...prev }
+        if (prevStatus) next[key] = prevStatus
+        else delete next[key]
+        return next
+      })
+      setAssessmentFeedbackErr(error instanceof Error ? error.message : '反馈提交失败，请稍后重试')
+    } finally {
+      setAssessmentHitPendingMap((prev) => ({ ...prev, [key]: false }))
+    }
+  }, [assessmentHitFindingIdMap, assessmentHitStatusMap])
 
   useEffect(() => {
     if (!platformEnabled) {
@@ -1812,6 +1964,94 @@ export function NewReviewPage() {
     () => scanHitsWithMeta.filter(({ hit }) => !isMetadataHit(hit) && !isListSignal(hit)),
     [scanHitsWithMeta],
   )
+  const nonMatrixTextHits = useMemo(
+    () => textHitsWithMeta.filter(({ hit }) => !isMatrixLikeHit(hit)),
+    [textHitsWithMeta],
+  )
+
+  const filteredByDimensionStatusHits = useMemo(
+    () => nonMatrixTextHits.filter(({ hit }) => {
+      const hitKey = toAssessmentHitIdentityKey(hit)
+      const status = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
+      if (selectedRiskDimension && String(hit.category || '') !== selectedRiskDimension) return false
+      if (assessmentStatusFilter === 'ALL') return true
+      return status === assessmentStatusFilter
+    }),
+    [assessmentHitStatusMap, assessmentStatusFilter, nonMatrixTextHits, selectedRiskDimension],
+  )
+
+  const reasonCodeOptions = useMemo(() => {
+    const countMap = new Map<string, number>()
+    filteredByDimensionStatusHits.forEach(({ hit }) => {
+      const reasonCode = hit.explain?.evidence?.reasonCode
+      if (!reasonCode) return
+      countMap.set(reasonCode, (countMap.get(reasonCode) || 0) + 1)
+    })
+    return Array.from(countMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([value, count]) => ({ value, count }))
+  }, [filteredByDimensionStatusHits])
+
+  const filteredNonMatrixTextHits = useMemo(
+    () => filteredByDimensionStatusHits.filter(({ hit }) => {
+      if (!selectedReasonCode) return true
+      return hit.explain?.evidence?.reasonCode === selectedReasonCode
+    }),
+    [filteredByDimensionStatusHits, selectedReasonCode],
+  )
+
+  const selectedHitItem = useMemo(
+    () => filteredNonMatrixTextHits.find(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey) || null,
+    [filteredNonMatrixTextHits, selectedHitKey],
+  )
+  const selectedHit = selectedHitItem?.hit || null
+  const selectedHitKeyValue = selectedHit ? toAssessmentHitIdentityKey(selectedHit) : null
+  const selectedHitStatus = selectedHitKeyValue
+    ? getAssessmentHitStatus(selectedHitKeyValue, assessmentHitStatusMap)
+    : 'UNHANDLED'
+  const selectedHitPending = selectedHitKeyValue ? assessmentHitPendingMap[selectedHitKeyValue] === true : false
+
+  useEffect(() => {
+    setSelectedReasonCode(null)
+  }, [selectedRiskDimension])
+
+  useEffect(() => {
+    if (filteredNonMatrixTextHits.length === 0) {
+      setSelectedHitKey(null)
+      return
+    }
+    if (!selectedHitKey) {
+      setSelectedHitKey(toAssessmentHitIdentityKey(filteredNonMatrixTextHits[0].hit))
+      return
+    }
+    const exists = filteredNonMatrixTextHits.some(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey)
+    if (!exists) {
+      setSelectedHitKey(toAssessmentHitIdentityKey(filteredNonMatrixTextHits[0].hit))
+    }
+  }, [filteredNonMatrixTextHits, selectedHitKey])
+
+  const riskProfileRows = useMemo(() => {
+    const rows = RISK_DIMENSIONS.map((dimension) => ({ dimension, total: 0, unhandled: 0, confirmed: 0, falsePositive: 0 }))
+    const map = new Map(rows.map((row) => [row.dimension, row]))
+    nonMatrixTextHits.forEach(({ hit, index }) => {
+      const row = map.get(String(hit.category || '') as (typeof RISK_DIMENSIONS)[number])
+      if (!row) return
+      const hitKey = toAssessmentHitIdentityKey(hit)
+      const status = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
+      row.total += 1
+      if (status === 'UNHANDLED') row.unhandled += 1
+      if (status === 'CONFIRMED') row.confirmed += 1
+      if (status === 'FALSE_POSITIVE') row.falsePositive += 1
+    })
+    return rows
+  }, [assessmentHitStatusMap, nonMatrixTextHits])
+
+  const riskProfileSummary = useMemo(() => riskProfileRows.reduce((acc, row) => ({
+    total: acc.total + row.total,
+    unhandled: acc.unhandled + row.unhandled,
+    confirmed: acc.confirmed + row.confirmed,
+    falsePositive: acc.falsePositive + row.falsePositive,
+  }), { total: 0, unhandled: 0, confirmed: 0, falsePositive: 0 }), [riskProfileRows])
 
   const deprecatedHitCount = useMemo(
     () => scanHitsWithMeta.filter((item) => item.ruleMeta?.status === 'DEPRECATED').length,
@@ -1974,6 +2214,50 @@ export function NewReviewPage() {
   const renderRiskSections = () => (
     <>
       <section className="review-section">
+        <div className="section-title">风险画像分布（非 Matrix）</div>
+        <div className="small muted" style={{ marginBottom: 8 }}>
+          未处理 {riskProfileSummary.unhandled} / 总数 {riskProfileSummary.total} · 已确认 {riskProfileSummary.confirmed} · 误报 {riskProfileSummary.falsePositive}
+        </div>
+        <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
+          <div className="small">状态筛选</div>
+          <select value={assessmentStatusFilter} onChange={(e) => setAssessmentStatusFilter(e.target.value as MachineReviewStatusFilter)}>
+            <option value="UNHANDLED">仅未处理</option>
+            <option value="ALL">全部</option>
+            <option value="CONFIRMED">已确认</option>
+            <option value="FALSE_POSITIVE">误报</option>
+          </select>
+          {selectedRiskDimension && (
+            <>
+              <div className="small">解释码</div>
+              <select value={selectedReasonCode || ''} onChange={(e) => setSelectedReasonCode(e.target.value || null)}>
+                <option value="">全部解释码</option>
+                {reasonCodeOptions.map((option) => (
+                  <option key={option.value} value={option.value}>{option.value} ({option.count})</option>
+                ))}
+              </select>
+            </>
+          )}
+          {selectedRiskDimension && <button onClick={() => setSelectedRiskDimension(null)}>清除维度筛选</button>}
+        </div>
+        <div className="profile-list">
+          {riskProfileRows.map((row) => {
+            const active = selectedRiskDimension === row.dimension
+            return (
+              <button
+                key={row.dimension}
+                className="profile-item"
+                style={{ textAlign: 'left', borderColor: active ? '#2563eb' : undefined, background: active ? '#eff6ff' : undefined }}
+                onClick={() => setSelectedRiskDimension(active ? null : row.dimension)}
+              >
+                <div className="profile-item-title">{row.dimension}</div>
+                <div className="small">{row.unhandled}/{row.total}{row.unhandled > 0 ? ' · 需人工' : ''}</div>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      <section className="review-section">
         <div className="section-title">敏感词命中（ScanResult.hits）</div>
         {scanErr && <div className="small page-error">{scanErr}</div>}
         {ruleMetaErr && <div className="small page-error">{ruleMetaErr}</div>}
@@ -1988,12 +2272,78 @@ export function NewReviewPage() {
             当前仅命中名单信号，敏感词命中为空。
           </div>
         )}
+
+        {selectedHit && (() => {
+          const selectedVariant = Array.isArray(selectedHit.termCompanions) && selectedHit.termCompanions.length > 0
+            ? selectedHit.termCompanions[0]
+            : ''
+          const selectedLocation = selectedHit.location || {}
+          const selectedReasonCode = selectedHit.explain?.evidence?.reasonCode
+          const selectedEvidenceDimension = selectedHit.explain?.evidence?.dimension
+          const chapter = selectedLocation.chapter ?? selectedHit.chapter ?? ''
+          const page = selectedLocation.page ?? selectedHit.page ?? ''
+          const paragraph = selectedLocation.paragraph ?? selectedHit.paragraph ?? ''
+          return (
+            <div className="card" style={{ marginBottom: 10 }}>
+              <div className="section-title">命中详情</div>
+              <div className="small" style={{ marginTop: 6 }}>维度：{selectedHit.category || '—'}</div>
+              <div className="small" style={{ marginTop: 4 }}>
+                命中项：{selectedHit.termMain || selectedHit.term || '—'}{selectedVariant ? ` · 变体：${selectedVariant}` : ''}
+              </div>
+              <div className="small" style={{ marginTop: 4 }}>
+                来源：{selectedLocation.source || '—'} · 字段：{selectedHit.field || selectedLocation.field || '—'}
+              </div>
+              <div className="small" style={{ marginTop: 4 }}>
+                位置：{[chapter && `章节 ${chapter}`, page && `页码 ${page}`, paragraph && `段落 ${paragraph}`].filter(Boolean).join(' / ') || '—'}
+              </div>
+              <div className="small" style={{ marginTop: 4 }}>等级：{selectedHit.level || '—'}</div>
+              <div className="small" style={{ marginTop: 4 }}>解释码：{selectedReasonCode || '未标注'}</div>
+              {selectedEvidenceDimension && <div className="small" style={{ marginTop: 4 }}>证据维度：{selectedEvidenceDimension}</div>}
+              <div className="small" style={{ marginTop: 4 }}>状态：{selectedHitStatus === 'UNHANDLED' ? '未处理' : selectedHitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
+              <div className="softPanel" style={{ marginTop: 8, maxHeight: 140, overflow: 'auto' }}>
+                <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{selectedHit.snippet || '暂无上下文'}</div>
+              </div>
+              <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                <button
+                  disabled={selectedHitPending || selectedHitStatus === 'CONFIRMED'}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    submitFindingFeedback(selectedHit, 'CONFIRMED')
+                  }}
+                >{selectedHitPending ? '提交中…' : selectedHitStatus === 'FALSE_POSITIVE' ? '改回确认' : '确认'}</button>
+                <button
+                  disabled={selectedHitPending || selectedHitStatus === 'FALSE_POSITIVE'}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    submitFindingFeedback(selectedHit, 'FALSE_POSITIVE')
+                  }}
+                >{selectedHitPending ? '提交中…' : selectedHitStatus === 'CONFIRMED' ? '改回误报' : '误报'}</button>
+              </div>
+            </div>
+          )
+        })()}
+
         <div className="scan-hit-list">
-          {textHitsWithMeta.map(({ hit, ruleId, ruleMeta }, index) => {
+          {assessmentFeedbackErr && <div className="small page-error">{assessmentFeedbackErr}</div>}
+          {filteredNonMatrixTextHits.map(({ hit, ruleId, ruleMeta }, index) => {
             const displayTerm = hit.term || hit.termMain || '命中项'
             const ruleStatusDeprecated = ruleMeta?.status === 'DEPRECATED'
+            const hitKey = toAssessmentHitIdentityKey(hit)
+            const hitStatus = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
+            const pending = assessmentHitPendingMap[hitKey] === true
+            const hitReasonCode = hit.explain?.evidence?.reasonCode
+            const isSelected = selectedHitKey === hitKey
             return (
-              <div key={`${ruleId || displayTerm}-${index}`} className={`scan-hit-item ${ruleStatusDeprecated ? 'is-deprecated' : ''}`}>
+              <div
+                key={`${ruleId || displayTerm}-${index}`}
+                className={`scan-hit-item ${ruleStatusDeprecated ? 'is-deprecated' : ''}`}
+                style={{
+                  cursor: 'pointer',
+                  borderColor: isSelected ? '#2563eb' : undefined,
+                  background: isSelected ? '#eff6ff' : undefined,
+                }}
+                onClick={() => setSelectedHitKey(hitKey)}
+              >
                 <div className="scan-hit-header">
                   <div className="scan-hit-title">
                     <span>{displayTerm}</span>
@@ -2013,6 +2363,24 @@ export function NewReviewPage() {
                   </div>
                 )}
                 {hit.snippet && <div className="scan-hit-snippet">{hit.snippet}</div>}
+                {hitReasonCode && <div className="small muted" style={{ marginTop: 4 }}>解释码：{hitReasonCode}</div>}
+                <div className="small" style={{ marginTop: 4 }}>状态：{hitStatus === 'UNHANDLED' ? '未处理' : hitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
+                <div className="row" style={{ marginTop: 6, gap: 8 }}>
+                  <button
+                    disabled={pending || hitStatus === 'CONFIRMED'}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      submitFindingFeedback(hit, 'CONFIRMED')
+                    }}
+                  >{pending ? '提交中…' : hitStatus === 'FALSE_POSITIVE' ? '改回确认' : '确认'}</button>
+                  <button
+                    disabled={pending || hitStatus === 'FALSE_POSITIVE'}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      submitFindingFeedback(hit, 'FALSE_POSITIVE')
+                    }}
+                  >{pending ? '提交中…' : hitStatus === 'CONFIRMED' ? '改回误报' : '误报'}</button>
+                </div>
                 <details className="scan-hit-details">
                   <summary>查看结构化解释</summary>
                   <div className="scan-hit-meta">
@@ -2034,7 +2402,7 @@ export function NewReviewPage() {
               </div>
             )
           })}
-          {textHitsWithMeta.length === 0 && <div className="small">暂无敏感词命中。</div>}
+          {filteredNonMatrixTextHits.length === 0 && <div className="small">暂无敏感词命中。</div>}
         </div>
       </section>
 

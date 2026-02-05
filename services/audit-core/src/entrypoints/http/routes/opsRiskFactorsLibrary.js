@@ -1,6 +1,7 @@
 import express from "express";
 import crypto from "crypto";
 import { requireRoleAny } from "../middleware/auth.js";
+import { validateDimensionReason } from "./riskDimensionValidation.js";
 
 const router = express.Router();
 
@@ -39,6 +40,7 @@ function normalizeEntityType(type) {
   if (raw === "CONTRIBUTOR" || raw === "PUBLISHER") return raw;
   return null;
 }
+
 
 function parseAliasesText(value) {
   if (value == null) return [];
@@ -109,8 +111,12 @@ router.post("/terms", async (req, res) => {
   const term = String(req.body?.term || "").trim();
   const category = String(req.body?.category || "").trim();
   const level = normalizeLevel(req.body?.level);
+  const dimensionCheck = validateDimensionReason(req.body?.dimension, req.body?.reasonCode);
   if (!term || !category || !level) {
     return res.status(400).json({ ok: false, message: "term/category/level are required" });
+  }
+  if (!dimensionCheck.ok) {
+    return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
   try {
     const created = await deps.platformSensitiveLibraryRepo.createTerm({
@@ -118,6 +124,8 @@ router.post("/terms", async (req, res) => {
         term,
         language: normalizeLanguage(req.body?.language),
         category,
+        dimension: dimensionCheck.dimension,
+        reasonCode: dimensionCheck.reasonCode,
         level,
         enabled: req.body?.enabled !== false,
       },
@@ -140,8 +148,15 @@ router.put("/terms/:id", async (req, res) => {
   const term = String(req.body?.term ?? existing.term).trim();
   const category = String(req.body?.category ?? existing.category).trim();
   const level = normalizeLevel(req.body?.level ?? existing.level);
+  const dimensionCheck = validateDimensionReason(
+    req.body?.dimension ?? existing.dimension,
+    req.body?.reasonCode ?? existing.reasonCode
+  );
   if (!term || !category || !level) {
     return res.status(400).json({ ok: false, message: "term/category/level are required" });
+  }
+  if (!dimensionCheck.ok) {
+    return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
 
   const updated = await deps.platformSensitiveLibraryRepo.updateTerm({
@@ -150,6 +165,8 @@ router.put("/terms/:id", async (req, res) => {
       term,
       language: normalizeLanguage(req.body?.language ?? existing.language),
       category,
+      dimension: dimensionCheck.dimension,
+      reasonCode: dimensionCheck.reasonCode,
       level,
       enabled: req.body?.enabled ?? existing.enabled,
     },
@@ -266,8 +283,12 @@ router.post("/entities", async (req, res) => {
   const type = normalizeEntityType(req.body?.type);
   const name = String(req.body?.name || "").trim();
   const level = normalizeLevel(req.body?.level);
+  const dimensionCheck = validateDimensionReason(req.body?.dimension, req.body?.reasonCode);
   if (!type || !name || !level) {
     return res.status(400).json({ ok: false, message: "type/name/level are required" });
+  }
+  if (!dimensionCheck.ok) {
+    return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
   try {
     const created = await deps.platformSensitiveEntityRepo.createEntity({
@@ -276,6 +297,8 @@ router.post("/entities", async (req, res) => {
         type,
         name,
         aliases: parseAliasesText(req.body?.aliasesText),
+        dimension: dimensionCheck.dimension,
+        reasonCode: dimensionCheck.reasonCode,
         level,
         enabled: req.body?.enabled !== false,
       },
@@ -299,8 +322,15 @@ router.put("/entities/:id", async (req, res) => {
   const type = normalizeEntityType(req.body?.type ?? existing.type);
   const name = String(req.body?.name ?? existing.name).trim();
   const level = normalizeLevel(req.body?.level ?? existing.level);
+  const dimensionCheck = validateDimensionReason(
+    req.body?.dimension ?? existing.dimension,
+    req.body?.reasonCode ?? existing.reasonCode
+  );
   if (!type || !name || !level) {
     return res.status(400).json({ ok: false, message: "type/name/level are required" });
+  }
+  if (!dimensionCheck.ok) {
+    return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
   try {
     const updated = await deps.platformSensitiveEntityRepo.updateEntity({
@@ -309,6 +339,8 @@ router.put("/entities/:id", async (req, res) => {
         type,
         name,
         aliases: parseAliasesText(req.body?.aliasesText ?? existing.aliases.join("\n")),
+        dimension: dimensionCheck.dimension,
+        reasonCode: dimensionCheck.reasonCode,
         level,
         enabled: req.body?.enabled ?? existing.enabled,
       },
@@ -349,8 +381,12 @@ router.post("/themes", async (req, res) => {
   const code = String(req.body?.code || "").trim();
   const name = String(req.body?.name || "").trim();
   const level = normalizeLevel(req.body?.level);
+  const dimensionCheck = validateDimensionReason(req.body?.dimension, req.body?.reasonCode);
   if (!code || !name || !level) {
     return res.status(400).json({ ok: false, message: "code/name/level are required" });
+  }
+  if (!dimensionCheck.ok) {
+    return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
   try {
     const created = await deps.platformSensitiveThemeRepo.createTheme({
@@ -359,6 +395,8 @@ router.post("/themes", async (req, res) => {
         code,
         name,
         description: req.body?.description ?? null,
+        dimension: dimensionCheck.dimension,
+        reasonCode: dimensionCheck.reasonCode,
         level,
         enabled: req.body?.enabled !== false,
       },
@@ -382,8 +420,15 @@ router.put("/themes/:id", async (req, res) => {
   const code = String(req.body?.code ?? existing.code).trim();
   const name = String(req.body?.name ?? existing.name).trim();
   const level = normalizeLevel(req.body?.level ?? existing.level);
+  const dimensionCheck = validateDimensionReason(
+    req.body?.dimension ?? existing.dimension,
+    req.body?.reasonCode ?? existing.reasonCode
+  );
   if (!code || !name || !level) {
     return res.status(400).json({ ok: false, message: "code/name/level are required" });
+  }
+  if (!dimensionCheck.ok) {
+    return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
   try {
     const updated = await deps.platformSensitiveThemeRepo.updateTheme({
@@ -392,6 +437,8 @@ router.put("/themes/:id", async (req, res) => {
         code,
         name,
         description: req.body?.description ?? existing.description,
+        dimension: dimensionCheck.dimension,
+        reasonCode: dimensionCheck.reasonCode,
         level,
         enabled: req.body?.enabled ?? existing.enabled,
       },

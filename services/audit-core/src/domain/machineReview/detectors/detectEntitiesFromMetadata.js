@@ -37,6 +37,10 @@ function createExplain({ entity, matchedBy, configVersion }) {
     ruleType: "ENTITY",
     entityType: entity.type,
     configVersion: configVersion ?? null,
+    evidence: {
+      dimension: entity?.dimension ?? null,
+      reasonCode: entity?.reasonCode ?? null,
+    },
   };
 }
 

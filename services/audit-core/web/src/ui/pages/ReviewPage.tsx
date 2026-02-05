@@ -1,9 +1,10 @@
-import React, { useRef, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { BookInfoCard } from './review/BookInfoCard'
 import { CoverPreviewModal } from './review/CoverPreviewModal'
 import { HumanReviewPanel } from './review/HumanReviewPanel'
 import { MachineReviewCard } from './review/MachineReviewCard'
+import { RiskProfilePanel } from './review/RiskProfilePanel'
 import { MachineReviewPanel } from './review/MachineReviewPanel'
 import { PlatformMachineReviewPanel } from './review/PlatformMachineReviewPanel'
 import { PlatformEnhancementCard } from './review/PlatformEnhancementCard'
@@ -23,6 +24,10 @@ export function ReviewPage() {
   const humanPanelRef = useRef<HTMLDivElement | null>(null)
   const machinePanelRef = useRef<HTMLDivElement | null>(null)
   const bookInfoRef = useRef<HTMLDivElement | null>(null)
+  const [selectedDimension, setSelectedDimension] = useState<string | null>(null)
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'UNHANDLED' | 'CONFIRMED' | 'FALSE_POSITIVE'>('UNHANDLED')
+
+  const tenantNonMatrixFindings = useMemo(() => review.machineFindings, [review.machineFindings])
   const coverUrl = review.task?.book?.coverUrl
   const openPreview = (url: string, title: string) => setPreviewImage({ url, title })
   const closePreview = () => setPreviewImage(null)
@@ -110,6 +115,13 @@ export function ReviewPage() {
           <div ref={bookInfoRef}>
             <BookInfoCard task={review.task} coverNode={coverNode} />
           </div>
+          <RiskProfilePanel
+            findings={tenantNonMatrixFindings}
+            selectedDimension={selectedDimension}
+            onSelectDimension={setSelectedDimension}
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+          />
           <FeatureGate
             feature="PLATFORM_MASTER_DATA"
             entitlements={entitlements.entitlements}
@@ -162,12 +174,12 @@ export function ReviewPage() {
             <MachineReviewCard
               task={review.task}
               machineRisk={review.machineRisk}
-              machineCategories={review.machineCategories}
-              machineCategoryFilter={review.machineCategoryFilter}
-              onMachineCategoryFilterChange={review.setMachineCategoryFilter}
               machineFindings={review.machineFindings}
               machineFindingsErr={review.machineFindingsErr}
-              visibleFindings={review.visibleFindings}
+              selectedDimension={selectedDimension}
+              statusFilter={statusFilter}
+              onStatusFilterChange={setStatusFilter}
+              onSubmitFindingFeedback={review.submitFindingFeedback}
               hasMachineReview={review.hasMachineReview}
               machineConfig={review.machineConfig}
               remainingQuota={review.remainingQuota}
