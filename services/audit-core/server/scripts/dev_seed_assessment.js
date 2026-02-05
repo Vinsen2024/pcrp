@@ -9,8 +9,9 @@ import { execSync } from "child_process";
 
 
 function ensureSafeEnvAndDbPush() {
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("禁止在生产环境执行 assessment seed 脚本");
+  const allowInProduction = process.env.ALLOW_ASSESSMENT_SEED_IN_PROD === "1";
+  if (process.env.NODE_ENV === "production" && !allowInProduction) {
+    throw new Error("禁止在生产环境执行 assessment seed 脚本（可通过 ALLOW_ASSESSMENT_SEED_IN_PROD=1 在受控环境覆盖）");
   }
 
   const cmd = "npx prisma@5.22.0 db push --schema=prisma/schema.prisma";
