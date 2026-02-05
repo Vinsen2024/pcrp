@@ -82,6 +82,10 @@ type ScanResponse = {
 
 type MachineReviewTab = 'SELF' | 'PLATFORM'
 
+type MachineReviewStatusFilter = 'ALL' | 'UNHANDLED' | 'CONFIRMED' | 'FALSE_POSITIVE'
+
+const RISK_DIMENSIONS = ['领导人', '主权', '政治', '历史', '宗教', '暴恐', '色情', '低俗', '性别'] as const
+
 type RuleMetaStatus = 'ACTIVE' | 'DEPRECATED'
 
 type RuleMetaItem = {
@@ -394,6 +398,19 @@ function formatRuleStatus(status: RuleMetaStatus | undefined) {
 
 function isListSignal(hit: ScanHit) {
   return hit.type === 'LIST_SIGNAL'
+}
+
+function isMatrixLikeHit(hit: ScanHit) {
+  const explain = hit.explain || {}
+  const origin = typeof explain?.evidence?.origin === 'string' ? String(explain.evidence.origin).toUpperCase() : ''
+  return Boolean(explain.ruleName || explain.ruleId) || origin === 'PLATFORM'
+}
+
+function getAssessmentHitStatus(
+  key: string,
+  statusMap: Record<string, Exclude<MachineReviewStatusFilter, 'ALL' | 'UNHANDLED'>>
+): Exclude<MachineReviewStatusFilter, 'ALL'> {
+  return statusMap[key] || 'UNHANDLED'
 }
 
 function isEntityHit(hit: ScanHit) {
@@ -1569,6 +1586,9 @@ export function NewReviewPage() {
   const [platformScanErr, setPlatformScanErr] = useState<string | null>(null)
   const [platformScanLoading, setPlatformScanLoading] = useState(false)
   const [machineReviewTab, setMachineReviewTab] = useState<MachineReviewTab>('SELF')
+  const [selectedRiskDimension, setSelectedRiskDimension] = useState<string | null>(null)
+  const [assessmentStatusFilter, setAssessmentStatusFilter] = useState<MachineReviewStatusFilter>('UNHANDLED')
+  const [assessmentHitStatusMap, setAssessmentHitStatusMap] = useState<Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'>>({})
   const [manualRiskCategory, setManualRiskCategory] = useState<'TERM' | 'ENTITY' | 'THEME'>('TERM')
   const [manualRiskTerm, setManualRiskTerm] = useState('')
   const [manualRiskLevel, setManualRiskLevel] = useState<RiskFactLevel>('MEDIUM')
@@ -1812,6 +1832,44 @@ export function NewReviewPage() {
     () => scanHitsWithMeta.filter(({ hit }) => !isMetadataHit(hit) && !isListSignal(hit)),
     [scanHitsWithMeta],
   )
+  const nonMatrixTextHits = useMemo(
+    () => textHitsWithMeta.filter(({ hit }) => !isMatrixLikeHit(hit)),
+    [textHitsWithMeta],
+  )
+
+  const filteredNonMatrixTextHits = useMemo(
+    () => nonMatrixTextHits.filter(({ hit, index }) => {
+      const hitKey = `${getHitRuleId(hit) || hit.term || hit.termMain || 'hit'}::${hit.field || ''}::${hit.snippet || ''}`
+      const status = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
+      if (selectedRiskDimension && String(hit.category || '') !== selectedRiskDimension) return false
+      if (assessmentStatusFilter === 'ALL') return true
+      return status === assessmentStatusFilter
+    }),
+    [assessmentHitStatusMap, assessmentStatusFilter, nonMatrixTextHits, selectedRiskDimension],
+  )
+
+  const riskProfileRows = useMemo(() => {
+    const rows = RISK_DIMENSIONS.map((dimension) => ({ dimension, total: 0, unhandled: 0, confirmed: 0, falsePositive: 0 }))
+    const map = new Map(rows.map((row) => [row.dimension, row]))
+    nonMatrixTextHits.forEach(({ hit, index }) => {
+      const row = map.get(String(hit.category || '') as (typeof RISK_DIMENSIONS)[number])
+      if (!row) return
+      const hitKey = `${getHitRuleId(hit) || hit.term || hit.termMain || 'hit'}::${hit.field || ''}::${hit.snippet || ''}`
+      const status = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
+      row.total += 1
+      if (status === 'UNHANDLED') row.unhandled += 1
+      if (status === 'CONFIRMED') row.confirmed += 1
+      if (status === 'FALSE_POSITIVE') row.falsePositive += 1
+    })
+    return rows
+  }, [assessmentHitStatusMap, nonMatrixTextHits])
+
+  const riskProfileSummary = useMemo(() => riskProfileRows.reduce((acc, row) => ({
+    total: acc.total + row.total,
+    unhandled: acc.unhandled + row.unhandled,
+    confirmed: acc.confirmed + row.confirmed,
+    falsePositive: acc.falsePositive + row.falsePositive,
+  }), { total: 0, unhandled: 0, confirmed: 0, falsePositive: 0 }), [riskProfileRows])
 
   const deprecatedHitCount = useMemo(
     () => scanHitsWithMeta.filter((item) => item.ruleMeta?.status === 'DEPRECATED').length,
@@ -1974,6 +2032,39 @@ export function NewReviewPage() {
   const renderRiskSections = () => (
     <>
       <section className="review-section">
+        <div className="section-title">风险画像分布（非 Matrix）</div>
+        <div className="small muted" style={{ marginBottom: 8 }}>
+          未处理 {riskProfileSummary.unhandled} / 总数 {riskProfileSummary.total} · 已确认 {riskProfileSummary.confirmed} · 误报 {riskProfileSummary.falsePositive}
+        </div>
+        <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 8 }}>
+          <div className="small">状态筛选</div>
+          <select value={assessmentStatusFilter} onChange={(e) => setAssessmentStatusFilter(e.target.value as MachineReviewStatusFilter)}>
+            <option value="UNHANDLED">仅未处理</option>
+            <option value="ALL">全部</option>
+            <option value="CONFIRMED">已确认</option>
+            <option value="FALSE_POSITIVE">误报</option>
+          </select>
+          {selectedRiskDimension && <button onClick={() => setSelectedRiskDimension(null)}>清除维度筛选</button>}
+        </div>
+        <div className="profile-list">
+          {riskProfileRows.map((row) => {
+            const active = selectedRiskDimension === row.dimension
+            return (
+              <button
+                key={row.dimension}
+                className="profile-item"
+                style={{ textAlign: 'left', borderColor: active ? '#2563eb' : undefined, background: active ? '#eff6ff' : undefined }}
+                onClick={() => setSelectedRiskDimension(active ? null : row.dimension)}
+              >
+                <div className="profile-item-title">{row.dimension}</div>
+                <div className="small">{row.unhandled}/{row.total}{row.unhandled > 0 ? ' · 需人工' : ''}</div>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      <section className="review-section">
         <div className="section-title">敏感词命中（ScanResult.hits）</div>
         {scanErr && <div className="small page-error">{scanErr}</div>}
         {ruleMetaErr && <div className="small page-error">{ruleMetaErr}</div>}
@@ -1989,9 +2080,11 @@ export function NewReviewPage() {
           </div>
         )}
         <div className="scan-hit-list">
-          {textHitsWithMeta.map(({ hit, ruleId, ruleMeta }, index) => {
+          {filteredNonMatrixTextHits.map(({ hit, ruleId, ruleMeta }, index) => {
             const displayTerm = hit.term || hit.termMain || '命中项'
             const ruleStatusDeprecated = ruleMeta?.status === 'DEPRECATED'
+            const hitKey = `${ruleId || displayTerm}::${hit.field || ''}::${hit.snippet || ''}`
+            const hitStatus = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
             return (
               <div key={`${ruleId || displayTerm}-${index}`} className={`scan-hit-item ${ruleStatusDeprecated ? 'is-deprecated' : ''}`}>
                 <div className="scan-hit-header">
@@ -2013,6 +2106,17 @@ export function NewReviewPage() {
                   </div>
                 )}
                 {hit.snippet && <div className="scan-hit-snippet">{hit.snippet}</div>}
+                <div className="small" style={{ marginTop: 4 }}>状态：{hitStatus === 'UNHANDLED' ? '未处理' : hitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
+                <div className="row" style={{ marginTop: 6, gap: 8 }}>
+                  <button
+                    disabled={hitStatus === 'CONFIRMED'}
+                    onClick={() => setAssessmentHitStatusMap((prev) => ({ ...prev, [hitKey]: 'CONFIRMED' }))}
+                  >确认</button>
+                  <button
+                    disabled={hitStatus === 'FALSE_POSITIVE'}
+                    onClick={() => setAssessmentHitStatusMap((prev) => ({ ...prev, [hitKey]: 'FALSE_POSITIVE' }))}
+                  >误报</button>
+                </div>
                 <details className="scan-hit-details">
                   <summary>查看结构化解释</summary>
                   <div className="scan-hit-meta">
@@ -2034,7 +2138,7 @@ export function NewReviewPage() {
               </div>
             )
           })}
-          {textHitsWithMeta.length === 0 && <div className="small">暂无敏感词命中。</div>}
+          {filteredNonMatrixTextHits.length === 0 && <div className="small">暂无敏感词命中。</div>}
         </div>
       </section>
 
