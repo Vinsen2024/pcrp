@@ -5,6 +5,7 @@ import { runMachineReview } from "../../src/application/use-cases/machineReview/
 import { submitMachineReviewFeedback } from "../../src/application/use-cases/machineReview/submitMachineReviewFeedback.js";
 import { listMachineReviewFindings } from "../../src/application/use-cases/machineReview/listMachineReviewFindings.js";
 import { execSync } from "child_process";
+import bcrypt from "bcryptjs";
 
 let prisma = null;
 
@@ -46,6 +47,84 @@ function ensureSafeEnvAndDbPush() {
   }
 }
 
+
+
+async function ensureCoreTenants() {
+  const demoTenant = await prisma.tenant.upsert({
+    where: { code: "demo" },
+    update: {
+      name: "演示租户",
+      shortName: "演示租户",
+      address: "示例地址",
+      phone: "010-00000000",
+      contactName: "演示联系人",
+      contactEmail: "demo@example.com",
+    },
+    create: {
+      code: "demo",
+      name: "演示租户",
+      shortName: "演示租户",
+      address: "示例地址",
+      phone: "010-00000000",
+      contactName: "演示联系人",
+      contactEmail: "demo@example.com",
+    },
+  });
+
+  const tenant = await prisma.tenant.upsert({
+    where: { code: "tenant" },
+    update: {
+      name: "Tenant",
+      shortName: "Tenant",
+      address: "测试地址",
+      phone: "021-12345678",
+      contactName: "租户联系人",
+      contactEmail: "tenant@example.com",
+    },
+    create: {
+      code: "tenant",
+      name: "Tenant",
+      shortName: "Tenant",
+      address: "测试地址",
+      phone: "021-12345678",
+      contactName: "租户联系人",
+      contactEmail: "tenant@example.com",
+    },
+  });
+
+  return { demoTenant, tenant };
+}
+
+async function upsertLoginUser({ username, password, role, tenantId, displayName = null }) {
+  const passwordHash = await bcrypt.hash(password, 10);
+  return prisma.user.upsert({
+    where: { username },
+    update: {
+      passwordHash,
+      role,
+      tenantId,
+      isActive: true,
+      displayName,
+    },
+    create: {
+      username,
+      passwordHash,
+      role,
+      tenantId,
+      isActive: true,
+      displayName,
+    },
+  });
+}
+
+async function ensureCoreLoginUsers({ demoTenantId, tenantId }) {
+  await upsertLoginUser({ username: "admin", password: "admin123", role: "ADMIN", tenantId: demoTenantId });
+  await upsertLoginUser({ username: "platadmin", password: "platadmin12", role: "ADMIN", tenantId, displayName: "平台管理员" });
+  await upsertLoginUser({ username: "useradmin", password: "useradmin12", role: "TENANT_ADMIN", tenantId, displayName: "租户管理员" });
+  await upsertLoginUser({ username: "member", password: "member123", role: "REVIEWER", tenantId, displayName: "租户成员" });
+
+  console.log("[assessment-seed] login users reset:", "admin/admin123, platadmin/platadmin12, useradmin/useradmin12, member/member123");
+}
 
 function configVersion() {
   return `assessment-${Date.now()}`;
@@ -210,8 +289,10 @@ async function main() {
     },
   };
 
-  const tenant = await ensureTenant();
+  const { demoTenant, tenant } = await ensureCoreTenants();
+  await ensureEntitlements(demoTenant.id);
   await ensureEntitlements(tenant.id);
+  await ensureCoreLoginUsers({ demoTenantId: demoTenant.id, tenantId: tenant.id });
   const admin = await ensureAdminUser(tenant.id);
 
   await ensureLibraryData({ tenantId: tenant.id, userId: admin.id });
