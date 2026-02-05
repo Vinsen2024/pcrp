@@ -73,6 +73,7 @@ COPY --from=builder /app/services/audit-core/server/node_modules/@prisma ./node_
 
 # copy runtime code
 COPY --from=builder /app/services/audit-core/server/src ./src
+COPY --from=builder /app/services/audit-core/server/scripts ./scripts
 COPY --from=builder /app/services/audit-core/src /app/services/audit-core/src
 COPY --from=builder /app/services/audit-core/web/dist /app/services/audit-core/web/dist
 COPY --from=builder /app/services/extensions /app/services/extensions
