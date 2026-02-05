@@ -234,6 +234,10 @@ function buildMetadataSegments(task: TaskItem | null) {
     { field: 'publisher', text: task.book.publisher },
     { field: 'publishDate', text: task.book.publishDate },
     { field: 'binding', text: task.book.binding },
+    { field: 'summary', text: task.book.summary },
+    { field: 'authorIntro', text: task.book.authorIntro },
+    { field: 'catalog', text: task.book.catalog },
+    { field: 'otherInfo', text: task.book.otherInfo },
   ]
   return segments
     .filter((seg) => typeof seg.text === 'string' && seg.text.trim())
