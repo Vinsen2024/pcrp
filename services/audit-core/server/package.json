@@ -13,7 +13,8 @@
     "prisma:deploy": "npx prisma@5.22.0 migrate deploy",
     "seed": "node prisma/seed.js",
     "seed:reset": "node prisma/seed.reset.js",
-    "seed:assessment": "node scripts/dev_seed_assessment.js"
+    "seed:assessment": "node scripts/dev_seed_assessment.js",
+    "db:push": "npx prisma@5.22.0 db push"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

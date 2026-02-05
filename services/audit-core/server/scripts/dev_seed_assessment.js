@@ -5,6 +5,44 @@ import { createManualTask } from "../../src/application/use-cases/reviewTasks/cr
 import { runMachineReview } from "../../src/application/use-cases/machineReview/runMachineReview.js";
 import { submitMachineReviewFeedback } from "../../src/application/use-cases/machineReview/submitMachineReviewFeedback.js";
 import { listMachineReviewFindings } from "../../src/application/use-cases/machineReview/listMachineReviewFindings.js";
+import { execSync } from "child_process";
+
+
+function ensureSafeEnvAndDbPush() {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("禁止在生产环境执行 assessment seed 脚本");
+  }
+
+  const cmd = "npx prisma@5.22.0 db push --schema=prisma/schema.prisma";
+  console.log(`[assessment-seed] running: ${cmd}`);
+  try {
+    const output = execSync(cmd, {
+      cwd: new URL("..", import.meta.url),
+      stdio: "pipe",
+      encoding: "utf-8",
+    });
+    if (output) console.log(output);
+  } catch (error) {
+    const stdout = error?.stdout ? String(error.stdout) : "";
+    const stderr = error?.stderr ? String(error.stderr) : "";
+    if (stdout) console.log(stdout);
+    if (stderr) console.error(stderr);
+    throw new Error("Prisma db push 执行失败，请先检查 DATABASE_URL 与 schema 配置");
+  }
+}
+
+function maybeRunDbPushBootstrap() {
+  const bootstrapped = process.argv.includes("--after-db-push");
+  if (bootstrapped) return;
+  ensureSafeEnvAndDbPush();
+  const rerunCmd = "node scripts/dev_seed_assessment.js --after-db-push";
+  console.log(`[assessment-seed] re-run: ${rerunCmd}`);
+  execSync(rerunCmd, {
+    cwd: new URL("..", import.meta.url),
+    stdio: "inherit",
+  });
+  process.exit(0);
+}
 
 function configVersion() {
   return `assessment-${Date.now()}`;
@@ -149,6 +187,8 @@ function buildSegments() {
 }
 
 async function main() {
+  maybeRunDbPushBootstrap();
+
   const repos = createPrismaRepos(prisma);
   const deps = {
     ...repos,
