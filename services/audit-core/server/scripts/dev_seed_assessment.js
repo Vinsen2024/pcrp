@@ -1,4 +1,3 @@
-import { prisma } from "../src/services/prisma.js";
 import { createPrismaRepos } from "../../src/infrastructure/persistence/prisma/index.js";
 import { createMeteringService } from "../../src/infrastructure/metering/meteringService.js";
 import { createManualTask } from "../../src/application/use-cases/reviewTasks/createManualTask.js";
@@ -7,6 +6,12 @@ import { submitMachineReviewFeedback } from "../../src/application/use-cases/mac
 import { listMachineReviewFindings } from "../../src/application/use-cases/machineReview/listMachineReviewFindings.js";
 import { execSync } from "child_process";
 
+let prisma = null;
+
+async function initPrismaClient() {
+  const { PrismaClient } = await import("@prisma/client");
+  prisma = new PrismaClient();
+}
 
 function ensureSafeEnvAndDbPush() {
   const allowInProduction = process.env.ALLOW_ASSESSMENT_SEED_IN_PROD === "1";
@@ -14,7 +19,8 @@ function ensureSafeEnvAndDbPush() {
     throw new Error("禁止在生产环境执行 assessment seed 脚本（可通过 ALLOW_ASSESSMENT_SEED_IN_PROD=1 在受控环境覆盖）");
   }
 
-  const cmd = "npx prisma@5.22.0 db push --schema=prisma/schema.prisma";
+  const cmd = "npx prisma@5.22.0 db push --skip-generate --schema=prisma/schema.prisma";
+  const genCmd = "npx prisma@5.22.0 generate --schema=prisma/schema.prisma";
   console.log(`[assessment-seed] running: ${cmd}`);
   try {
     const output = execSync(cmd, {
@@ -23,6 +29,14 @@ function ensureSafeEnvAndDbPush() {
       encoding: "utf-8",
     });
     if (output) console.log(output);
+
+    console.log(`[assessment-seed] running: ${genCmd}`);
+    const genOutput = execSync(genCmd, {
+      cwd: new URL("..", import.meta.url),
+      stdio: "pipe",
+      encoding: "utf-8",
+    });
+    if (genOutput) console.log(genOutput);
   } catch (error) {
     const stdout = error?.stdout ? String(error.stdout) : "";
     const stderr = error?.stderr ? String(error.stderr) : "";
@@ -32,18 +46,6 @@ function ensureSafeEnvAndDbPush() {
   }
 }
 
-function maybeRunDbPushBootstrap() {
-  const bootstrapped = process.argv.includes("--after-db-push");
-  if (bootstrapped) return;
-  ensureSafeEnvAndDbPush();
-  const rerunCmd = "node scripts/dev_seed_assessment.js --after-db-push";
-  console.log(`[assessment-seed] re-run: ${rerunCmd}`);
-  execSync(rerunCmd, {
-    cwd: new URL("..", import.meta.url),
-    stdio: "inherit",
-  });
-  process.exit(0);
-}
 
 function configVersion() {
   return `assessment-${Date.now()}`;
@@ -188,7 +190,8 @@ function buildSegments() {
 }
 
 async function main() {
-  maybeRunDbPushBootstrap();
+  ensureSafeEnvAndDbPush();
+  await initPrismaClient();
 
   const repos = createPrismaRepos(prisma);
   const deps = {
@@ -288,5 +291,5 @@ main()
     process.exitCode = 1;
   })
   .finally(async () => {
-    await prisma.$disconnect();
+    if (prisma) await prisma.$disconnect();
   });
