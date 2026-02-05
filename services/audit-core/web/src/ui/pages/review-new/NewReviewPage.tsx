@@ -1645,6 +1645,7 @@ export function NewReviewPage() {
   const [platformScanLoading, setPlatformScanLoading] = useState(false)
   const [machineReviewTab, setMachineReviewTab] = useState<MachineReviewTab>('SELF')
   const [selectedRiskDimension, setSelectedRiskDimension] = useState<string | null>(null)
+  const [selectedHitKey, setSelectedHitKey] = useState<string | null>(null)
   const [assessmentStatusFilter, setAssessmentStatusFilter] = useState<MachineReviewStatusFilter>('UNHANDLED')
   const [assessmentHitStatusMap, setAssessmentHitStatusMap] = useState<Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'>>({})
   const [assessmentHitFindingIdMap, setAssessmentHitFindingIdMap] = useState<Record<string, number>>({})
@@ -1978,6 +1979,26 @@ export function NewReviewPage() {
     [assessmentHitStatusMap, assessmentStatusFilter, nonMatrixTextHits, selectedRiskDimension],
   )
 
+  const selectedHitItem = useMemo(
+    () => filteredNonMatrixTextHits.find(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey) || null,
+    [filteredNonMatrixTextHits, selectedHitKey],
+  )
+
+  useEffect(() => {
+    if (filteredNonMatrixTextHits.length === 0) {
+      setSelectedHitKey(null)
+      return
+    }
+    if (!selectedHitKey) {
+      setSelectedHitKey(toAssessmentHitIdentityKey(filteredNonMatrixTextHits[0].hit))
+      return
+    }
+    const exists = filteredNonMatrixTextHits.some(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey)
+    if (!exists) {
+      setSelectedHitKey(toAssessmentHitIdentityKey(filteredNonMatrixTextHits[0].hit))
+    }
+  }, [filteredNonMatrixTextHits, selectedHitKey])
+
   const riskProfileRows = useMemo(() => {
     const rows = RISK_DIMENSIONS.map((dimension) => ({ dimension, total: 0, unhandled: 0, confirmed: 0, falsePositive: 0 }))
     const map = new Map(rows.map((row) => [row.dimension, row]))
@@ -2209,6 +2230,51 @@ export function NewReviewPage() {
             当前仅命中名单信号，敏感词命中为空。
           </div>
         )}
+
+        {selectedHitItem && (() => {
+          const selectedHit = selectedHitItem.hit
+          const selectedHitKeyValue = toAssessmentHitIdentityKey(selectedHit)
+          const selectedStatus = getAssessmentHitStatus(selectedHitKeyValue, assessmentHitStatusMap)
+          const selectedPending = assessmentHitPendingMap[selectedHitKeyValue] === true
+          const selectedVariant = Array.isArray(selectedHit.termCompanions) && selectedHit.termCompanions.length > 0
+            ? selectedHit.termCompanions[0]
+            : ''
+          const selectedLocation = selectedHit.location || {}
+          const chapter = selectedLocation.chapter ?? selectedHit.chapter ?? ''
+          const page = selectedLocation.page ?? selectedHit.page ?? ''
+          const paragraph = selectedLocation.paragraph ?? selectedHit.paragraph ?? ''
+          return (
+            <div className="card" style={{ marginBottom: 10 }}>
+              <div className="section-title">命中详情</div>
+              <div className="small" style={{ marginTop: 6 }}>维度：{selectedHit.category || '—'}</div>
+              <div className="small" style={{ marginTop: 4 }}>
+                命中项：{selectedHit.termMain || selectedHit.term || '—'}{selectedVariant ? ` · 变体：${selectedVariant}` : ''}
+              </div>
+              <div className="small" style={{ marginTop: 4 }}>
+                来源：{selectedLocation.source || '—'} · 字段：{selectedHit.field || selectedLocation.field || '—'}
+              </div>
+              <div className="small" style={{ marginTop: 4 }}>
+                位置：{[chapter && `章节 ${chapter}`, page && `页码 ${page}`, paragraph && `段落 ${paragraph}`].filter(Boolean).join(' / ') || '—'}
+              </div>
+              <div className="small" style={{ marginTop: 4 }}>等级：{selectedHit.level || '—'}</div>
+              <div className="small" style={{ marginTop: 4 }}>状态：{selectedStatus === 'UNHANDLED' ? '未处理' : selectedStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
+              <div className="softPanel" style={{ marginTop: 8, maxHeight: 140, overflow: 'auto' }}>
+                <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{selectedHit.snippet || '暂无上下文'}</div>
+              </div>
+              <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                <button
+                  disabled={selectedPending || selectedStatus === 'CONFIRMED'}
+                  onClick={() => submitFindingFeedback(selectedHit, 'CONFIRMED')}
+                >{selectedPending ? '提交中…' : selectedStatus === 'FALSE_POSITIVE' ? '改回确认' : '确认'}</button>
+                <button
+                  disabled={selectedPending || selectedStatus === 'FALSE_POSITIVE'}
+                  onClick={() => submitFindingFeedback(selectedHit, 'FALSE_POSITIVE')}
+                >{selectedPending ? '提交中…' : selectedStatus === 'CONFIRMED' ? '改回误报' : '误报'}</button>
+              </div>
+            </div>
+          )
+        })()}
+
         <div className="scan-hit-list">
           {assessmentFeedbackErr && <div className="small page-error">{assessmentFeedbackErr}</div>}
           {filteredNonMatrixTextHits.map(({ hit, ruleId, ruleMeta }, index) => {
@@ -2217,8 +2283,18 @@ export function NewReviewPage() {
             const hitKey = toAssessmentHitIdentityKey(hit)
             const hitStatus = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
             const pending = assessmentHitPendingMap[hitKey] === true
+            const isSelected = selectedHitKey === hitKey
             return (
-              <div key={`${ruleId || displayTerm}-${index}`} className={`scan-hit-item ${ruleStatusDeprecated ? 'is-deprecated' : ''}`}>
+              <div
+                key={`${ruleId || displayTerm}-${index}`}
+                className={`scan-hit-item ${ruleStatusDeprecated ? 'is-deprecated' : ''}`}
+                style={{
+                  cursor: 'pointer',
+                  borderColor: isSelected ? '#2563eb' : undefined,
+                  background: isSelected ? '#eff6ff' : undefined,
+                }}
+                onClick={() => setSelectedHitKey(hitKey)}
+              >
                 <div className="scan-hit-header">
                   <div className="scan-hit-title">
                     <span>{displayTerm}</span>
