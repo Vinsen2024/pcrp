@@ -50,6 +50,8 @@ function toTermDto(row) {
     term: row.term,
     language: row.language,
     category: row.category,
+    dimension: row.dimension,
+    reasonCode: row.reasonCode,
     level: row.level,
     enabled: row.enabled,
     createdAt: row.createdAt,

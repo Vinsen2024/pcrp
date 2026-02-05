@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
 import type { Paged, SensitiveLevel, SensitiveLibraryReleaseItem, SensitiveLibraryTermItem } from '../../../types/dto'
 import { OpsRiskCooccurrencePage } from './OpsRiskCooccurrencePage'
+import { DIMENSION_OPTIONS, getReasonOptions } from '../admin-sensitive/riskDimensions'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 const LANGUAGE_OPTIONS = [
@@ -15,6 +16,8 @@ const emptyForm = {
   term: '',
   language: 'EN',
   category: '',
+  dimension: '政治',
+  reasonCode: '',
   level: 'MEDIUM' as SensitiveLevel,
   enabled: true,
 }
@@ -97,6 +100,8 @@ function TermsPanel() {
       term: item.term,
       language: item.language || 'EN',
       category: item.category,
+      dimension: item.dimension || '政治',
+      reasonCode: item.reasonCode || '',
       level: item.level,
       enabled: item.enabled,
     })
@@ -114,11 +119,13 @@ function TermsPanel() {
       term: form.term.trim(),
       language: form.language,
       category: form.category,
+      dimension: form.dimension,
+      reasonCode: form.reasonCode || null,
       level: form.level,
       enabled: form.enabled,
     }
-    if (!payload.term || !payload.category) {
-      setErr('请填写 term 与 category')
+    if (!payload.term || !payload.category || !payload.dimension) {
+      setErr('请填写 term、category 与风险维度')
       return
     }
     setSaving(true)
@@ -236,6 +243,25 @@ function TermsPanel() {
             ))}
           </select>
           <select
+            value={form.dimension}
+            onChange={(e) => setForm((prev) => ({ ...prev, dimension: e.target.value, reasonCode: '' }))}
+          >
+            <option value="">请选择风险维度</option>
+            {DIMENSION_OPTIONS.map((dimension) => (
+              <option key={dimension} value={dimension}>{dimension}</option>
+            ))}
+          </select>
+          <select
+            value={form.reasonCode}
+            onChange={(e) => setForm((prev) => ({ ...prev, reasonCode: e.target.value }))}
+            disabled={!form.dimension}
+          >
+            <option value="">解释维度（可选）</option>
+            {getReasonOptions(form.dimension).map((reason) => (
+              <option key={reason} value={reason}>{reason}</option>
+            ))}
+          </select>
+          <select
             value={form.level}
             onChange={(e) => setForm((prev) => ({ ...prev, level: e.target.value as SensitiveLevel }))}
           >
@@ -266,6 +292,8 @@ function TermsPanel() {
               <th>单一词</th>
               <th style={{ width: 100 }}>语言</th>
               <th style={{ width: 160 }}>分类</th>
+              <th style={{ width: 160 }}>风险维度</th>
+              <th style={{ width: 160 }}>解释维度</th>
               <th style={{ width: 120 }}>等级</th>
               <th style={{ width: 120 }}>已发布</th>
               <th style={{ width: 120 }}>状态</th>
@@ -279,6 +307,8 @@ function TermsPanel() {
                 <td style={{ fontWeight: 700 }}>{item.term}</td>
                 <td>{getLanguageLabel(item.language)}</td>
                 <td>{item.category}</td>
+                <td>{item.dimension || '-'}</td>
+                <td>{item.reasonCode || '-'}</td>
                 <td><span className="badge">{item.level}</span></td>
                 <td><span className="badge">{activeTermIds.has(item.id) ? '已发布' : '-'}</span></td>
                 <td>
@@ -294,7 +324,7 @@ function TermsPanel() {
             ))}
             {!loading && data && data.items.length === 0 && (
               <tr>
-                <td colSpan={8} style={{ padding: 16 }}>
+                <td colSpan={10} style={{ padding: 16 }}>
                   <div className="small">暂无数据。</div>
                 </td>
               </tr>

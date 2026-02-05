@@ -40,6 +40,55 @@ function normalizeEntityType(type) {
   return null;
 }
 
+const DIMENSION_OPTIONS = [
+  "领导人",
+  "主权",
+  "政治",
+  "历史",
+  "宗教",
+  "暴恐",
+  "色情",
+  "低俗",
+  "性别",
+];
+
+const REASON_CODE_OPTIONS = {
+  领导人: ["提及", "评价", "影射"],
+  主权: ["独立分裂", "领土归属", "地图边界", "主权叙事"],
+  政治: ["政体制度", "意识形态", "政治立场", "政治组织"],
+  历史: ["重大事件", "叙事方式", "因果关系", "评价定性"],
+  宗教: ["信仰内容", "宗教组织", "政治化", "极端化"],
+  暴恐: ["暴力行为", "恐怖组织", "煽动美化", "实操方法"],
+  色情: ["性行为描写", "性暗示", "未成年人", "图片影像"],
+  低俗: ["粗俗语言", "反社会价值", "自残自杀", "毒品成瘾"],
+  性别: ["性别认同", "性少数议题", "相关运动", "价值主张"],
+};
+
+function validateDimensionReason(dimension, reasonCode) {
+  const normalizedDimension = String(dimension || "").trim();
+  if (!normalizedDimension || !DIMENSION_OPTIONS.includes(normalizedDimension)) {
+    return {
+      ok: false,
+      message: `dimension must be one of: ${DIMENSION_OPTIONS.join(" / ")}`,
+    };
+  }
+  const normalizedReason = reasonCode == null ? "" : String(reasonCode).trim();
+  if (!normalizedReason) {
+    return { ok: true, dimension: normalizedDimension, reasonCode: null };
+  }
+  if (normalizedReason === "通用") {
+    return { ok: true, dimension: normalizedDimension, reasonCode: "通用" };
+  }
+  const allowed = REASON_CODE_OPTIONS[normalizedDimension] || [];
+  if (!allowed.includes(normalizedReason)) {
+    return {
+      ok: false,
+      message: `reasonCode must be one of: ${["通用", ...allowed].join(" / ")}`,
+    };
+  }
+  return { ok: true, dimension: normalizedDimension, reasonCode: normalizedReason };
+}
+
 function parseAliasesText(value) {
   if (value == null) return [];
   const aliases = String(value)
@@ -109,8 +158,12 @@ router.post("/terms", async (req, res) => {
   const term = String(req.body?.term || "").trim();
   const category = String(req.body?.category || "").trim();
   const level = normalizeLevel(req.body?.level);
+  const dimensionCheck = validateDimensionReason(req.body?.dimension, req.body?.reasonCode);
   if (!term || !category || !level) {
     return res.status(400).json({ ok: false, message: "term/category/level are required" });
+  }
+  if (!dimensionCheck.ok) {
+    return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
   try {
     const created = await deps.platformSensitiveLibraryRepo.createTerm({
@@ -118,6 +171,8 @@ router.post("/terms", async (req, res) => {
         term,
         language: normalizeLanguage(req.body?.language),
         category,
+        dimension: dimensionCheck.dimension,
+        reasonCode: dimensionCheck.reasonCode,
         level,
         enabled: req.body?.enabled !== false,
       },
@@ -140,8 +195,15 @@ router.put("/terms/:id", async (req, res) => {
   const term = String(req.body?.term ?? existing.term).trim();
   const category = String(req.body?.category ?? existing.category).trim();
   const level = normalizeLevel(req.body?.level ?? existing.level);
+  const dimensionCheck = validateDimensionReason(
+    req.body?.dimension ?? existing.dimension,
+    req.body?.reasonCode ?? existing.reasonCode
+  );
   if (!term || !category || !level) {
     return res.status(400).json({ ok: false, message: "term/category/level are required" });
+  }
+  if (!dimensionCheck.ok) {
+    return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
 
   const updated = await deps.platformSensitiveLibraryRepo.updateTerm({
@@ -150,6 +212,8 @@ router.put("/terms/:id", async (req, res) => {
       term,
       language: normalizeLanguage(req.body?.language ?? existing.language),
       category,
+      dimension: dimensionCheck.dimension,
+      reasonCode: dimensionCheck.reasonCode,
       level,
       enabled: req.body?.enabled ?? existing.enabled,
     },
@@ -266,8 +330,12 @@ router.post("/entities", async (req, res) => {
   const type = normalizeEntityType(req.body?.type);
   const name = String(req.body?.name || "").trim();
   const level = normalizeLevel(req.body?.level);
+  const dimensionCheck = validateDimensionReason(req.body?.dimension, req.body?.reasonCode);
   if (!type || !name || !level) {
     return res.status(400).json({ ok: false, message: "type/name/level are required" });
+  }
+  if (!dimensionCheck.ok) {
+    return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
   try {
     const created = await deps.platformSensitiveEntityRepo.createEntity({
@@ -276,6 +344,8 @@ router.post("/entities", async (req, res) => {
         type,
         name,
         aliases: parseAliasesText(req.body?.aliasesText),
+        dimension: dimensionCheck.dimension,
+        reasonCode: dimensionCheck.reasonCode,
         level,
         enabled: req.body?.enabled !== false,
       },
@@ -299,8 +369,15 @@ router.put("/entities/:id", async (req, res) => {
   const type = normalizeEntityType(req.body?.type ?? existing.type);
   const name = String(req.body?.name ?? existing.name).trim();
   const level = normalizeLevel(req.body?.level ?? existing.level);
+  const dimensionCheck = validateDimensionReason(
+    req.body?.dimension ?? existing.dimension,
+    req.body?.reasonCode ?? existing.reasonCode
+  );
   if (!type || !name || !level) {
     return res.status(400).json({ ok: false, message: "type/name/level are required" });
+  }
+  if (!dimensionCheck.ok) {
+    return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
   try {
     const updated = await deps.platformSensitiveEntityRepo.updateEntity({
@@ -309,6 +386,8 @@ router.put("/entities/:id", async (req, res) => {
         type,
         name,
         aliases: parseAliasesText(req.body?.aliasesText ?? existing.aliases.join("\n")),
+        dimension: dimensionCheck.dimension,
+        reasonCode: dimensionCheck.reasonCode,
         level,
         enabled: req.body?.enabled ?? existing.enabled,
       },
@@ -349,8 +428,12 @@ router.post("/themes", async (req, res) => {
   const code = String(req.body?.code || "").trim();
   const name = String(req.body?.name || "").trim();
   const level = normalizeLevel(req.body?.level);
+  const dimensionCheck = validateDimensionReason(req.body?.dimension, req.body?.reasonCode);
   if (!code || !name || !level) {
     return res.status(400).json({ ok: false, message: "code/name/level are required" });
+  }
+  if (!dimensionCheck.ok) {
+    return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
   try {
     const created = await deps.platformSensitiveThemeRepo.createTheme({
@@ -359,6 +442,8 @@ router.post("/themes", async (req, res) => {
         code,
         name,
         description: req.body?.description ?? null,
+        dimension: dimensionCheck.dimension,
+        reasonCode: dimensionCheck.reasonCode,
         level,
         enabled: req.body?.enabled !== false,
       },
@@ -382,8 +467,15 @@ router.put("/themes/:id", async (req, res) => {
   const code = String(req.body?.code ?? existing.code).trim();
   const name = String(req.body?.name ?? existing.name).trim();
   const level = normalizeLevel(req.body?.level ?? existing.level);
+  const dimensionCheck = validateDimensionReason(
+    req.body?.dimension ?? existing.dimension,
+    req.body?.reasonCode ?? existing.reasonCode
+  );
   if (!code || !name || !level) {
     return res.status(400).json({ ok: false, message: "code/name/level are required" });
+  }
+  if (!dimensionCheck.ok) {
+    return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
   try {
     const updated = await deps.platformSensitiveThemeRepo.updateTheme({
@@ -392,6 +484,8 @@ router.put("/themes/:id", async (req, res) => {
         code,
         name,
         description: req.body?.description ?? existing.description,
+        dimension: dimensionCheck.dimension,
+        reasonCode: dimensionCheck.reasonCode,
         level,
         enabled: req.body?.enabled ?? existing.enabled,
       },

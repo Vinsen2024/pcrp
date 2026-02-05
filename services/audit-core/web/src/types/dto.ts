@@ -201,6 +201,8 @@ export type SensitiveLibraryTermItem = {
   term: string
   language?: string | null
   category: string
+  dimension: string
+  reasonCode?: string | null
   level: SensitiveLevel
   enabled: boolean
   createdAt: string
@@ -227,6 +229,8 @@ export type SensitiveEntityItem = {
   aliases: string[]
   aliasesJson?: string | null
   aliasesCount: number
+  dimension: string
+  reasonCode?: string | null
   level: SensitiveLevel
   enabled: boolean
   createdBy?: number | null
@@ -240,6 +244,8 @@ export type SensitiveThemeItem = {
   code: string
   name: string
   description?: string | null
+  dimension: string
+  reasonCode?: string | null
   level: SensitiveLevel
   enabled: boolean
   createdBy?: number | null
@@ -252,6 +258,8 @@ export type SensitiveEntitySnapshot = {
   type: SensitiveEntityType
   name: string
   aliases: string[]
+  dimension?: string
+  reasonCode?: string | null
   level: SensitiveLevel
 }
 
@@ -259,6 +267,8 @@ export type SensitiveThemeSnapshot = {
   id: number
   code: string
   name: string
+  dimension?: string
+  reasonCode?: string | null
   level: SensitiveLevel
 }
 

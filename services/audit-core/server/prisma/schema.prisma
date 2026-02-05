@@ -188,6 +188,8 @@ model SensitiveLibraryTerm {
   term      String
   language  String?  @default("EN")
   category  String
+  dimension String   @default("政治")
+  reasonCode String?
   level     String
   enabled   Boolean  @default(true)
   createdAt DateTime @default(now())
@@ -241,6 +243,8 @@ model PlatformSensitiveLibraryTerm {
   term      String
   language  String?  @default("EN")
   category  String
+  dimension String   @default("政治")
+  reasonCode String?
   level     String
   enabled   Boolean  @default(true)
   createdAt DateTime @default(now())
@@ -291,6 +295,8 @@ model PlatformSensitiveEntity {
   type       String   // CONTRIBUTOR | PUBLISHER
   name       String
   aliasesJson String? // JSON array string for SQLite
+  dimension String   @default("政治")
+  reasonCode String?
   level      String   // HIGH | MEDIUM | LOW
   enabled    Boolean  @default(true)
   createdBy  Int?
@@ -306,6 +312,8 @@ model PlatformSensitiveTheme {
   code        String
   name        String
   description String?
+  dimension String   @default("政治")
+  reasonCode String?
   level       String   // HIGH | MEDIUM | LOW
   enabled     Boolean  @default(true)
   createdBy   Int?
@@ -353,6 +361,8 @@ model SensitiveEntity {
   type       String   // CONTRIBUTOR | PUBLISHER
   name       String
   aliasesJson String? // JSON array string for SQLite
+  dimension String   @default("政治")
+  reasonCode String?
   level      String   // HIGH | MEDIUM | LOW
   enabled    Boolean  @default(true)
   createdBy  Int?
@@ -369,6 +379,8 @@ model SensitiveTheme {
   code        String
   name        String
   description String?
+  dimension String   @default("政治")
+  reasonCode String?
   level       String   // HIGH | MEDIUM | LOW
   enabled     Boolean  @default(true)
   createdBy   Int?
