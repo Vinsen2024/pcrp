@@ -44,12 +44,19 @@ type ScanHit = {
   termMain?: string
   termCompanions?: string[]
   snippet?: string
+  span?: { start?: number | null; end?: number | null }
+  chapter?: string | null
+  page?: string | null
+  paragraph?: string | null
   field?: string | null
   explain?: ScanExplain
   location?: {
     source?: string
     field?: string | null
     value?: string | null
+    chapter?: string | null
+    page?: string | null
+    paragraph?: string | null
   }
 }
 
@@ -415,21 +422,37 @@ function getAssessmentHitStatus(
   return statusMap[key] || 'UNHANDLED'
 }
 
+function normalizeKeyPart(value: unknown) {
+  if (value == null) return ''
+  return String(value)
+}
+
 function toAssessmentHitIdentityKey(hit: ScanHit) {
+  const chapter = hit.chapter ?? hit.location?.chapter ?? ''
+  const page = hit.page ?? hit.location?.page ?? ''
+  const paragraph = hit.paragraph ?? hit.location?.paragraph ?? ''
   return [
-    String(hit.category || ''),
-    String(hit.term || hit.termMain || ''),
-    String(hit.field || ''),
-    String(hit.snippet || ''),
+    normalizeKeyPart(hit.category),
+    normalizeKeyPart(hit.termMain || hit.term),
+    normalizeKeyPart(hit.field || hit.location?.field),
+    normalizeKeyPart(hit.span?.start),
+    normalizeKeyPart(hit.span?.end),
+    normalizeKeyPart(chapter),
+    normalizeKeyPart(page),
+    normalizeKeyPart(paragraph),
   ].join('::')
 }
 
 function toPersistedFindingIdentityKey(finding: MachineReviewFinding) {
   return [
-    String(finding.category || ''),
-    String(finding.term || ''),
-    String(finding.field || ''),
-    String(finding.context || ''),
+    normalizeKeyPart(finding.category),
+    normalizeKeyPart(finding.term),
+    normalizeKeyPart(finding.field),
+    normalizeKeyPart(finding.offsetStart),
+    normalizeKeyPart(finding.offsetEnd),
+    normalizeKeyPart(finding.chapter),
+    normalizeKeyPart(finding.page),
+    normalizeKeyPart(finding.paragraph),
   ].join('::')
 }
 
