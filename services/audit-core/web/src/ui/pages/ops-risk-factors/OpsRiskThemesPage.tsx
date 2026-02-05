@@ -21,7 +21,7 @@ const emptyForm: ThemeFormState = {
   code: '',
   name: '',
   description: '',
-  dimension: '政治',
+  dimension: '',
   reasonCode: '',
   level: 'MEDIUM',
   enabled: true,
@@ -107,7 +107,7 @@ export function OpsRiskThemesPage() {
       code: item.code,
       name: item.name,
       description: item.description || '',
-      dimension: item.dimension || '政治',
+      dimension: item.dimension || '',
       reasonCode: item.reasonCode || '',
       level: item.level,
       enabled: item.enabled,
@@ -126,8 +126,12 @@ export function OpsRiskThemesPage() {
       level: form.level,
       enabled: form.enabled,
     }
-    if (!payload.code || !payload.name || !payload.dimension) {
-      setErr('请填写 code、name 与风险维度')
+    if (!payload.code || !payload.name) {
+      setErr('请填写 code 与 name')
+      return
+    }
+    if (!payload.dimension) {
+      setErr('请选择风险维度')
       return
     }
     setSaving(true)

@@ -134,7 +134,7 @@ export function createSensitiveEntityRepo(prisma) {
           type: normalizedType,
           name,
           aliasesJson: aliases.length > 0 ? JSON.stringify(aliases) : null,
-          dimension: String(data?.dimension || "政治"),
+          dimension: String(data.dimension),
           reasonCode: data?.reasonCode == null ? null : String(data.reasonCode),
           level: normalizeLevel(data?.level),
           enabled: data?.enabled !== false,

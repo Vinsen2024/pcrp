@@ -86,7 +86,7 @@ export function createPlatformSensitiveThemeRepo(prisma) {
           code,
           name,
           description: data?.description == null ? null : String(data.description),
-          dimension: String(data?.dimension || "政治"),
+          dimension: String(data.dimension),
           reasonCode: data?.reasonCode == null ? null : String(data.reasonCode),
           level: normalizeLevel(data?.level),
           enabled: data?.enabled !== false,

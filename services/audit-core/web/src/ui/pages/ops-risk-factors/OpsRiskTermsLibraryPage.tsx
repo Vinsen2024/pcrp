@@ -16,7 +16,7 @@ const emptyForm = {
   term: '',
   language: 'EN',
   category: '',
-  dimension: '政治',
+  dimension: '',
   reasonCode: '',
   level: 'MEDIUM' as SensitiveLevel,
   enabled: true,
@@ -100,7 +100,7 @@ function TermsPanel() {
       term: item.term,
       language: item.language || 'EN',
       category: item.category,
-      dimension: item.dimension || '政治',
+      dimension: item.dimension || '',
       reasonCode: item.reasonCode || '',
       level: item.level,
       enabled: item.enabled,
@@ -124,8 +124,12 @@ function TermsPanel() {
       level: form.level,
       enabled: form.enabled,
     }
-    if (!payload.term || !payload.category || !payload.dimension) {
-      setErr('请填写 term、category 与风险维度')
+    if (!payload.term || !payload.category) {
+      setErr('请填写 term 与 category')
+      return
+    }
+    if (!payload.dimension) {
+      setErr('请选择风险维度')
       return
     }
     setSaving(true)

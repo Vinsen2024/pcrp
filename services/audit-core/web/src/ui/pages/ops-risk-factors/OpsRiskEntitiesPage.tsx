@@ -37,7 +37,7 @@ function buildEmptyForm(type: SensitiveEntityType): EntityFormState {
     type,
     name: '',
     aliasesText: '',
-    dimension: '政治',
+    dimension: '',
     reasonCode: '',
     level: 'MEDIUM',
     enabled: true,
@@ -132,7 +132,7 @@ export function OpsRiskEntitiesPage() {
       type: item.type,
       name: item.name,
       aliasesText: joinAliases(item.aliases || []),
-      dimension: item.dimension || '政治',
+      dimension: item.dimension || '',
       reasonCode: item.reasonCode || '',
       level: item.level,
       enabled: item.enabled,
@@ -143,8 +143,12 @@ export function OpsRiskEntitiesPage() {
 
   async function save() {
     const name = form.name.trim()
-    if (!name || !form.dimension) {
-      setErr('请填写名称与风险维度')
+    if (!name) {
+      setErr('请填写名称')
+      return
+    }
+    if (!form.dimension) {
+      setErr('请选择风险维度')
       return
     }
     const payload = {

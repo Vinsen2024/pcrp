@@ -24,6 +24,7 @@
 2. 执行：
    ```bash
    npx prisma migrate dev --name add_dimension_reason --schema=services/audit-core/server/prisma/schema.prisma
+   npx prisma migrate dev --name remove_dimension_default --schema=services/audit-core/server/prisma/schema.prisma
    ```
 3. 如需部署到生产环境，使用：
    ```bash
@@ -32,7 +33,7 @@
 
 ## 关键 diff（每段 ≤40 行，含路径+行号）
 
-### 1) Prisma 模型新增字段（TERM / ENTITY / THEME）
+### 1) Prisma 模型字段（TERM / ENTITY / THEME，dimension 改为必填无默认）
 路径：`services/audit-core/server/prisma/schema.prisma:185-193, 358-366, 376-384`
 ```prisma
 model SensitiveLibraryTerm {
@@ -41,7 +42,7 @@ model SensitiveLibraryTerm {
   term      String
   language  String?  @default("EN")
   category  String
-  dimension String   @default("政治")
+  dimension String
   reasonCode String?
   level     String
 }
@@ -52,7 +53,7 @@ model SensitiveEntity {
   type       String
   name       String
   aliasesJson String?
-  dimension String   @default("政治")
+  dimension String
   reasonCode String?
   level      String
 }
