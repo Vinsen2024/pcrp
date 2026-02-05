@@ -59,6 +59,17 @@ export function parseMachineContext(raw?: string | null): MachineReviewContext {
   }
 }
 
+
+export function isMatrixLikeFindingContext(raw?: string | null) {
+  if (!raw) return false
+  try {
+    const parsed = JSON.parse(raw)
+    if (!isRecord(parsed)) return false
+    return isString(parsed.ruleName) || isString(parsed.origin)
+  } catch {
+    return false
+  }
+}
 function safeParseJson(raw: unknown) {
   if (!raw) return null
   if (typeof raw !== 'string') return raw
