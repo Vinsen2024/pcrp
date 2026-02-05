@@ -48,7 +48,6 @@ services:
       sh -lc "
       cd /app/services/audit-core/server &&
       ALLOW_ASSESSMENT_SEED_IN_PROD=1 npm run seed:assessment &&
-      cd /app &&
       npm run start
       "
 
