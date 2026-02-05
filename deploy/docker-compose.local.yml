@@ -45,12 +45,10 @@ services:
       timeout: 5s
       retries: 10
     command: >
-      sh -c "
-      ln -sfn /app/services/extensions /app/extensions &&
-      npx prisma@5.22.0 generate &&
-      npx prisma@5.22.0 db push &&
-      node prisma/seed.js &&
-      node src/index.js
+      sh -lc "
+      cd /app/services/audit-core/server &&
+      ALLOW_ASSESSMENT_SEED_IN_PROD=1 npm run seed:assessment &&
+      npm run start
       "
 
 volumes:
