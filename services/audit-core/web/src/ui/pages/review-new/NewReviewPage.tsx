@@ -1645,6 +1645,7 @@ export function NewReviewPage() {
   const [platformScanLoading, setPlatformScanLoading] = useState(false)
   const [machineReviewTab, setMachineReviewTab] = useState<MachineReviewTab>('SELF')
   const [selectedRiskDimension, setSelectedRiskDimension] = useState<string | null>(null)
+  const [selectedReasonCode, setSelectedReasonCode] = useState<string | null>(null)
   const [selectedHitKey, setSelectedHitKey] = useState<string | null>(null)
   const [assessmentStatusFilter, setAssessmentStatusFilter] = useState<MachineReviewStatusFilter>('UNHANDLED')
   const [assessmentHitStatusMap, setAssessmentHitStatusMap] = useState<Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'>>({})
@@ -1968,8 +1969,8 @@ export function NewReviewPage() {
     [textHitsWithMeta],
   )
 
-  const filteredNonMatrixTextHits = useMemo(
-    () => nonMatrixTextHits.filter(({ hit, index }) => {
+  const filteredByDimensionStatusHits = useMemo(
+    () => nonMatrixTextHits.filter(({ hit }) => {
       const hitKey = toAssessmentHitIdentityKey(hit)
       const status = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
       if (selectedRiskDimension && String(hit.category || '') !== selectedRiskDimension) return false
@@ -1977,6 +1978,26 @@ export function NewReviewPage() {
       return status === assessmentStatusFilter
     }),
     [assessmentHitStatusMap, assessmentStatusFilter, nonMatrixTextHits, selectedRiskDimension],
+  )
+
+  const reasonCodeOptions = useMemo(() => {
+    const countMap = new Map<string, number>()
+    filteredByDimensionStatusHits.forEach(({ hit }) => {
+      const reasonCode = hit.explain?.evidence?.reasonCode
+      if (!reasonCode) return
+      countMap.set(reasonCode, (countMap.get(reasonCode) || 0) + 1)
+    })
+    return Array.from(countMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([value, count]) => ({ value, count }))
+  }, [filteredByDimensionStatusHits])
+
+  const filteredNonMatrixTextHits = useMemo(
+    () => filteredByDimensionStatusHits.filter(({ hit }) => {
+      if (!selectedReasonCode) return true
+      return hit.explain?.evidence?.reasonCode === selectedReasonCode
+    }),
+    [filteredByDimensionStatusHits, selectedReasonCode],
   )
 
   const selectedHitItem = useMemo(
@@ -1989,6 +2010,10 @@ export function NewReviewPage() {
     ? getAssessmentHitStatus(selectedHitKeyValue, assessmentHitStatusMap)
     : 'UNHANDLED'
   const selectedHitPending = selectedHitKeyValue ? assessmentHitPendingMap[selectedHitKeyValue] === true : false
+
+  useEffect(() => {
+    setSelectedReasonCode(null)
+  }, [selectedRiskDimension])
 
   useEffect(() => {
     if (filteredNonMatrixTextHits.length === 0) {
@@ -2193,7 +2218,7 @@ export function NewReviewPage() {
         <div className="small muted" style={{ marginBottom: 8 }}>
           未处理 {riskProfileSummary.unhandled} / 总数 {riskProfileSummary.total} · 已确认 {riskProfileSummary.confirmed} · 误报 {riskProfileSummary.falsePositive}
         </div>
-        <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 8 }}>
+        <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
           <div className="small">状态筛选</div>
           <select value={assessmentStatusFilter} onChange={(e) => setAssessmentStatusFilter(e.target.value as MachineReviewStatusFilter)}>
             <option value="UNHANDLED">仅未处理</option>
@@ -2201,6 +2226,17 @@ export function NewReviewPage() {
             <option value="CONFIRMED">已确认</option>
             <option value="FALSE_POSITIVE">误报</option>
           </select>
+          {selectedRiskDimension && (
+            <>
+              <div className="small">解释码</div>
+              <select value={selectedReasonCode || ''} onChange={(e) => setSelectedReasonCode(e.target.value || null)}>
+                <option value="">全部解释码</option>
+                {reasonCodeOptions.map((option) => (
+                  <option key={option.value} value={option.value}>{option.value} ({option.count})</option>
+                ))}
+              </select>
+            </>
+          )}
           {selectedRiskDimension && <button onClick={() => setSelectedRiskDimension(null)}>清除维度筛选</button>}
         </div>
         <div className="profile-list">
