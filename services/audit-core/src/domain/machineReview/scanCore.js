@@ -125,6 +125,8 @@ function scanSingleTerms({ result, segments, terms }) {
           evidence: {
             kind: "VARIANT_REGEX",
             category: item.category,
+            dimension: item.dimension || null,
+            reasonCode: item.reasonCode || null,
             matchedText: matchText,
           },
           segmentIndex: segment.segmentIndex,

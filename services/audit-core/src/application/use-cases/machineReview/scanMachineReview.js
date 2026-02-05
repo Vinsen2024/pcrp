@@ -122,7 +122,7 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix }) {
   const variant = companions.length > 0 ? String(companions[0]) : null;
   const categoryFromExplain = useMatrix
     ? hit?.explain?.ruleName
-    : hit?.explain?.evidence?.category;
+    : hit?.explain?.evidence?.dimension ?? hit?.explain?.evidence?.category;
 
   return {
     jobId,

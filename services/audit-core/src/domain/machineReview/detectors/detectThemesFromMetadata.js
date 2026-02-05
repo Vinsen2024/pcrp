@@ -13,6 +13,10 @@ function createExplain({ theme, matchedBy, configVersion }) {
     ruleId: `THEME_${theme.id}`,
     ruleType: "THEME",
     configVersion: configVersion ?? null,
+    evidence: {
+      dimension: theme?.dimension ?? null,
+      reasonCode: theme?.reasonCode ?? null,
+    },
   };
 }
 
