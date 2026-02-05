@@ -1983,6 +1983,12 @@ export function NewReviewPage() {
     () => filteredNonMatrixTextHits.find(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey) || null,
     [filteredNonMatrixTextHits, selectedHitKey],
   )
+  const selectedHit = selectedHitItem?.hit || null
+  const selectedHitKeyValue = selectedHit ? toAssessmentHitIdentityKey(selectedHit) : null
+  const selectedHitStatus = selectedHitKeyValue
+    ? getAssessmentHitStatus(selectedHitKeyValue, assessmentHitStatusMap)
+    : 'UNHANDLED'
+  const selectedHitPending = selectedHitKeyValue ? assessmentHitPendingMap[selectedHitKeyValue] === true : false
 
   useEffect(() => {
     if (filteredNonMatrixTextHits.length === 0) {
@@ -2231,11 +2237,7 @@ export function NewReviewPage() {
           </div>
         )}
 
-        {selectedHitItem && (() => {
-          const selectedHit = selectedHitItem.hit
-          const selectedHitKeyValue = toAssessmentHitIdentityKey(selectedHit)
-          const selectedStatus = getAssessmentHitStatus(selectedHitKeyValue, assessmentHitStatusMap)
-          const selectedPending = assessmentHitPendingMap[selectedHitKeyValue] === true
+        {selectedHit && (() => {
           const selectedVariant = Array.isArray(selectedHit.termCompanions) && selectedHit.termCompanions.length > 0
             ? selectedHit.termCompanions[0]
             : ''
@@ -2257,19 +2259,25 @@ export function NewReviewPage() {
                 位置：{[chapter && `章节 ${chapter}`, page && `页码 ${page}`, paragraph && `段落 ${paragraph}`].filter(Boolean).join(' / ') || '—'}
               </div>
               <div className="small" style={{ marginTop: 4 }}>等级：{selectedHit.level || '—'}</div>
-              <div className="small" style={{ marginTop: 4 }}>状态：{selectedStatus === 'UNHANDLED' ? '未处理' : selectedStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
+              <div className="small" style={{ marginTop: 4 }}>状态：{selectedHitStatus === 'UNHANDLED' ? '未处理' : selectedHitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
               <div className="softPanel" style={{ marginTop: 8, maxHeight: 140, overflow: 'auto' }}>
                 <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{selectedHit.snippet || '暂无上下文'}</div>
               </div>
               <div className="row" style={{ marginTop: 8, gap: 8 }}>
                 <button
-                  disabled={selectedPending || selectedStatus === 'CONFIRMED'}
-                  onClick={() => submitFindingFeedback(selectedHit, 'CONFIRMED')}
-                >{selectedPending ? '提交中…' : selectedStatus === 'FALSE_POSITIVE' ? '改回确认' : '确认'}</button>
+                  disabled={selectedHitPending || selectedHitStatus === 'CONFIRMED'}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    submitFindingFeedback(selectedHit, 'CONFIRMED')
+                  }}
+                >{selectedHitPending ? '提交中…' : selectedHitStatus === 'FALSE_POSITIVE' ? '改回确认' : '确认'}</button>
                 <button
-                  disabled={selectedPending || selectedStatus === 'FALSE_POSITIVE'}
-                  onClick={() => submitFindingFeedback(selectedHit, 'FALSE_POSITIVE')}
-                >{selectedPending ? '提交中…' : selectedStatus === 'CONFIRMED' ? '改回误报' : '误报'}</button>
+                  disabled={selectedHitPending || selectedHitStatus === 'FALSE_POSITIVE'}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    submitFindingFeedback(selectedHit, 'FALSE_POSITIVE')
+                  }}
+                >{selectedHitPending ? '提交中…' : selectedHitStatus === 'CONFIRMED' ? '改回误报' : '误报'}</button>
               </div>
             </div>
           )
@@ -2318,11 +2326,17 @@ export function NewReviewPage() {
                 <div className="row" style={{ marginTop: 6, gap: 8 }}>
                   <button
                     disabled={pending || hitStatus === 'CONFIRMED'}
-                    onClick={() => submitFindingFeedback(hit, 'CONFIRMED')}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      submitFindingFeedback(hit, 'CONFIRMED')
+                    }}
                   >{pending ? '提交中…' : hitStatus === 'FALSE_POSITIVE' ? '改回确认' : '确认'}</button>
                   <button
                     disabled={pending || hitStatus === 'FALSE_POSITIVE'}
-                    onClick={() => submitFindingFeedback(hit, 'FALSE_POSITIVE')}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      submitFindingFeedback(hit, 'FALSE_POSITIVE')
+                    }}
                   >{pending ? '提交中…' : hitStatus === 'CONFIRMED' ? '改回误报' : '误报'}</button>
                 </div>
                 <details className="scan-hit-details">
