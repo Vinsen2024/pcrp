@@ -1894,13 +1894,16 @@ export function NewReviewPage() {
       const orderedItems = contentHitRenderGroups.orderedItems
       const currentIndex = orderedItems.findIndex((item) => item.hitKey === key)
       const startIndex = currentIndex >= 0 ? currentIndex + 1 : 0
+      const getHitStatus = (hitKey: string, statusMap: Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'>) =>
+        getAssessmentHitStatus(hitKey, statusMap)
       const nextItem = orderedItems.slice(startIndex).find((item) => {
-        const isUnhandled = !nextStatusMap[item.hitKey]
+        const isUnhandled = getHitStatus(item.hitKey, nextStatusMap) === 'UNHANDLED'
         const isPending = assessmentHitPendingMap[item.hitKey] === true
         return isUnhandled && !isPending
       })
       if (nextItem) {
         setSelectedHitKey(nextItem.hitKey)
+        setReviewHint(null)
         requestAnimationFrame(() => {
           hitCardRefs.current[nextItem.renderKey]?.scrollIntoView({ behavior: 'smooth', block: 'center' })
           setFocusedRenderKey(nextItem.renderKey)
@@ -1926,6 +1929,12 @@ export function NewReviewPage() {
     const timer = window.setTimeout(() => setReviewHint(null), 2500)
     return () => window.clearTimeout(timer)
   }, [reviewHint])
+
+  useEffect(() => {
+    if (reviewSummary.unhandled > 0 && reviewHint === '未处理已清零') {
+      setReviewHint(null)
+    }
+  }, [reviewHint, reviewSummary.unhandled])
 
   useEffect(() => {
     if (!focusedRenderKey) return undefined
