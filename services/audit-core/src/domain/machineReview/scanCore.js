@@ -83,7 +83,8 @@ export function createIdempotencyKey({ tenantId, taskId, provider, configVersion
   return `${safeTenantId}:${safeTaskId}:${safeProvider}:${safeConfigVersion}:${segmentsHash}`;
 }
 
-function createBaseHit({ type, termMain, span, snippet, explain, location }) {
+// NOTE: span/highlights coordinates are relative to segmentText (full segment content).
+function createBaseHit({ type, termMain, span, snippet, explain, location, segmentText }) {
   const hit = {
     type,
     level: null,
@@ -91,6 +92,7 @@ function createBaseHit({ type, termMain, span, snippet, explain, location }) {
     termMain,
     span: span || undefined,
     snippet: snippet || undefined,
+    segmentText: segmentText || undefined,
     explain: explain || undefined,
     location,
   };
@@ -138,6 +140,7 @@ function scanSingleTerms({ result, segments, terms }) {
           termMain: item.term,
           span: { start: match.index, end: match.index + matchText.length },
           snippet,
+          segmentText: text,
           explain,
           location: {
             source: segment.source,
@@ -218,6 +221,7 @@ function scanCooccurrences({ result, segments, cooccurrences }) {
             termMain: pattern.anchor,
             span,
             snippet,
+            segmentText: text,
             explain,
             location: {
               source: segment.source,
@@ -268,6 +272,7 @@ function scanMatrixPatterns({ result, segments, matrixGroups }) {
             termMain: pattern.anchor,
             span: { start: match.index, end: match.index + matchText.length },
             snippet,
+            segmentText: text,
             explain,
             location: {
               source: segment.source,
@@ -354,6 +359,7 @@ function scanPlatformMatrix({ result, segments, matrixGroups }) {
                 termMain: anchorHit.term,
                 span: { start: offsetStart, end: offsetEnd },
                 snippet,
+                segmentText: text,
                 explain,
                 location: {
                   source: segment.source,

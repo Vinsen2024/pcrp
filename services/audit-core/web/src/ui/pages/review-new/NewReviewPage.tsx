@@ -51,6 +51,8 @@ type ScanHit = {
   termMain?: string
   termCompanions?: string[]
   snippet?: string
+  // Full segment text; span/highlights coordinates are relative to this text.
+  segmentText?: string
   span?: { start?: number | null; end?: number | null }
   chapter?: string | null
   page?: string | null
@@ -506,7 +508,7 @@ function resolveContextText(hit: ScanHit): { text: string; canHighlight: boolean
     return { text: fullText, canHighlight: true }
   }
   if (hit.snippet) {
-    return { text: hit.snippet, canHighlight: false, reason: '坐标基准未知，已降级纯文本' }
+    return { text: hit.snippet, canHighlight: false, reason: '缺少段落上下文，已降级为纯文本' }
   }
   return { text: '', canHighlight: false }
 }
@@ -2514,8 +2516,8 @@ export function NewReviewPage() {
                 ? selectedHit.termCompanions[0]
                 : ''
               const selectedLocation = selectedHit.location || {}
-              const selectedReasonCode = getHitReasonCode(selectedHit)
-              const selectedEvidenceDimension = getHitDimension(selectedHit)
+              const hitReasonCode = getHitReasonCode(selectedHit)
+              const hitDimension = getHitDimension(selectedHit)
               const highlightRanges = extractHighlightRanges(selectedHit)
               const context = resolveContextText(selectedHit)
               const contextText = context.text
@@ -2531,8 +2533,8 @@ export function NewReviewPage() {
                 try {
                   const payload = buildEvidenceCopyText({
                     term: selectedHit.termMain || selectedHit.term || '—',
-                    dimension: selectedEvidenceDimension || '—',
-                    reasonCode: selectedReasonCode || '—',
+                    dimension: hitDimension || '—',
+                    reasonCode: hitReasonCode || '—',
                     field: selectedHit.field || selectedLocation.field || '—',
                     locationText,
                     context: truncateText(contextText || '—'),
@@ -2561,8 +2563,8 @@ export function NewReviewPage() {
                     位置：{locationText}
                   </div>
                   <div className="small" style={{ marginTop: 4 }}>等级：{selectedHit.level || '—'}</div>
-                  <div className="small" style={{ marginTop: 4 }}>解释码：{selectedReasonCode || '未标注'}</div>
-                  {selectedEvidenceDimension && <div className="small" style={{ marginTop: 4 }}>证据维度：{selectedEvidenceDimension}</div>}
+                  <div className="small" style={{ marginTop: 4 }}>解释码：{hitReasonCode || '未标注'}</div>
+                  {hitDimension && <div className="small" style={{ marginTop: 4 }}>证据维度：{hitDimension}</div>}
                   <div className="small" style={{ marginTop: 4 }}>状态：{selectedHitStatus === 'UNHANDLED' ? '未处理' : selectedHitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
                   <div className="softPanel" style={{ marginTop: 8, maxHeight: 140, overflow: 'auto' }}>
                     <div className="small" style={{ whiteSpace: 'pre-wrap' }}>
@@ -2580,8 +2582,8 @@ export function NewReviewPage() {
                     <summary className="small muted">证据</summary>
                     <div className="small" style={{ marginTop: 6, display: 'grid', gap: 4 }}>
                       <div>命中词：{selectedHit.termMain || selectedHit.term || '—'}</div>
-                      <div>维度：{selectedEvidenceDimension || '—'}</div>
-                      <div>解释码：{selectedReasonCode || '—'}</div>
+                      <div>维度：{hitDimension || '—'}</div>
+                      <div>解释码：{hitReasonCode || '—'}</div>
                       <div>字段：{selectedHit.field || selectedLocation.field || '—'}</div>
                       <div>位置：{locationText}</div>
                       <div>坐标：{formatHighlightRanges(highlightRanges)}</div>
