@@ -2555,6 +2555,9 @@ export function NewReviewPage() {
         <div className="small muted" style={{ marginBottom: 10 }}>
           总数 {signalHitsWithMeta.length} · 类型分布 {signalGroupSummary}
         </div>
+        <div className="small muted" style={{ marginBottom: 10 }}>
+          类型分布口径：优先使用 evidence.dimension，其次 category/type。
+        </div>
         {signalHitsWithMeta.length === 0 ? (
           <div className="small">暂无策略信号。</div>
         ) : (
