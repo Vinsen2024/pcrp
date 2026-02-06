@@ -22,6 +22,12 @@ import type {
 import { resolveAssetUrl } from '../review/utils'
 import type { RedactRow } from '../review/types'
 import { parsePages } from '../../../utils/parsePages'
+import RiskProfileModule from './modules/RiskProfileModule'
+import {
+  filterHitsByDimensionReasonStatus,
+  type MachineReviewStatusFilter,
+  type RiskProfileHit,
+} from './modules/riskProfile'
 
 type ScanExplain = {
   ruleId?: string | null
@@ -90,8 +96,6 @@ type ScanResponse = {
 }
 
 type MachineReviewTab = 'SELF' | 'PLATFORM'
-
-type MachineReviewStatusFilter = 'ALL' | 'UNHANDLED' | 'CONFIRMED' | 'FALSE_POSITIVE'
 
 const RISK_DIMENSIONS = ['领导人', '主权', '政治', '历史', '宗教', '暴恐', '色情', '低俗', '性别'] as const
 
@@ -230,6 +234,12 @@ function buildMetadataSegments(task: TaskItem | null) {
     { field: 'publisher', text: task.book.publisher },
     { field: 'publishDate', text: task.book.publishDate },
     { field: 'binding', text: task.book.binding },
+    { field: 'summary', text: task.book.summary },
+    { field: 'authorIntro', text: task.book.authorIntro },
+    { field: 'catalog', text: task.book.catalog },
+    { field: 'otherInfo', text: task.book.otherInfo },
+    { field: 'description', text: task.book.description },
+    { field: 'toc', text: task.book.toc },
   ]
   return segments
     .filter((seg) => typeof seg.text === 'string' && seg.text.trim())
@@ -1969,35 +1979,29 @@ export function NewReviewPage() {
     [textHitsWithMeta],
   )
 
-  const filteredByDimensionStatusHits = useMemo(
-    () => nonMatrixTextHits.filter(({ hit }) => {
-      const hitKey = toAssessmentHitIdentityKey(hit)
-      const status = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
-      if (selectedRiskDimension && String(hit.category || '') !== selectedRiskDimension) return false
-      if (assessmentStatusFilter === 'ALL') return true
-      return status === assessmentStatusFilter
-    }),
-    [assessmentHitStatusMap, assessmentStatusFilter, nonMatrixTextHits, selectedRiskDimension],
+
+  const nonMatrixProfileHits = useMemo(() => nonMatrixTextHits.map(({ hit }) => hit as RiskProfileHit), [nonMatrixTextHits])
+
+  const filteredProfileHits = useMemo(
+    () =>
+      filterHitsByDimensionReasonStatus(
+        nonMatrixProfileHits,
+        assessmentHitStatusMap,
+        selectedRiskDimension,
+        selectedReasonCode,
+        assessmentStatusFilter,
+      ),
+    [assessmentHitStatusMap, assessmentStatusFilter, nonMatrixProfileHits, selectedReasonCode, selectedRiskDimension],
   )
 
-  const reasonCodeOptions = useMemo(() => {
-    const countMap = new Map<string, number>()
-    filteredByDimensionStatusHits.forEach(({ hit }) => {
-      const reasonCode = hit.explain?.evidence?.reasonCode
-      if (!reasonCode) return
-      countMap.set(reasonCode, (countMap.get(reasonCode) || 0) + 1)
-    })
-    return Array.from(countMap.entries())
-      .sort((a, b) => b[1] - a[1])
-      .map(([value, count]) => ({ value, count }))
-  }, [filteredByDimensionStatusHits])
+  const filteredProfileHitKeySet = useMemo(
+    () => new Set(filteredProfileHits.map((hit) => toAssessmentHitIdentityKey(hit as ScanHit))),
+    [filteredProfileHits],
+  )
 
   const filteredNonMatrixTextHits = useMemo(
-    () => filteredByDimensionStatusHits.filter(({ hit }) => {
-      if (!selectedReasonCode) return true
-      return hit.explain?.evidence?.reasonCode === selectedReasonCode
-    }),
-    [filteredByDimensionStatusHits, selectedReasonCode],
+    () => nonMatrixTextHits.filter(({ hit }) => filteredProfileHitKeySet.has(toAssessmentHitIdentityKey(hit))),
+    [filteredProfileHitKeySet, nonMatrixTextHits],
   )
 
   const selectedHitItem = useMemo(
@@ -2030,28 +2034,6 @@ export function NewReviewPage() {
     }
   }, [filteredNonMatrixTextHits, selectedHitKey])
 
-  const riskProfileRows = useMemo(() => {
-    const rows = RISK_DIMENSIONS.map((dimension) => ({ dimension, total: 0, unhandled: 0, confirmed: 0, falsePositive: 0 }))
-    const map = new Map(rows.map((row) => [row.dimension, row]))
-    nonMatrixTextHits.forEach(({ hit, index }) => {
-      const row = map.get(String(hit.category || '') as (typeof RISK_DIMENSIONS)[number])
-      if (!row) return
-      const hitKey = toAssessmentHitIdentityKey(hit)
-      const status = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
-      row.total += 1
-      if (status === 'UNHANDLED') row.unhandled += 1
-      if (status === 'CONFIRMED') row.confirmed += 1
-      if (status === 'FALSE_POSITIVE') row.falsePositive += 1
-    })
-    return rows
-  }, [assessmentHitStatusMap, nonMatrixTextHits])
-
-  const riskProfileSummary = useMemo(() => riskProfileRows.reduce((acc, row) => ({
-    total: acc.total + row.total,
-    unhandled: acc.unhandled + row.unhandled,
-    confirmed: acc.confirmed + row.confirmed,
-    falsePositive: acc.falsePositive + row.falsePositive,
-  }), { total: 0, unhandled: 0, confirmed: 0, falsePositive: 0 }), [riskProfileRows])
 
   const deprecatedHitCount = useMemo(
     () => scanHitsWithMeta.filter((item) => item.ruleMeta?.status === 'DEPRECATED').length,
@@ -2213,49 +2195,17 @@ export function NewReviewPage() {
 
   const renderRiskSections = () => (
     <>
-      <section className="review-section">
-        <div className="section-title">风险画像分布（非 Matrix）</div>
-        <div className="small muted" style={{ marginBottom: 8 }}>
-          未处理 {riskProfileSummary.unhandled} / 总数 {riskProfileSummary.total} · 已确认 {riskProfileSummary.confirmed} · 误报 {riskProfileSummary.falsePositive}
-        </div>
-        <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
-          <div className="small">状态筛选</div>
-          <select value={assessmentStatusFilter} onChange={(e) => setAssessmentStatusFilter(e.target.value as MachineReviewStatusFilter)}>
-            <option value="UNHANDLED">仅未处理</option>
-            <option value="ALL">全部</option>
-            <option value="CONFIRMED">已确认</option>
-            <option value="FALSE_POSITIVE">误报</option>
-          </select>
-          {selectedRiskDimension && (
-            <>
-              <div className="small">解释码</div>
-              <select value={selectedReasonCode || ''} onChange={(e) => setSelectedReasonCode(e.target.value || null)}>
-                <option value="">全部解释码</option>
-                {reasonCodeOptions.map((option) => (
-                  <option key={option.value} value={option.value}>{option.value} ({option.count})</option>
-                ))}
-              </select>
-            </>
-          )}
-          {selectedRiskDimension && <button onClick={() => setSelectedRiskDimension(null)}>清除维度筛选</button>}
-        </div>
-        <div className="profile-list">
-          {riskProfileRows.map((row) => {
-            const active = selectedRiskDimension === row.dimension
-            return (
-              <button
-                key={row.dimension}
-                className="profile-item"
-                style={{ textAlign: 'left', borderColor: active ? '#2563eb' : undefined, background: active ? '#eff6ff' : undefined }}
-                onClick={() => setSelectedRiskDimension(active ? null : row.dimension)}
-              >
-                <div className="profile-item-title">{row.dimension}</div>
-                <div className="small">{row.unhandled}/{row.total}{row.unhandled > 0 ? ' · 需人工' : ''}</div>
-              </button>
-            )
-          })}
-        </div>
-      </section>
+      <RiskProfileModule
+        hits={nonMatrixProfileHits}
+        statusMap={assessmentHitStatusMap}
+        dimensions={RISK_DIMENSIONS}
+        selectedDimension={selectedRiskDimension}
+        setSelectedDimension={setSelectedRiskDimension}
+        selectedReasonCode={selectedReasonCode}
+        setSelectedReasonCode={setSelectedReasonCode}
+        statusFilter={assessmentStatusFilter}
+        setStatusFilter={setAssessmentStatusFilter}
+      />
 
       <section className="review-section">
         <div className="section-title">敏感词命中（ScanResult.hits）</div>

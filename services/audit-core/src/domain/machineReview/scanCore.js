@@ -107,6 +107,8 @@ function scanSingleTerms({ result, segments, terms }) {
   const compiledTerms = terms.map((t) => ({
     term: t.term,
     category: t.category,
+    dimension: t.dimension || null,
+    reasonCode: t.reasonCode || null,
     level: t.level || null,
     regex: buildVariantRegex(t.term),
   }));

@@ -14,6 +14,7 @@ function createExplain({ theme, matchedBy, configVersion }) {
     ruleType: "THEME",
     configVersion: configVersion ?? null,
     evidence: {
+      themeId: theme?.id ?? null,
       dimension: theme?.dimension ?? null,
       reasonCode: theme?.reasonCode ?? null,
     },
