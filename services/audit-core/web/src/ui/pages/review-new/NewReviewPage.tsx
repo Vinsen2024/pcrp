@@ -2089,6 +2089,14 @@ export function NewReviewPage() {
     return contentHitRenderGroups.groups.filter((group) => group.dimension === selectedRiskDimension)
   }, [contentHitRenderGroups.groups, selectedRiskDimension])
 
+  useEffect(() => {
+    if (selectedRiskDimension) return
+    const firstGroup = contentHitRenderGroups.groups.find((group) => group.hits.length > 0)
+    if (firstGroup) {
+      setSelectedRiskDimension(firstGroup.dimension)
+    }
+  }, [contentHitRenderGroups.groups, selectedRiskDimension])
+
   const submitFindingFeedback = useCallback(async (
     hit: ScanHit,
     status: 'CONFIRMED' | 'FALSE_POSITIVE'
