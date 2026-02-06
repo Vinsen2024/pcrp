@@ -9,6 +9,7 @@ import type {
   BookAssetRole,
   BookAssetType,
   NormalizedBbox,
+  MachineReviewScanHit,
   MachineReviewFeedback,
   MachineReviewFinding,
   RiskFact,
@@ -28,43 +29,9 @@ import {
   type RiskProfileHit,
 } from './modules/riskProfile'
 import { ASSESSMENT_SCAN_FIELDS } from './modules/assessmentScanFields'
+import { HitEvidencePanel } from './modules/hit/HitEvidencePanel'
 
-type ScanExplain = {
-  ruleId?: string | null
-  ruleName?: string | null
-  ruleType?: string | null
-  slop?: number | null
-  segmentIndex?: number | null
-  evidence?: Record<string, unknown> | null
-  listType?: 'WHITE' | 'BLACK'
-  matchedGroups?: Array<{ groupId: number; groupName: string; itemId?: number; reason?: string | null }>
-  configVersion?: string | null
-}
-
-type ScanHit = {
-  id?: string
-  type?: string
-  level?: string | null
-  category?: string
-  term?: string
-  termMain?: string
-  termCompanions?: string[]
-  snippet?: string
-  span?: { start?: number | null; end?: number | null }
-  chapter?: string | null
-  page?: string | null
-  paragraph?: string | null
-  field?: string | null
-  explain?: ScanExplain
-  location?: {
-    source?: string
-    field?: string | null
-    value?: string | null
-    chapter?: string | null
-    page?: string | null
-    paragraph?: string | null
-  }
-}
+type ScanHit = MachineReviewScanHit
 
 type ScanResult = {
   hits: ScanHit[]
@@ -228,6 +195,11 @@ function parseAnnotation(raw: AssetAnnotation): AnnotationPayload | null {
 
 function buildMetadataSegments(task: TaskItem | null) {
   if (!task?.book) return []
+  type MetadataSegment = {
+    field: (typeof ASSESSMENT_SCAN_FIELDS)[number]['key']
+    source: 'TEXT'
+    text: string
+  }
   return ASSESSMENT_SCAN_FIELDS
     .map(({ key }) => {
       const value = task.book?.[key]
@@ -238,7 +210,7 @@ function buildMetadataSegments(task: TaskItem | null) {
         text: String(value).trim(),
       }
     })
-    .filter((seg): seg is { field: string; source: 'TEXT'; text: string } => Boolean(seg))
+    .filter((seg): seg is MetadataSegment => Boolean(seg))
 }
 
 function getBookValue(book: Record<string, unknown>, keys: string[]) {
@@ -363,7 +335,9 @@ function getMatchedValue(hit: ScanHit) {
 function buildMetadataTooltip(hits: ScanHit[]) {
   return hits
     .map((hit) => {
-      const matchedBy = hit.explain?.matchedBy ? ` · ${hit.explain.matchedBy}` : ''
+      const explainRecord = hit.explain as Record<string, unknown> | null | undefined
+      const matchedByRaw = explainRecord?.matchedBy
+      const matchedBy = typeof matchedByRaw === 'string' && matchedByRaw ? ` · ${matchedByRaw}` : ''
       return `${hit.termMain || hit.term || '命中项'} · ${hit.level || 'MEDIUM'}${matchedBy}`
     })
     .join('\\n')
@@ -416,6 +390,10 @@ function isMatrixLikeHit(hit: ScanHit) {
   return Boolean(explain.ruleName || explain.ruleId) || origin === 'PLATFORM'
 }
 
+function isSignalLikeHit(hit: ScanHit) {
+  return isMatrixLikeHit(hit)
+}
+
 function getAssessmentHitStatus(
   key: string,
   statusMap: Record<string, Exclude<MachineReviewStatusFilter, 'ALL' | 'UNHANDLED'>>
@@ -428,10 +406,16 @@ function normalizeKeyPart(value: unknown) {
   return String(value)
 }
 
+function getLocationMetaValue(location: ScanHit['location'], key: 'chapter' | 'page' | 'paragraph') {
+  const record = location as Record<string, unknown> | null | undefined
+  const value = record?.[key]
+  return typeof value === 'string' ? value : undefined
+}
+
 function toAssessmentHitIdentityKey(hit: ScanHit) {
-  const chapter = hit.chapter ?? hit.location?.chapter ?? ''
-  const page = hit.page ?? hit.location?.page ?? ''
-  const paragraph = hit.paragraph ?? hit.location?.paragraph ?? ''
+  const chapter = hit.chapter ?? getLocationMetaValue(hit.location, 'chapter') ?? ''
+  const page = hit.page ?? getLocationMetaValue(hit.location, 'page') ?? ''
+  const paragraph = hit.paragraph ?? getLocationMetaValue(hit.location, 'paragraph') ?? ''
   return [
     normalizeKeyPart(hit.category),
     normalizeKeyPart(hit.termMain || hit.term),
@@ -455,6 +439,10 @@ function toPersistedFindingIdentityKey(finding: MachineReviewFinding) {
     normalizeKeyPart(finding.page),
     normalizeKeyPart(finding.paragraph),
   ].join('::')
+}
+
+function dispatchToast(message: string, variant: 'success' | 'error' | 'info' = 'info') {
+  window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }))
 }
 
 function normalizeFeedbackFromResponse(
@@ -1359,7 +1347,7 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
   const handleDraft = useCallback(async () => {
     const built = buildPayload()
     if ('error' in built) {
-      setFormError(built.error)
+      setFormError(built.error ?? '裁决暂存失败')
       return
     }
     setSaving(true)
@@ -1380,7 +1368,7 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
   const handleSubmit = useCallback(async () => {
     const built = buildPayload()
     if ('error' in built) {
-      setFormError(built.error)
+      setFormError(built.error ?? '裁决提交失败')
       return
     }
     setSaving(true)
@@ -1403,7 +1391,7 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
   const handleRevise = useCallback(async () => {
     const built = buildPayload()
     if ('error' in built) {
-      setFormError(built.error)
+      setFormError(built.error ?? '裁决更新失败')
       return
     }
     setSaving(true)
@@ -1965,36 +1953,39 @@ export function NewReviewPage() {
     () => scanHitsWithMeta.filter(({ hit }) => !isMetadataHit(hit) && !isListSignal(hit)),
     [scanHitsWithMeta],
   )
-  const nonMatrixTextHits = useMemo(
-    () => textHitsWithMeta.filter(({ hit }) => !isMatrixLikeHit(hit)),
+  const contentHitsWithMeta = useMemo(
+    () => textHitsWithMeta.filter(({ hit }) => !isSignalLikeHit(hit)),
+    [textHitsWithMeta],
+  )
+  const signalHitsWithMeta = useMemo(
+    () => textHitsWithMeta.filter(({ hit }) => isSignalLikeHit(hit)),
     [textHitsWithMeta],
   )
 
-
-  const nonMatrixProfileHits = useMemo(() => nonMatrixTextHits.map(({ hit }) => hit as RiskProfileHit), [nonMatrixTextHits])
+  const contentProfileHits = useMemo(() => contentHitsWithMeta.map(({ hit }) => hit as RiskProfileHit), [contentHitsWithMeta])
 
   const profileBaseHits = useMemo(
     () =>
       filterHitsByDimensionReasonStatus(
-        nonMatrixProfileHits,
+        contentProfileHits,
         assessmentHitStatusMap,
         selectedRiskDimension,
         null,
         assessmentStatusFilter,
       ),
-    [assessmentHitStatusMap, assessmentStatusFilter, nonMatrixProfileHits, selectedRiskDimension],
+    [assessmentHitStatusMap, assessmentStatusFilter, contentProfileHits, selectedRiskDimension],
   )
 
   const filteredProfileHits = useMemo(
     () =>
       filterHitsByDimensionReasonStatus(
-        nonMatrixProfileHits,
+        contentProfileHits,
         assessmentHitStatusMap,
         selectedRiskDimension,
         selectedReasonCode,
         assessmentStatusFilter,
       ),
-    [assessmentHitStatusMap, assessmentStatusFilter, nonMatrixProfileHits, selectedReasonCode, selectedRiskDimension],
+    [assessmentHitStatusMap, assessmentStatusFilter, contentProfileHits, selectedReasonCode, selectedRiskDimension],
   )
 
   const profileBaseHitKeySet = useMemo(
@@ -2007,24 +1998,24 @@ export function NewReviewPage() {
     [filteredProfileHits],
   )
 
-  const filteredNonMatrixTextHits = useMemo(
-    () => nonMatrixTextHits.filter(({ hit }) => filteredProfileHitKeySet.has(toAssessmentHitIdentityKey(hit))),
-    [filteredProfileHitKeySet, nonMatrixTextHits],
+  const filteredContentHits = useMemo(
+    () => contentHitsWithMeta.filter(({ hit }) => filteredProfileHitKeySet.has(toAssessmentHitIdentityKey(hit))),
+    [contentHitsWithMeta, filteredProfileHitKeySet],
   )
 
-  const profileBaseNonMatrixTextHits = useMemo(
-    () => nonMatrixTextHits.filter(({ hit }) => profileBaseHitKeySet.has(toAssessmentHitIdentityKey(hit))),
-    [nonMatrixTextHits, profileBaseHitKeySet],
+  const profileBaseContentHits = useMemo(
+    () => contentHitsWithMeta.filter(({ hit }) => profileBaseHitKeySet.has(toAssessmentHitIdentityKey(hit))),
+    [contentHitsWithMeta, profileBaseHitKeySet],
   )
 
   const riskDimensionRows = useMemo(() => {
     const rows = RISK_DIMENSIONS.map((dimension) => ({ dimension, total: 0, unhandled: 0, confirmed: 0, falsePositive: 0 }))
     const rowMap = new Map(rows.map((row) => [row.dimension, row]))
-    nonMatrixTextHits.forEach(({ hit }) => {
+    contentHitsWithMeta.forEach(({ hit }) => {
       const rawDimension = hit.explain?.evidence?.dimension
       const dimension = typeof rawDimension === 'string' ? rawDimension.trim() : ''
       if (!dimension) return
-      const row = rowMap.get(dimension)
+      const row = rowMap.get(dimension as (typeof RISK_DIMENSIONS)[number])
       if (!row) return
       const status = getAssessmentHitStatus(toAssessmentHitIdentityKey(hit), assessmentHitStatusMap)
       row.total += 1
@@ -2033,7 +2024,7 @@ export function NewReviewPage() {
       if (status === 'FALSE_POSITIVE') row.falsePositive += 1
     })
     return rows
-  }, [assessmentHitStatusMap, nonMatrixTextHits])
+  }, [assessmentHitStatusMap, contentHitsWithMeta])
 
   const reasonCodeOptions = useMemo(() => {
     const countMap = new Map<string, number>()
@@ -2049,9 +2040,29 @@ export function NewReviewPage() {
       .map(([value, count]) => ({ value, count }))
   }, [profileBaseHits])
 
+  const signalHitGroups = useMemo(() => {
+    const map = new Map<string, Array<{ hit: ScanHit; ruleId: string | null; ruleMeta: RuleMetaItem | null }>>()
+    signalHitsWithMeta.forEach((item) => {
+      const rawDimension = item.hit.explain?.evidence?.dimension
+      const dimension = typeof rawDimension === 'string' ? rawDimension.trim() : ''
+      const label = dimension || item.hit.category || item.hit.type || '未分类'
+      const next = map.get(label) || []
+      next.push(item)
+      map.set(label, next)
+    })
+    return Array.from(map.entries())
+      .map(([label, hits]) => ({ label, hits }))
+      .sort((a, b) => b.hits.length - a.hits.length)
+  }, [signalHitsWithMeta])
+
+  const signalGroupSummary = useMemo(
+    () => (signalHitGroups.length > 0 ? signalHitGroups.map((group) => `${group.label} ${group.hits.length}`).join(' · ') : '—'),
+    [signalHitGroups],
+  )
+
   const selectedHitItem = useMemo(
-    () => filteredNonMatrixTextHits.find(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey) || null,
-    [filteredNonMatrixTextHits, selectedHitKey],
+    () => filteredContentHits.find(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey) || null,
+    [filteredContentHits, selectedHitKey],
   )
   const selectedHit = selectedHitItem?.hit || null
   const selectedHitKeyValue = selectedHit ? toAssessmentHitIdentityKey(selectedHit) : null
@@ -2065,19 +2076,19 @@ export function NewReviewPage() {
   }, [selectedRiskDimension])
 
   useEffect(() => {
-    if (filteredNonMatrixTextHits.length === 0) {
+    if (filteredContentHits.length === 0) {
       setSelectedHitKey(null)
       return
     }
     if (!selectedHitKey) {
-      setSelectedHitKey(toAssessmentHitIdentityKey(filteredNonMatrixTextHits[0].hit))
+      setSelectedHitKey(toAssessmentHitIdentityKey(filteredContentHits[0].hit))
       return
     }
-    const exists = filteredNonMatrixTextHits.some(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey)
+    const exists = filteredContentHits.some(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey)
     if (!exists) {
-      setSelectedHitKey(toAssessmentHitIdentityKey(filteredNonMatrixTextHits[0].hit))
+      setSelectedHitKey(toAssessmentHitIdentityKey(filteredContentHits[0].hit))
     }
-  }, [filteredNonMatrixTextHits, selectedHitKey])
+  }, [filteredContentHits, selectedHitKey])
 
 
   const deprecatedHitCount = useMemo(
@@ -2106,14 +2117,14 @@ export function NewReviewPage() {
     return typeof url === 'string' && url.trim() ? url.trim() : ''
   }, [task?.book?.coverUrl])
   const coverUrls = useMemo(() => {
-    const urls = task?.book?.coverUrls
+    const urls = (task?.book as Record<string, unknown> | undefined)?.coverUrls
     if (Array.isArray(urls) && urls.length > 0) {
       return urls
         .map((item) => (typeof item === 'string' ? item.trim() : ''))
         .filter(Boolean)
     }
     return coverUrl ? [coverUrl] : []
-  }, [coverUrl, task?.book?.coverUrls])
+  }, [coverUrl, task?.book])
   const [coverIndex, setCoverIndex] = useState(0)
   const [coverViewerIndex, setCoverViewerIndex] = useState<number | null>(null)
   const mockContentAssets = useMemo(() => filterContentAssets(mockAssets), [mockAssets])
@@ -2168,7 +2179,11 @@ export function NewReviewPage() {
         termMain: hit.termMain || hit.term || '命中项',
         field: hit.field,
         matchedValue: getMatchedValue(hit),
-        matchedBy: hit.explain?.matchedBy ? String(hit.explain.matchedBy) : null,
+        matchedBy: (() => {
+          const explainRecord = hit.explain as Record<string, unknown> | null | undefined
+          const matchedByRaw = explainRecord?.matchedBy
+          return typeof matchedByRaw === 'string' ? matchedByRaw : null
+        })(),
       })),
     [metadataHits],
   )
@@ -2255,7 +2270,16 @@ export function NewReviewPage() {
   const renderRiskSections = () => (
     <>
       <section className="review-section">
-        <div className="section-title">风险评估（非 Matrix）</div>
+        <div className="section-title">
+          风险评估（正文命中）
+          <span
+            title={'正文命中：可定位到文本落点，支持确认/误判。\n策略信号：来自名单/矩阵等策略判定，辅助审读，不参与正文命中统计。'}
+            style={{ marginLeft: 6, cursor: 'help', color: '#6b7280', fontSize: 14 }}
+            aria-label="content-signal-tip"
+          >
+            ℹ️
+          </span>
+        </div>
         <div className="row" style={{ gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
           {statusPills.map((pill) => {
             const active = assessmentStatusFilter === pill.key
@@ -2281,11 +2305,11 @@ export function NewReviewPage() {
         )}
         {isListAutoDecisionOnly && (
           <div className="assessment-meta-tip" style={{ marginBottom: 8 }}>
-            当前仅命中名单信号，敏感词命中为空。
+            当前仅命中策略信号（名单/矩阵），正文命中为空。
           </div>
         )}
 
-        <div className="row" style={{ gap: 12, alignItems: 'stretch', flexWrap: 'wrap' }}>
+        <div className="row risk-split-row" style={{ gap: 12, alignItems: 'stretch' }}>
           <div className="softPanel" style={{ flex: '1 1 300px', maxWidth: 360 }}>
             <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
               <div className="small">维度导航</div>
@@ -2327,13 +2351,22 @@ export function NewReviewPage() {
               <div className="section-title" style={{ marginBottom: 0 }}>
                 命中列表（{selectedRiskDimension || '全部'} · {statusFilterLabel[assessmentStatusFilter]}）
               </div>
-              <div className="small muted">显示 {filteredNonMatrixTextHits.length} / 基集 {profileBaseNonMatrixTextHits.length}</div>
+              <div className="small muted">显示 {filteredContentHits.length} / 基集 {profileBaseContentHits.length}</div>
             </div>
             {selectedRiskDimension && (
               <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 8 }}>
-                <div className="small">解释码</div>
+                <div className="small">
+                  命中原因
+                  <span
+                    title="命中原因：规则/模型给出的原因标签（代码）。"
+                    style={{ marginLeft: 4, cursor: 'help', color: '#6b7280' }}
+                    aria-label="reason-code-tip"
+                  >
+                    ℹ️
+                  </span>
+                </div>
                 <select value={selectedReasonCode || ''} onChange={(event) => setSelectedReasonCode(event.target.value || null)}>
-                  <option value="">全部解释码</option>
+                  <option value="">全部命中原因</option>
                   {reasonCodeOptions.map((option) => (
                     <option key={option.value} value={option.value}>{option.value} ({option.count})</option>
                   ))}
@@ -2342,18 +2375,19 @@ export function NewReviewPage() {
             )}
             {assessmentFeedbackErr && <div className="small page-error">{assessmentFeedbackErr}</div>}
             <div className="scan-hit-list softPanel" style={{ maxHeight: 320, overflow: 'auto' }}>
-              {filteredNonMatrixTextHits.map(({ hit, ruleId, ruleMeta }, index) => {
+              {filteredContentHits.map(({ hit, ruleId, ruleMeta }, index) => {
                 const displayTerm = hit.term || hit.termMain || '命中项'
                 const ruleStatusDeprecated = ruleMeta?.status === 'DEPRECATED'
                 const hitKey = toAssessmentHitIdentityKey(hit)
                 const hitStatus = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
                 const pending = assessmentHitPendingMap[hitKey] === true
-                const hitReasonCode = hit.explain?.evidence?.reasonCode
+                const rawReasonCode = hit.explain?.evidence?.reasonCode
+                const hitReasonCode = typeof rawReasonCode === 'string' ? rawReasonCode.trim() : ''
                 const isSelected = selectedHitKey === hitKey
                 return (
                   <div
                     key={`${ruleId || displayTerm}-${index}`}
-                    className={`scan-hit-item ${ruleStatusDeprecated ? 'is-deprecated' : ''}`}
+                    className={`scan-hit-item ${ruleStatusDeprecated ? 'is-deprecated' : ''} ${isSelected ? 'is-selected' : ''}`}
                     style={{
                       cursor: 'pointer',
                       borderColor: isSelected ? '#2563eb' : undefined,
@@ -2380,7 +2414,7 @@ export function NewReviewPage() {
                       </div>
                     )}
                     {hit.snippet && <div className="scan-hit-snippet">{hit.snippet}</div>}
-                    {hitReasonCode && <div className="small muted" style={{ marginTop: 4 }}>解释码：{hitReasonCode}</div>}
+                    {hitReasonCode && <div className="small muted" style={{ marginTop: 4 }}>命中原因：{hitReasonCode}</div>}
                     <div className="small" style={{ marginTop: 4 }}>状态：{hitStatus === 'UNHANDLED' ? '未处理' : hitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
                     <div className="row" style={{ marginTop: 6, gap: 8 }}>
                       <button
@@ -2419,7 +2453,7 @@ export function NewReviewPage() {
                   </div>
                 )
               })}
-              {filteredNonMatrixTextHits.length === 0 && <div className="small">暂无敏感词命中。</div>}
+              {filteredContentHits.length === 0 && <div className="small">暂无正文命中。</div>}
             </div>
 
             {selectedHit && (() => {
@@ -2427,11 +2461,19 @@ export function NewReviewPage() {
                 ? selectedHit.termCompanions[0]
                 : ''
               const selectedLocation = selectedHit.location || {}
-              const selectedReasonCode = selectedHit.explain?.evidence?.reasonCode
-              const selectedEvidenceDimension = selectedHit.explain?.evidence?.dimension
-              const chapter = selectedLocation.chapter ?? selectedHit.chapter ?? ''
-              const page = selectedLocation.page ?? selectedHit.page ?? ''
-              const paragraph = selectedLocation.paragraph ?? selectedHit.paragraph ?? ''
+              const rawReasonCode = selectedHit.explain?.evidence?.reasonCode
+              const hitReasonCode = typeof rawReasonCode === 'string' ? rawReasonCode.trim() : ''
+              const rawDimension = selectedHit.explain?.evidence?.dimension
+              const hitDimension = typeof rawDimension === 'string' && rawDimension.trim()
+                ? rawDimension.trim()
+                : selectedHit.category || ''
+              const chapter = getLocationMetaValue(selectedHit.location, 'chapter')
+              const page = getLocationMetaValue(selectedHit.location, 'page')
+              const paragraph = getLocationMetaValue(selectedHit.location, 'paragraph')
+              const locationText = [chapter && `章节 ${chapter}`, page && `页码 ${page}`, paragraph && `段落 ${paragraph}`].filter(Boolean).join(' / ') || '—'
+              const selectedRuleId = selectedHitItem?.ruleId || '—'
+              const selectedRuleVersion = selectedHitItem?.ruleMeta?.configVersion || '—'
+              const selectedRuleStatus = selectedHitItem?.ruleMeta?.status ? formatRuleStatus(selectedHitItem?.ruleMeta?.status) : '—'
               return (
                 <div className="card" style={{ marginTop: 10 }}>
                   <div className="section-title">命中详情</div>
@@ -2443,15 +2485,27 @@ export function NewReviewPage() {
                     来源：{selectedLocation.source || '—'} · 字段：{selectedHit.field || selectedLocation.field || '—'}
                   </div>
                   <div className="small" style={{ marginTop: 4 }}>
-                    位置：{[chapter && `章节 ${chapter}`, page && `页码 ${page}`, paragraph && `段落 ${paragraph}`].filter(Boolean).join(' / ') || '—'}
+                    位置：{locationText}
                   </div>
                   <div className="small" style={{ marginTop: 4 }}>等级：{selectedHit.level || '—'}</div>
-                  <div className="small" style={{ marginTop: 4 }}>解释码：{selectedReasonCode || '未标注'}</div>
-                  {selectedEvidenceDimension && <div className="small" style={{ marginTop: 4 }}>证据维度：{selectedEvidenceDimension}</div>}
-                  <div className="small" style={{ marginTop: 4 }}>状态：{selectedHitStatus === 'UNHANDLED' ? '未处理' : selectedHitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
-                  <div className="softPanel" style={{ marginTop: 8, maxHeight: 140, overflow: 'auto' }}>
-                    <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{selectedHit.snippet || '暂无上下文'}</div>
+                  <div className="small" style={{ marginTop: 4 }}>
+                    命中原因：{hitReasonCode || '未标注'}
+                    <span
+                      title="命中原因：规则/模型给出的原因标签（代码）。"
+                      style={{ marginLeft: 4, cursor: 'help', color: '#6b7280' }}
+                      aria-label="reason-code-tip-detail"
+                    >
+                      ℹ️
+                    </span>
                   </div>
+                  {hitDimension && <div className="small" style={{ marginTop: 4 }}>证据维度：{hitDimension}</div>}
+                  <div className="small" style={{ marginTop: 4 }}>状态：{selectedHitStatus === 'UNHANDLED' ? '未处理' : selectedHitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
+                  <HitEvidencePanel
+                    hit={selectedHit}
+                    locationText={locationText}
+                    fieldText={selectedHit.field || selectedLocation.field || '—'}
+                    ruleInfo={{ ruleId: selectedRuleId, ruleVersion: selectedRuleVersion, ruleStatus: selectedRuleStatus }}
+                  />
                   <div className="row" style={{ marginTop: 8, gap: 8 }}>
                     <button
                       disabled={selectedHitPending || selectedHitStatus === 'CONFIRMED'}
@@ -2473,6 +2527,71 @@ export function NewReviewPage() {
             })()}
           </div>
         </div>
+      </section>
+
+      <section className="review-section">
+        <div className="section-title">策略信号（辅助判断）</div>
+        <div className="small muted" style={{ marginBottom: 6 }}>
+          来自矩阵/名单等策略判定，不参与正文命中统计
+        </div>
+        <div className="small muted" style={{ marginBottom: 10 }}>
+          总数 {signalHitsWithMeta.length} · 类型分布 {signalGroupSummary}
+        </div>
+        <div className="small muted" style={{ marginBottom: 10 }}>
+          类型分布口径：优先使用 evidence.dimension，其次 category/type。
+        </div>
+        {signalHitsWithMeta.length === 0 ? (
+          <div className="small">暂无策略信号。</div>
+        ) : (
+          <div style={{ display: 'grid', gap: 10 }}>
+            {signalHitGroups.map((group) => (
+              <div key={group.label} className="softPanel" style={{ padding: 12 }}>
+                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                  <div className="small">{group.label}</div>
+                  <div className="small muted">{group.hits.length}</div>
+                </div>
+                <div className="scan-hit-list" style={{ maxHeight: 220, overflow: 'auto' }}>
+                  {group.hits.map(({ hit }, index) => {
+                    const rawReasonCode = hit.explain?.evidence?.reasonCode
+                    const hitReasonCode = typeof rawReasonCode === 'string' ? rawReasonCode.trim() : ''
+                    const rawDimension = hit.explain?.evidence?.dimension
+                    const hitDimension = typeof rawDimension === 'string' && rawDimension.trim()
+                      ? rawDimension.trim()
+                      : hit.category || ''
+                    const term = hit.termMain || hit.term || ''
+                    const field = hit.field || hit.location?.field || ''
+                    const contextText = typeof hit.segmentText === 'string' && hit.segmentText.trim()
+                      ? hit.segmentText
+                      : hit.snippet || ''
+                    const summaryParts = [
+                      hitDimension ? `类型：${hitDimension}` : '',
+                      term ? `命中项：${term}` : '',
+                      hitReasonCode ? `命中原因：${hitReasonCode}` : '',
+                      field ? `字段：${field}` : '',
+                    ].filter(Boolean)
+                    const summaryText = summaryParts.length > 0 ? summaryParts.join(' · ') : '—'
+                    return (
+                      <div key={`${group.label}-${index}`} className="scan-hit-item" style={{ cursor: 'default' }}>
+                        <div className="scan-hit-header">
+                          <div className="scan-hit-title">
+                            <span>{hitDimension || hit.category || hit.type || '未分类'}</span>
+                            {hit.level && <span className={`scan-hit-level level-${String(hit.level).toLowerCase()}`}>{hit.level}</span>}
+                          </div>
+                          <div className="small muted">{summaryText}</div>
+                        </div>
+                        {contextText ? (
+                          <div className="scan-hit-snippet">{contextText}</div>
+                        ) : (
+                          <div className="small muted">无正文落点（信号类）</div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="review-section">

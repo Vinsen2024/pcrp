@@ -511,6 +511,12 @@ export type MachineReviewScanHit = {
   termMain?: string
   termCompanions?: string[]
   snippet?: string
+  // Full segment text; span/highlights coordinates are relative to this text.
+  segmentText?: string
+  span?: { start?: number | null; end?: number | null }
+  chapter?: string | null
+  page?: string | null
+  paragraph?: string | null
   field?: string | null
   explain?: MachineReviewScanExplain
   location?: {

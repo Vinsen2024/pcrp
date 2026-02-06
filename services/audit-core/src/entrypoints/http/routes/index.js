@@ -31,6 +31,7 @@ import terms from "./terms.js";
 import adminSensitiveLists from "./adminSensitiveLists.js";
 import adminSensitiveLibrary from "./adminSensitiveLibrary.js";
 import sensitiveRulesMeta from "./sensitiveRulesMeta.js";
+import dashboard from "../../../../../../services/extensions/dashboard/router.js";
 
 export function createRoutesRouter({ createRequestDeps }) {
   const router = express.Router();
@@ -76,6 +77,7 @@ export function createRoutesRouter({ createRequestDeps }) {
   router.use("/patterns", patterns);
   router.use("/terms", terms);
   router.use("/sensitive", sensitiveRulesMeta);
+  router.use("/dashboard", dashboard);
   router.use("/admin/sensitive/lists", adminSensitiveLists);
   router.use("/admin/sensitive", adminSensitiveLibrary);
 
