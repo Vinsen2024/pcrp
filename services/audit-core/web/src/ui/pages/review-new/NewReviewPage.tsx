@@ -419,6 +419,10 @@ function isMatrixLikeHit(hit: ScanHit) {
   return Boolean(explain.ruleName || explain.ruleId) || origin === 'PLATFORM'
 }
 
+function isSignalLikeHit(hit: ScanHit) {
+  return isMatrixLikeHit(hit)
+}
+
 function getAssessmentHitStatus(
   key: string,
   statusMap: Record<string, Exclude<MachineReviewStatusFilter, 'ALL' | 'UNHANDLED'>>
@@ -533,7 +537,7 @@ function buildEvidenceCopyText(options: {
   const lines = [
     `命中词：${options.term}`,
     `维度：${options.dimension}`,
-    `解释码：${options.reasonCode}`,
+    `命中原因：${options.reasonCode}`,
     `字段：${options.field}`,
     `位置：${options.locationText}`,
     `坐标：${formatHighlightRanges(options.highlights)}`,
@@ -2054,36 +2058,39 @@ export function NewReviewPage() {
     () => scanHitsWithMeta.filter(({ hit }) => !isMetadataHit(hit) && !isListSignal(hit)),
     [scanHitsWithMeta],
   )
-  const nonMatrixTextHits = useMemo(
-    () => textHitsWithMeta.filter(({ hit }) => !isMatrixLikeHit(hit)),
+  const contentHitsWithMeta = useMemo(
+    () => textHitsWithMeta.filter(({ hit }) => !isSignalLikeHit(hit)),
+    [textHitsWithMeta],
+  )
+  const signalHitsWithMeta = useMemo(
+    () => textHitsWithMeta.filter(({ hit }) => isSignalLikeHit(hit)),
     [textHitsWithMeta],
   )
 
-
-  const nonMatrixProfileHits = useMemo(() => nonMatrixTextHits.map(({ hit }) => hit as RiskProfileHit), [nonMatrixTextHits])
+  const contentProfileHits = useMemo(() => contentHitsWithMeta.map(({ hit }) => hit as RiskProfileHit), [contentHitsWithMeta])
 
   const profileBaseHits = useMemo(
     () =>
       filterHitsByDimensionReasonStatus(
-        nonMatrixProfileHits,
+        contentProfileHits,
         assessmentHitStatusMap,
         selectedRiskDimension,
         null,
         assessmentStatusFilter,
       ),
-    [assessmentHitStatusMap, assessmentStatusFilter, nonMatrixProfileHits, selectedRiskDimension],
+    [assessmentHitStatusMap, assessmentStatusFilter, contentProfileHits, selectedRiskDimension],
   )
 
   const filteredProfileHits = useMemo(
     () =>
       filterHitsByDimensionReasonStatus(
-        nonMatrixProfileHits,
+        contentProfileHits,
         assessmentHitStatusMap,
         selectedRiskDimension,
         selectedReasonCode,
         assessmentStatusFilter,
       ),
-    [assessmentHitStatusMap, assessmentStatusFilter, nonMatrixProfileHits, selectedReasonCode, selectedRiskDimension],
+    [assessmentHitStatusMap, assessmentStatusFilter, contentProfileHits, selectedReasonCode, selectedRiskDimension],
   )
 
   const profileBaseHitKeySet = useMemo(
@@ -2096,20 +2103,20 @@ export function NewReviewPage() {
     [filteredProfileHits],
   )
 
-  const filteredNonMatrixTextHits = useMemo(
-    () => nonMatrixTextHits.filter(({ hit }) => filteredProfileHitKeySet.has(toAssessmentHitIdentityKey(hit))),
-    [filteredProfileHitKeySet, nonMatrixTextHits],
+  const filteredContentHits = useMemo(
+    () => contentHitsWithMeta.filter(({ hit }) => filteredProfileHitKeySet.has(toAssessmentHitIdentityKey(hit))),
+    [contentHitsWithMeta, filteredProfileHitKeySet],
   )
 
-  const profileBaseNonMatrixTextHits = useMemo(
-    () => nonMatrixTextHits.filter(({ hit }) => profileBaseHitKeySet.has(toAssessmentHitIdentityKey(hit))),
-    [nonMatrixTextHits, profileBaseHitKeySet],
+  const profileBaseContentHits = useMemo(
+    () => contentHitsWithMeta.filter(({ hit }) => profileBaseHitKeySet.has(toAssessmentHitIdentityKey(hit))),
+    [contentHitsWithMeta, profileBaseHitKeySet],
   )
 
   const riskDimensionRows = useMemo(() => {
     const rows = RISK_DIMENSIONS.map((dimension) => ({ dimension, total: 0, unhandled: 0, confirmed: 0, falsePositive: 0 }))
     const rowMap = new Map(rows.map((row) => [row.dimension, row]))
-    nonMatrixTextHits.forEach(({ hit }) => {
+    contentHitsWithMeta.forEach(({ hit }) => {
       const rawDimension = hit.explain?.evidence?.dimension
       const dimension = typeof rawDimension === 'string' ? rawDimension.trim() : ''
       if (!dimension) return
@@ -2122,7 +2129,7 @@ export function NewReviewPage() {
       if (status === 'FALSE_POSITIVE') row.falsePositive += 1
     })
     return rows
-  }, [assessmentHitStatusMap, nonMatrixTextHits])
+  }, [assessmentHitStatusMap, contentHitsWithMeta])
 
   const reasonCodeOptions = useMemo(() => {
     const countMap = new Map<string, number>()
@@ -2138,9 +2145,27 @@ export function NewReviewPage() {
       .map(([value, count]) => ({ value, count }))
   }, [profileBaseHits])
 
+  const signalHitGroups = useMemo(() => {
+    const map = new Map<string, Array<{ hit: ScanHit; ruleId: string | null; ruleMeta: RuleMetaItem | null }>>()
+    signalHitsWithMeta.forEach((item) => {
+      const label = getHitDimension(item.hit) || item.hit.category || item.hit.type || '未分类'
+      const next = map.get(label) || []
+      next.push(item)
+      map.set(label, next)
+    })
+    return Array.from(map.entries())
+      .map(([label, hits]) => ({ label, hits }))
+      .sort((a, b) => b.hits.length - a.hits.length)
+  }, [signalHitsWithMeta])
+
+  const signalGroupSummary = useMemo(
+    () => (signalHitGroups.length > 0 ? signalHitGroups.map((group) => `${group.label} ${group.hits.length}`).join(' · ') : '—'),
+    [signalHitGroups],
+  )
+
   const selectedHitItem = useMemo(
-    () => filteredNonMatrixTextHits.find(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey) || null,
-    [filteredNonMatrixTextHits, selectedHitKey],
+    () => filteredContentHits.find(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey) || null,
+    [filteredContentHits, selectedHitKey],
   )
   const selectedHit = selectedHitItem?.hit || null
   const selectedHitKeyValue = selectedHit ? toAssessmentHitIdentityKey(selectedHit) : null
@@ -2154,19 +2179,19 @@ export function NewReviewPage() {
   }, [selectedRiskDimension])
 
   useEffect(() => {
-    if (filteredNonMatrixTextHits.length === 0) {
+    if (filteredContentHits.length === 0) {
       setSelectedHitKey(null)
       return
     }
     if (!selectedHitKey) {
-      setSelectedHitKey(toAssessmentHitIdentityKey(filteredNonMatrixTextHits[0].hit))
+      setSelectedHitKey(toAssessmentHitIdentityKey(filteredContentHits[0].hit))
       return
     }
-    const exists = filteredNonMatrixTextHits.some(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey)
+    const exists = filteredContentHits.some(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey)
     if (!exists) {
-      setSelectedHitKey(toAssessmentHitIdentityKey(filteredNonMatrixTextHits[0].hit))
+      setSelectedHitKey(toAssessmentHitIdentityKey(filteredContentHits[0].hit))
     }
-  }, [filteredNonMatrixTextHits, selectedHitKey])
+  }, [filteredContentHits, selectedHitKey])
 
 
   const deprecatedHitCount = useMemo(
@@ -2344,7 +2369,16 @@ export function NewReviewPage() {
   const renderRiskSections = () => (
     <>
       <section className="review-section">
-        <div className="section-title">风险评估（非 Matrix）</div>
+        <div className="section-title">
+          风险评估（正文命中）
+          <span
+            title={'正文命中：可定位到文本落点，支持确认/误判。\n策略信号：来自名单/矩阵等策略判定，辅助审读，不参与正文命中统计。'}
+            style={{ marginLeft: 6, cursor: 'help', color: '#6b7280', fontSize: 14 }}
+            aria-label="content-signal-tip"
+          >
+            ℹ️
+          </span>
+        </div>
         <div className="row" style={{ gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
           {statusPills.map((pill) => {
             const active = assessmentStatusFilter === pill.key
@@ -2370,7 +2404,7 @@ export function NewReviewPage() {
         )}
         {isListAutoDecisionOnly && (
           <div className="assessment-meta-tip" style={{ marginBottom: 8 }}>
-            当前仅命中名单信号，敏感词命中为空。
+            当前仅命中策略信号（名单/矩阵），正文命中为空。
           </div>
         )}
 
@@ -2416,13 +2450,22 @@ export function NewReviewPage() {
               <div className="section-title" style={{ marginBottom: 0 }}>
                 命中列表（{selectedRiskDimension || '全部'} · {statusFilterLabel[assessmentStatusFilter]}）
               </div>
-              <div className="small muted">显示 {filteredNonMatrixTextHits.length} / 基集 {profileBaseNonMatrixTextHits.length}</div>
+              <div className="small muted">显示 {filteredContentHits.length} / 基集 {profileBaseContentHits.length}</div>
             </div>
             {selectedRiskDimension && (
               <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 8 }}>
-                <div className="small">解释码</div>
+                <div className="small">
+                  命中原因
+                  <span
+                    title="命中原因：规则/模型给出的原因标签（代码）。"
+                    style={{ marginLeft: 4, cursor: 'help', color: '#6b7280' }}
+                    aria-label="reason-code-tip"
+                  >
+                    ℹ️
+                  </span>
+                </div>
                 <select value={selectedReasonCode || ''} onChange={(event) => setSelectedReasonCode(event.target.value || null)}>
-                  <option value="">全部解释码</option>
+                  <option value="">全部命中原因</option>
                   {reasonCodeOptions.map((option) => (
                     <option key={option.value} value={option.value}>{option.value} ({option.count})</option>
                   ))}
@@ -2431,7 +2474,7 @@ export function NewReviewPage() {
             )}
             {assessmentFeedbackErr && <div className="small page-error">{assessmentFeedbackErr}</div>}
             <div className="scan-hit-list softPanel" style={{ maxHeight: 320, overflow: 'auto' }}>
-              {filteredNonMatrixTextHits.map(({ hit, ruleId, ruleMeta }, index) => {
+              {filteredContentHits.map(({ hit, ruleId, ruleMeta }, index) => {
                 const displayTerm = hit.term || hit.termMain || '命中项'
                 const ruleStatusDeprecated = ruleMeta?.status === 'DEPRECATED'
                 const hitKey = toAssessmentHitIdentityKey(hit)
@@ -2469,7 +2512,7 @@ export function NewReviewPage() {
                       </div>
                     )}
                     {hit.snippet && <div className="scan-hit-snippet">{hit.snippet}</div>}
-                    {hitReasonCode && <div className="small muted" style={{ marginTop: 4 }}>解释码：{hitReasonCode}</div>}
+                    {hitReasonCode && <div className="small muted" style={{ marginTop: 4 }}>命中原因：{hitReasonCode}</div>}
                     <div className="small" style={{ marginTop: 4 }}>状态：{hitStatus === 'UNHANDLED' ? '未处理' : hitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
                     <div className="row" style={{ marginTop: 6, gap: 8 }}>
                       <button
@@ -2508,7 +2551,7 @@ export function NewReviewPage() {
                   </div>
                 )
               })}
-              {filteredNonMatrixTextHits.length === 0 && <div className="small">暂无敏感词命中。</div>}
+              {filteredContentHits.length === 0 && <div className="small">暂无正文命中。</div>}
             </div>
 
             {selectedHit && (() => {
@@ -2563,7 +2606,16 @@ export function NewReviewPage() {
                     位置：{locationText}
                   </div>
                   <div className="small" style={{ marginTop: 4 }}>等级：{selectedHit.level || '—'}</div>
-                  <div className="small" style={{ marginTop: 4 }}>解释码：{hitReasonCode || '未标注'}</div>
+                  <div className="small" style={{ marginTop: 4 }}>
+                    命中原因：{hitReasonCode || '未标注'}
+                    <span
+                      title="命中原因：规则/模型给出的原因标签（代码）。"
+                      style={{ marginLeft: 4, cursor: 'help', color: '#6b7280' }}
+                      aria-label="reason-code-tip-detail"
+                    >
+                      ℹ️
+                    </span>
+                  </div>
                   {hitDimension && <div className="small" style={{ marginTop: 4 }}>证据维度：{hitDimension}</div>}
                   <div className="small" style={{ marginTop: 4 }}>状态：{selectedHitStatus === 'UNHANDLED' ? '未处理' : selectedHitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
                   <div className="softPanel" style={{ marginTop: 8, maxHeight: 140, overflow: 'auto' }}>
@@ -2583,7 +2635,7 @@ export function NewReviewPage() {
                     <div className="small" style={{ marginTop: 6, display: 'grid', gap: 4 }}>
                       <div>命中词：{selectedHit.termMain || selectedHit.term || '—'}</div>
                       <div>维度：{hitDimension || '—'}</div>
-                      <div>解释码：{hitReasonCode || '—'}</div>
+                      <div>命中原因：{hitReasonCode || '—'}</div>
                       <div>字段：{selectedHit.field || selectedLocation.field || '—'}</div>
                       <div>位置：{locationText}</div>
                       <div>坐标：{formatHighlightRanges(highlightRanges)}</div>
@@ -2616,6 +2668,62 @@ export function NewReviewPage() {
             })()}
           </div>
         </div>
+      </section>
+
+      <section className="review-section">
+        <div className="section-title">策略信号（辅助判断）</div>
+        <div className="small muted" style={{ marginBottom: 6 }}>
+          来自矩阵/名单等策略判定，不参与正文命中统计
+        </div>
+        <div className="small muted" style={{ marginBottom: 10 }}>
+          总数 {signalHitsWithMeta.length} · 类型分布 {signalGroupSummary}
+        </div>
+        {signalHitsWithMeta.length === 0 ? (
+          <div className="small">暂无策略信号。</div>
+        ) : (
+          <div style={{ display: 'grid', gap: 10 }}>
+            {signalHitGroups.map((group) => (
+              <div key={group.label} className="softPanel" style={{ padding: 12 }}>
+                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                  <div className="small">{group.label}</div>
+                  <div className="small muted">{group.hits.length}</div>
+                </div>
+                <div className="scan-hit-list" style={{ maxHeight: 220, overflow: 'auto' }}>
+                  {group.hits.map(({ hit }, index) => {
+                    const hitReasonCode = getHitReasonCode(hit)
+                    const hitDimension = getHitDimension(hit)
+                    const term = hit.termMain || hit.term || ''
+                    const field = hit.field || hit.location?.field || ''
+                    const context = resolveContextText(hit)
+                    const summaryParts = [
+                      hitDimension ? `类型：${hitDimension}` : '',
+                      term ? `命中项：${term}` : '',
+                      hitReasonCode ? `命中原因：${hitReasonCode}` : '',
+                      field ? `字段：${field}` : '',
+                    ].filter(Boolean)
+                    const summaryText = summaryParts.length > 0 ? summaryParts.join(' · ') : '—'
+                    return (
+                      <div key={`${group.label}-${index}`} className="scan-hit-item" style={{ cursor: 'default' }}>
+                        <div className="scan-hit-header">
+                          <div className="scan-hit-title">
+                            <span>{hitDimension || hit.category || hit.type || '未分类'}</span>
+                            {hit.level && <span className={`scan-hit-level level-${String(hit.level).toLowerCase()}`}>{hit.level}</span>}
+                          </div>
+                          <div className="small muted">{summaryText}</div>
+                        </div>
+                        {context.text ? (
+                          <div className="scan-hit-snippet">{context.text}</div>
+                        ) : (
+                          <div className="small muted">无正文落点（信号类）</div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="review-section">

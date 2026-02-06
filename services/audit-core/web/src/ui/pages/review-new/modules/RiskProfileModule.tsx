@@ -55,7 +55,7 @@ export function RiskProfileModule({
 
   return (
     <section className="review-section">
-      <div className="section-title">风险画像分布（非 Matrix）</div>
+      <div className="section-title">风险画像分布（正文命中）</div>
       <div className="small muted" style={{ marginBottom: 8 }}>
         未处理 {riskProfileSummary.unhandled} / 总数 {riskProfileSummary.total} · 已确认 {riskProfileSummary.confirmed} · 误报{' '}
         {riskProfileSummary.falsePositive}
@@ -70,9 +70,18 @@ export function RiskProfileModule({
         </select>
         {selectedDimension && (
           <>
-            <div className="small">解释码</div>
+            <div className="small">
+              命中原因
+              <span
+                title="命中原因：规则/模型给出的原因标签（代码）。"
+                style={{ marginLeft: 4, cursor: 'help', color: '#6b7280' }}
+                aria-label="reason-code-tip"
+              >
+                ℹ️
+              </span>
+            </div>
             <select value={selectedReasonCode || ''} onChange={(e) => setSelectedReasonCode(e.target.value || null)}>
-              <option value="">全部解释码</option>
+              <option value="">全部命中原因</option>
               {reasonCodeOptions.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.value} ({option.count})
