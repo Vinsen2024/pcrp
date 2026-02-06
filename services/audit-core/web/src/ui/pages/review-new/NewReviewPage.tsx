@@ -28,7 +28,7 @@ import {
   type RiskProfileHit,
 } from './modules/riskProfile'
 import { ASSESSMENT_SCAN_FIELDS } from './modules/assessmentScanFields'
-import { HighlightedText, type HighlightRange } from './modules/hit/HighlightedText'
+import { HitEvidencePanel } from './modules/hit/HitEvidencePanel'
 
 type ScanExplain = {
   ruleId?: string | null
@@ -466,88 +466,6 @@ function toPersistedFindingIdentityKey(finding: MachineReviewFinding) {
 
 function dispatchToast(message: string, variant: 'success' | 'error' | 'info' = 'info') {
   window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }))
-}
-
-function truncateText(text: string, limit = 1000) {
-  if (text.length <= limit) return text
-  return `${text.slice(0, limit)}…`
-}
-
-function getHitDimension(hit: ScanHit) {
-  const raw = hit.explain?.evidence?.dimension
-  if (typeof raw === 'string' && raw.trim()) return raw.trim()
-  return hit.category || ''
-}
-
-function getHitReasonCode(hit: ScanHit) {
-  const raw = hit.explain?.evidence?.reasonCode
-  if (typeof raw === 'string' && raw.trim()) return raw.trim()
-  return ''
-}
-
-function extractHighlightRanges(hit: ScanHit): HighlightRange[] {
-  const ranges: HighlightRange[] = []
-  if (typeof hit.span?.start === 'number' && typeof hit.span?.end === 'number') {
-    ranges.push({ start: hit.span.start, end: hit.span.end })
-  }
-  const evidence = hit.explain?.evidence as Record<string, unknown> | null | undefined
-  const rawHighlights = Array.isArray(evidence?.highlights) ? evidence?.highlights : []
-  rawHighlights.forEach((item) => {
-    if (!item || typeof item !== 'object') return
-    const start = Number((item as Record<string, unknown>).start)
-    const end = Number((item as Record<string, unknown>).end)
-    if (!Number.isFinite(start) || !Number.isFinite(end)) return
-    ranges.push({
-      start,
-      end,
-      term: typeof (item as Record<string, unknown>).term === 'string' ? String((item as Record<string, unknown>).term) : undefined,
-    })
-  })
-  return ranges
-}
-
-function resolveContextText(hit: ScanHit): { text: string; canHighlight: boolean; reason?: string } {
-  const fullText = (hit as ScanHit & { segmentText?: string }).segmentText
-  if (typeof fullText === 'string' && fullText.trim()) {
-    return { text: fullText, canHighlight: true }
-  }
-  if (hit.snippet) {
-    return { text: hit.snippet, canHighlight: false, reason: '缺少段落上下文，已降级为纯文本' }
-  }
-  return { text: '', canHighlight: false }
-}
-
-function formatHighlightRanges(ranges: HighlightRange[]) {
-  if (ranges.length === 0) return '—'
-  return ranges.map((range) => `${range.start}-${range.end}`).join(', ')
-}
-
-function buildEvidenceCopyText(options: {
-  term: string
-  dimension: string
-  reasonCode: string
-  field: string
-  locationText: string
-  context: string
-  highlights: HighlightRange[]
-  ruleId: string
-  ruleVersion: string
-  ruleStatus: string
-}) {
-  const lines = [
-    `命中词：${options.term}`,
-    `维度：${options.dimension}`,
-    `命中原因：${options.reasonCode}`,
-    `字段：${options.field}`,
-    `位置：${options.locationText}`,
-    `坐标：${formatHighlightRanges(options.highlights)}`,
-    `规则：${options.ruleId}`,
-    `规则版本：${options.ruleVersion}`,
-    `规则状态：${options.ruleStatus}`,
-    '上下文：',
-    options.context,
-  ]
-  return lines.join('\n')
 }
 
 function normalizeFeedbackFromResponse(
@@ -2148,7 +2066,9 @@ export function NewReviewPage() {
   const signalHitGroups = useMemo(() => {
     const map = new Map<string, Array<{ hit: ScanHit; ruleId: string | null; ruleMeta: RuleMetaItem | null }>>()
     signalHitsWithMeta.forEach((item) => {
-      const label = getHitDimension(item.hit) || item.hit.category || item.hit.type || '未分类'
+      const rawDimension = item.hit.explain?.evidence?.dimension
+      const dimension = typeof rawDimension === 'string' ? rawDimension.trim() : ''
+      const label = dimension || item.hit.category || item.hit.type || '未分类'
       const next = map.get(label) || []
       next.push(item)
       map.set(label, next)
@@ -2559,11 +2479,12 @@ export function NewReviewPage() {
                 ? selectedHit.termCompanions[0]
                 : ''
               const selectedLocation = selectedHit.location || {}
-              const hitReasonCode = getHitReasonCode(selectedHit)
-              const hitDimension = getHitDimension(selectedHit)
-              const highlightRanges = extractHighlightRanges(selectedHit)
-              const context = resolveContextText(selectedHit)
-              const contextText = context.text
+              const rawReasonCode = selectedHit.explain?.evidence?.reasonCode
+              const hitReasonCode = typeof rawReasonCode === 'string' ? rawReasonCode.trim() : ''
+              const rawDimension = selectedHit.explain?.evidence?.dimension
+              const hitDimension = typeof rawDimension === 'string' && rawDimension.trim()
+                ? rawDimension.trim()
+                : selectedHit.category || ''
               const chapter = selectedLocation.chapter ?? selectedHit.chapter ?? ''
               const page = selectedLocation.page ?? selectedHit.page ?? ''
               const paragraph = selectedLocation.paragraph ?? selectedHit.paragraph ?? ''
@@ -2571,27 +2492,6 @@ export function NewReviewPage() {
               const selectedRuleId = selectedHitItem?.ruleId || '—'
               const selectedRuleVersion = selectedHitItem?.ruleMeta?.configVersion || '—'
               const selectedRuleStatus = selectedHitItem?.ruleMeta?.status ? formatRuleStatus(selectedHitItem?.ruleMeta?.status) : '—'
-              const showHighlight = contextText && highlightRanges.length > 0 && context.canHighlight
-              const handleCopyEvidence = async () => {
-                try {
-                  const payload = buildEvidenceCopyText({
-                    term: selectedHit.termMain || selectedHit.term || '—',
-                    dimension: hitDimension || '—',
-                    reasonCode: hitReasonCode || '—',
-                    field: selectedHit.field || selectedLocation.field || '—',
-                    locationText,
-                    context: truncateText(contextText || '—'),
-                    highlights: highlightRanges,
-                    ruleId: selectedRuleId,
-                    ruleVersion: selectedRuleVersion,
-                    ruleStatus: selectedRuleStatus,
-                  })
-                  await navigator.clipboard.writeText(payload)
-                  dispatchToast('证据已复制到剪贴板', 'success')
-                } catch {
-                  dispatchToast('复制失败，请手动复制', 'error')
-                }
-              }
               return (
                 <div className="card" style={{ marginTop: 10 }}>
                   <div className="section-title">命中详情</div>
@@ -2618,35 +2518,12 @@ export function NewReviewPage() {
                   </div>
                   {hitDimension && <div className="small" style={{ marginTop: 4 }}>证据维度：{hitDimension}</div>}
                   <div className="small" style={{ marginTop: 4 }}>状态：{selectedHitStatus === 'UNHANDLED' ? '未处理' : selectedHitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
-                  <div className="softPanel" style={{ marginTop: 8, maxHeight: 140, overflow: 'auto' }}>
-                    <div className="small" style={{ whiteSpace: 'pre-wrap' }}>
-                      {contextText ? (
-                        showHighlight ? <HighlightedText text={contextText} highlights={highlightRanges} /> : contextText
-                      ) : '暂无上下文'}
-                    </div>
-                  </div>
-                  {!showHighlight && contextText && (
-                    <div className="small muted" style={{ marginTop: 6 }}>
-                      {context.reason || '坐标基准未知，已降级纯文本'}
-                    </div>
-                  )}
-                  <details style={{ marginTop: 8 }}>
-                    <summary className="small muted">证据</summary>
-                    <div className="small" style={{ marginTop: 6, display: 'grid', gap: 4 }}>
-                      <div>命中词：{selectedHit.termMain || selectedHit.term || '—'}</div>
-                      <div>维度：{hitDimension || '—'}</div>
-                      <div>命中原因：{hitReasonCode || '—'}</div>
-                      <div>字段：{selectedHit.field || selectedLocation.field || '—'}</div>
-                      <div>位置：{locationText}</div>
-                      <div>坐标：{formatHighlightRanges(highlightRanges)}</div>
-                      <div>规则：{selectedRuleId}</div>
-                      <div>规则版本：{selectedRuleVersion}</div>
-                      <div>规则状态：{selectedRuleStatus}</div>
-                    </div>
-                  </details>
-                  <div className="row" style={{ marginTop: 8, gap: 8 }}>
-                    <button type="button" onClick={handleCopyEvidence}>复制证据</button>
-                  </div>
+                  <HitEvidencePanel
+                    hit={selectedHit}
+                    locationText={locationText}
+                    fieldText={selectedHit.field || selectedLocation.field || '—'}
+                    ruleInfo={{ ruleId: selectedRuleId, ruleVersion: selectedRuleVersion, ruleStatus: selectedRuleStatus }}
+                  />
                   <div className="row" style={{ marginTop: 8, gap: 8 }}>
                     <button
                       disabled={selectedHitPending || selectedHitStatus === 'CONFIRMED'}
@@ -2690,11 +2567,17 @@ export function NewReviewPage() {
                 </div>
                 <div className="scan-hit-list" style={{ maxHeight: 220, overflow: 'auto' }}>
                   {group.hits.map(({ hit }, index) => {
-                    const hitReasonCode = getHitReasonCode(hit)
-                    const hitDimension = getHitDimension(hit)
+                    const rawReasonCode = hit.explain?.evidence?.reasonCode
+                    const hitReasonCode = typeof rawReasonCode === 'string' ? rawReasonCode.trim() : ''
+                    const rawDimension = hit.explain?.evidence?.dimension
+                    const hitDimension = typeof rawDimension === 'string' && rawDimension.trim()
+                      ? rawDimension.trim()
+                      : hit.category || ''
                     const term = hit.termMain || hit.term || ''
                     const field = hit.field || hit.location?.field || ''
-                    const context = resolveContextText(hit)
+                    const contextText = typeof hit.segmentText === 'string' && hit.segmentText.trim()
+                      ? hit.segmentText
+                      : hit.snippet || ''
                     const summaryParts = [
                       hitDimension ? `类型：${hitDimension}` : '',
                       term ? `命中项：${term}` : '',
@@ -2711,8 +2594,8 @@ export function NewReviewPage() {
                           </div>
                           <div className="small muted">{summaryText}</div>
                         </div>
-                        {context.text ? (
-                          <div className="scan-hit-snippet">{context.text}</div>
+                        {contextText ? (
+                          <div className="scan-hit-snippet">{contextText}</div>
                         ) : (
                           <div className="small muted">无正文落点（信号类）</div>
                         )}
