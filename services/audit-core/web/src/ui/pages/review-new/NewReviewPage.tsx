@@ -28,6 +28,7 @@ import {
   type MachineReviewStatusFilter,
   type RiskProfileHit,
 } from './modules/riskProfile'
+import { ASSESSMENT_SCAN_FIELDS } from './modules/assessmentScanFields'
 
 type ScanExplain = {
   ruleId?: string | null
@@ -228,24 +229,17 @@ function parseAnnotation(raw: AssetAnnotation): AnnotationPayload | null {
 
 function buildMetadataSegments(task: TaskItem | null) {
   if (!task?.book) return []
-  const segments = [
-    { field: 'title', text: task.book.title },
-    { field: 'author', text: task.book.author },
-    { field: 'publisher', text: task.book.publisher },
-    { field: 'publishDate', text: task.book.publishDate },
-    { field: 'binding', text: task.book.binding },
-    { field: 'summary', text: task.book.summary },
-    { field: 'authorIntro', text: task.book.authorIntro },
-    { field: 'catalog', text: task.book.catalog },
-    { field: 'otherInfo', text: task.book.otherInfo },
-  ]
-  return segments
-    .filter((seg) => typeof seg.text === 'string' && seg.text.trim())
-    .map((seg) => ({
-      field: seg.field,
-      source: 'TEXT',
-      text: String(seg.text ?? '').trim(),
-    }))
+  return ASSESSMENT_SCAN_FIELDS
+    .map(({ key }) => {
+      const value = task.book?.[key]
+      if (typeof value !== 'string' || !value.trim()) return null
+      return {
+        field: key,
+        source: 'TEXT',
+        text: String(value).trim(),
+      }
+    })
+    .filter((seg): seg is { field: string; source: 'TEXT'; text: string } => Boolean(seg))
 }
 
 function getBookValue(book: Record<string, unknown>, keys: string[]) {

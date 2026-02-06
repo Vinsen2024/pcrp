@@ -38,6 +38,7 @@ function createExplain({ entity, matchedBy, configVersion }) {
     entityType: entity.type,
     configVersion: configVersion ?? null,
     evidence: {
+      entityId: entity?.id ?? null,
       dimension: entity?.dimension ?? null,
       reasonCode: entity?.reasonCode ?? null,
     },

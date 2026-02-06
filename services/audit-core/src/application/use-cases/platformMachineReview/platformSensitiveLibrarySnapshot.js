@@ -8,6 +8,8 @@ function normalizeTerm(term) {
   return {
     ...term,
     language: term?.language || "EN",
+    dimension: term?.dimension ? String(term.dimension) : null,
+    reasonCode: term?.reasonCode ? String(term.reasonCode) : null,
     level: normalizeLevel(term?.level),
   };
 }
