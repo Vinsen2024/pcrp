@@ -2285,7 +2285,7 @@ export function NewReviewPage() {
           </div>
         )}
 
-        <div className="row" style={{ gap: 12, alignItems: 'stretch', flexWrap: 'wrap' }}>
+        <div className="row risk-split-row" style={{ gap: 12, alignItems: 'stretch' }}>
           <div className="softPanel" style={{ flex: '1 1 300px', maxWidth: 360 }}>
             <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
               <div className="small">维度导航</div>
