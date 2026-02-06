@@ -28,6 +28,7 @@ import {
   type RiskProfileHit,
 } from './modules/riskProfile'
 import { ASSESSMENT_SCAN_FIELDS } from './modules/assessmentScanFields'
+import { HighlightedText, type HighlightRange } from './modules/hit/HighlightedText'
 
 type ScanExplain = {
   ruleId?: string | null
@@ -455,6 +456,69 @@ function toPersistedFindingIdentityKey(finding: MachineReviewFinding) {
     normalizeKeyPart(finding.page),
     normalizeKeyPart(finding.paragraph),
   ].join('::')
+}
+
+function dispatchToast(message: string, variant: 'success' | 'error' | 'info' = 'info') {
+  window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }))
+}
+
+function truncateText(text: string, limit = 800) {
+  if (text.length <= limit) return text
+  return `${text.slice(0, limit)}…`
+}
+
+function extractHighlightRanges(hit: ScanHit): HighlightRange[] {
+  const ranges: HighlightRange[] = []
+  if (typeof hit.span?.start === 'number' && typeof hit.span?.end === 'number') {
+    ranges.push({ start: hit.span.start, end: hit.span.end })
+  }
+  const evidence = hit.explain?.evidence as Record<string, unknown> | null | undefined
+  const rawHighlights = Array.isArray(evidence?.highlights) ? evidence?.highlights : []
+  rawHighlights.forEach((item) => {
+    if (!item || typeof item !== 'object') return
+    const start = Number((item as Record<string, unknown>).start)
+    const end = Number((item as Record<string, unknown>).end)
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return
+    ranges.push({
+      start,
+      end,
+      term: typeof (item as Record<string, unknown>).term === 'string' ? String((item as Record<string, unknown>).term) : undefined,
+    })
+  })
+  return ranges
+}
+
+function formatHighlightRanges(ranges: HighlightRange[]) {
+  if (ranges.length === 0) return '—'
+  return ranges.map((range) => `${range.start}-${range.end}`).join(', ')
+}
+
+function buildEvidenceCopyText(options: {
+  term: string
+  dimension: string
+  reasonCode: string
+  field: string
+  locationText: string
+  context: string
+  highlights: HighlightRange[]
+  ruleId: string
+  ruleVersion: string
+  ruleStatus: string
+}) {
+  const lines = [
+    `命中词：${options.term}`,
+    `维度：${options.dimension}`,
+    `解释码：${options.reasonCode}`,
+    `字段：${options.field}`,
+    `位置：${options.locationText}`,
+    `坐标：${formatHighlightRanges(options.highlights)}`,
+    `规则：${options.ruleId}`,
+    `规则版本：${options.ruleVersion}`,
+    `规则状态：${options.ruleStatus}`,
+    '上下文：',
+    options.context,
+  ]
+  return lines.join('\n')
 }
 
 function normalizeFeedbackFromResponse(
@@ -2353,7 +2417,7 @@ export function NewReviewPage() {
                 return (
                   <div
                     key={`${ruleId || displayTerm}-${index}`}
-                    className={`scan-hit-item ${ruleStatusDeprecated ? 'is-deprecated' : ''}`}
+                    className={`scan-hit-item ${ruleStatusDeprecated ? 'is-deprecated' : ''} ${isSelected ? 'is-selected' : ''}`}
                     style={{
                       cursor: 'pointer',
                       borderColor: isSelected ? '#2563eb' : undefined,
@@ -2429,9 +2493,36 @@ export function NewReviewPage() {
               const selectedLocation = selectedHit.location || {}
               const selectedReasonCode = selectedHit.explain?.evidence?.reasonCode
               const selectedEvidenceDimension = selectedHit.explain?.evidence?.dimension
+              const highlightRanges = extractHighlightRanges(selectedHit)
+              const contextText = selectedHit.snippet || ''
               const chapter = selectedLocation.chapter ?? selectedHit.chapter ?? ''
               const page = selectedLocation.page ?? selectedHit.page ?? ''
               const paragraph = selectedLocation.paragraph ?? selectedHit.paragraph ?? ''
+              const locationText = [chapter && `章节 ${chapter}`, page && `页码 ${page}`, paragraph && `段落 ${paragraph}`].filter(Boolean).join(' / ') || '—'
+              const selectedRuleId = selectedHitItem?.ruleId || '—'
+              const selectedRuleVersion = selectedHitItem?.ruleMeta?.configVersion || '—'
+              const selectedRuleStatus = selectedHitItem?.ruleMeta?.status ? formatRuleStatus(selectedHitItem?.ruleMeta?.status) : '—'
+              const showHighlight = contextText && highlightRanges.length > 0
+              const handleCopyEvidence = async () => {
+                try {
+                  const payload = buildEvidenceCopyText({
+                    term: selectedHit.termMain || selectedHit.term || '—',
+                    dimension: String(selectedHit.category || '—'),
+                    reasonCode: typeof selectedReasonCode === 'string' ? selectedReasonCode : '—',
+                    field: selectedHit.field || selectedLocation.field || '—',
+                    locationText,
+                    context: truncateText(contextText || '—'),
+                    highlights: highlightRanges,
+                    ruleId: selectedRuleId,
+                    ruleVersion: selectedRuleVersion,
+                    ruleStatus: selectedRuleStatus,
+                  })
+                  await navigator.clipboard.writeText(payload)
+                  dispatchToast('证据已复制到剪贴板', 'success')
+                } catch {
+                  dispatchToast('复制失败，请手动复制', 'error')
+                }
+              }
               return (
                 <div className="card" style={{ marginTop: 10 }}>
                   <div className="section-title">命中详情</div>
@@ -2443,14 +2534,40 @@ export function NewReviewPage() {
                     来源：{selectedLocation.source || '—'} · 字段：{selectedHit.field || selectedLocation.field || '—'}
                   </div>
                   <div className="small" style={{ marginTop: 4 }}>
-                    位置：{[chapter && `章节 ${chapter}`, page && `页码 ${page}`, paragraph && `段落 ${paragraph}`].filter(Boolean).join(' / ') || '—'}
+                    位置：{locationText}
                   </div>
                   <div className="small" style={{ marginTop: 4 }}>等级：{selectedHit.level || '—'}</div>
                   <div className="small" style={{ marginTop: 4 }}>解释码：{selectedReasonCode || '未标注'}</div>
                   {selectedEvidenceDimension && <div className="small" style={{ marginTop: 4 }}>证据维度：{selectedEvidenceDimension}</div>}
                   <div className="small" style={{ marginTop: 4 }}>状态：{selectedHitStatus === 'UNHANDLED' ? '未处理' : selectedHitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
                   <div className="softPanel" style={{ marginTop: 8, maxHeight: 140, overflow: 'auto' }}>
-                    <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{selectedHit.snippet || '暂无上下文'}</div>
+                    <div className="small" style={{ whiteSpace: 'pre-wrap' }}>
+                      {contextText ? (
+                        showHighlight ? <HighlightedText text={contextText} highlights={highlightRanges} /> : contextText
+                      ) : '暂无上下文'}
+                    </div>
+                  </div>
+                  {!showHighlight && contextText && (
+                    <div className="small muted" style={{ marginTop: 6 }}>
+                      缺少定位坐标，已降级为纯文本展示（请补齐命中坐标字段）。
+                    </div>
+                  )}
+                  <details style={{ marginTop: 8 }}>
+                    <summary className="small muted">证据</summary>
+                    <div className="small" style={{ marginTop: 6, display: 'grid', gap: 4 }}>
+                      <div>命中词：{selectedHit.termMain || selectedHit.term || '—'}</div>
+                      <div>维度：{selectedHit.category || '—'}</div>
+                      <div>解释码：{selectedReasonCode || '—'}</div>
+                      <div>字段：{selectedHit.field || selectedLocation.field || '—'}</div>
+                      <div>位置：{locationText}</div>
+                      <div>坐标：{formatHighlightRanges(highlightRanges)}</div>
+                      <div>规则：{selectedRuleId}</div>
+                      <div>规则版本：{selectedRuleVersion}</div>
+                      <div>规则状态：{selectedRuleStatus}</div>
+                    </div>
+                  </details>
+                  <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                    <button type="button" onClick={handleCopyEvidence}>复制证据</button>
                   </div>
                   <div className="row" style={{ marginTop: 8, gap: 8 }}>
                     <button

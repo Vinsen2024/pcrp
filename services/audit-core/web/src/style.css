@@ -176,6 +176,7 @@ mark{background:#FEF08A;color:#7C2D12;padding:0 2px;border-radius:4px}
 @media (max-width: 900px){.risk-split-row{flex-wrap:wrap}}
 .scan-hit-list,.profile-list{display:flex;flex-direction:column;gap:8px}
 .scan-hit-item,.profile-item{border:1px solid var(--border);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:4px;background:#fff}
+.scan-hit-item.is-selected{border-color:#93C5FD;box-shadow:0 6px 16px rgba(59,130,246,.2)}
 .scan-hit-term{font-weight:700}
 .scan-hit-snippet{font-size:13px;background:#F8FAFC;border-radius:8px;padding:6px;color:#334155}
 .profile-item.is-machine{background:#F8FAFC}
