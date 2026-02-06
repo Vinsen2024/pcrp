@@ -1741,7 +1741,9 @@ export function NewReviewPage() {
   const [editingRiskTerm, setEditingRiskTerm] = useState('')
   const [editingRiskLevel, setEditingRiskLevel] = useState<RiskFactLevel>('MEDIUM')
   const [editingRiskNote, setEditingRiskNote] = useState('')
+  const [reviewHint, setReviewHint] = useState<string | null>(null)
   const dimensionRefs = useRef<Record<string, HTMLDivElement | null>>({})
+  const hitCardRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
   const bookIdFromQuery = query.get('bookId')
   const bookId = task?.isbn || bookIdFromQuery || ''
@@ -1886,10 +1888,20 @@ export function NewReviewPage() {
     try {
       const resp = await apiPost(`/api/machine-review/findings/${findingId}/feedback`, { status })
       const feedback = normalizeFeedbackFromResponse(resp, status)
-      setAssessmentHitStatusMap((prev) => ({
-        ...prev,
-        [key]: feedback.status,
-      }))
+      const nextStatusMap = { ...assessmentHitStatusMap, [key]: feedback.status }
+      setAssessmentHitStatusMap(nextStatusMap)
+      const orderedItems = contentHitRenderGroups.orderedItems
+      const currentIndex = orderedItems.findIndex((item) => item.hitKey === key)
+      const startIndex = currentIndex >= 0 ? currentIndex + 1 : 0
+      const nextItem = orderedItems.slice(startIndex).find((item) => !nextStatusMap[item.hitKey])
+      if (nextItem) {
+        setSelectedHitKey(nextItem.hitKey)
+        requestAnimationFrame(() => {
+          hitCardRefs.current[nextItem.renderKey]?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        })
+      } else {
+        setReviewHint('未处理已清零')
+      }
     } catch (error) {
       setAssessmentHitStatusMap((prev) => {
         const next = { ...prev }
@@ -1901,7 +1913,13 @@ export function NewReviewPage() {
     } finally {
       setAssessmentHitPendingMap((prev) => ({ ...prev, [key]: false }))
     }
-  }, [assessmentHitFindingIdMap, assessmentHitStatusMap])
+  }, [assessmentHitFindingIdMap, assessmentHitStatusMap, contentHitRenderGroups.orderedItems])
+
+  useEffect(() => {
+    if (!reviewHint) return undefined
+    const timer = window.setTimeout(() => setReviewHint(null), 2500)
+    return () => window.clearTimeout(timer)
+  }, [reviewHint])
 
   useEffect(() => {
     if (!platformEnabled) {
@@ -2090,6 +2108,30 @@ export function NewReviewPage() {
       }))
       .sort((a, b) => b.hits.length - a.hits.length)
   }, [assessmentHitStatusMap, contentHitsWithMeta])
+
+  const contentHitRenderGroups = useMemo(() => {
+    const counts = new Map<string, number>()
+    contentHitGroups.forEach((group) => {
+      group.hits.forEach(({ hit }) => {
+        const hitKey = toAssessmentHitIdentityKey(hit)
+        counts.set(hitKey, (counts.get(hitKey) || 0) + 1)
+      })
+    })
+    const usage = new Map<string, number>()
+    const groups = contentHitGroups.map((group) => ({
+      ...group,
+      items: group.hits.map((item) => {
+        const hitKey = toAssessmentHitIdentityKey(item.hit)
+        const seen = (usage.get(hitKey) || 0) + 1
+        usage.set(hitKey, seen)
+        const hasDup = (counts.get(hitKey) || 0) > 1
+        const renderKey = hasDup ? `${hitKey}#${seen}` : hitKey
+        return { ...item, hitKey, renderKey }
+      }),
+    }))
+    const orderedItems = groups.flatMap((group) => group.items.map((item) => ({ hitKey: item.hitKey, renderKey: item.renderKey })))
+    return { groups, orderedItems }
+  }, [contentHitGroups])
 
   const riskDimensionRows = useMemo(() => {
     const rows = RISK_DIMENSIONS.map((dimension) => ({ dimension, total: 0, unhandled: 0, confirmed: 0, falsePositive: 0 }))
@@ -2376,12 +2418,13 @@ export function NewReviewPage() {
         {ruleMetaErr && <div className="small page-error">{ruleMetaErr}</div>}
         {loadingRuleMeta && <div className="small">规则元信息加载中…</div>}
         <div className="assessment-summary softPanel">
-          <div className="assessment-summary-main">
-            <div className="summary-main">未确认 {reviewSummary.unhandled} / 共 {reviewSummary.total} 条</div>
-            <div className="summary-sub">已确认 {reviewSummary.confirmed} · 误报 {reviewSummary.falsePositive}</div>
-            <div className="summary-risk">风险等级分布：高 {reviewSummary.riskCounts.HIGH} · 中 {reviewSummary.riskCounts.MEDIUM} · 低 {reviewSummary.riskCounts.LOW}</div>
-            <div className="summary-note">统计口径：正文命中（不含策略信号）</div>
-          </div>
+            <div className="assessment-summary-main">
+              <div className="summary-main">未确认 {reviewSummary.unhandled} / 共 {reviewSummary.total} 条</div>
+              <div className="summary-sub">已确认 {reviewSummary.confirmed} · 误报 {reviewSummary.falsePositive}</div>
+              <div className="summary-risk">风险等级分布：高 {reviewSummary.riskCounts.HIGH} · 中 {reviewSummary.riskCounts.MEDIUM} · 低 {reviewSummary.riskCounts.LOW}</div>
+              <div className="summary-note">统计口径：正文命中（不含策略信号）</div>
+              {reviewHint && <div className="small muted">{reviewHint}</div>}
+            </div>
           <div className="assessment-summary-meta">
             <div className="summary-item">
               <div className="summary-label">整体风险</div>
@@ -2493,7 +2536,7 @@ export function NewReviewPage() {
               <div className="small">暂无正文命中。</div>
             ) : (
               <div className="hit-card-group-list">
-                {contentHitGroups.map((group) => (
+                {contentHitRenderGroups.groups.map((group) => (
                   <div
                     key={group.dimension}
                     className="hit-card-group"
@@ -2505,14 +2548,16 @@ export function NewReviewPage() {
                       {group.dimension} · 未处理 {group.unhandled} / 共 {group.hits.length}
                     </div>
                     <div className="hit-card-list">
-                      {group.hits.map(({ hit, ruleId, ruleMeta }) => {
-                        const hitKey = toAssessmentHitIdentityKey(hit)
+                      {group.items.map(({ hit, ruleId, ruleMeta, hitKey, renderKey }) => {
                         const hitStatus = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
                         const pending = assessmentHitPendingMap[hitKey] === true
                         const isSelected = selectedHitKey === hitKey
                         return (
                           <HitCard
-                            key={hitKey}
+                            key={renderKey}
+                            ref={(node) => {
+                              hitCardRefs.current[renderKey] = node
+                            }}
                             hit={hit}
                             ruleMetaStatus={ruleMeta?.status || null}
                             ruleMetaDeprecatedAt={ruleMeta?.deprecatedAt || null}

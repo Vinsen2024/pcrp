@@ -108,7 +108,7 @@ function renderRiskLabel(level: 'HIGH' | 'MEDIUM' | 'LOW') {
   return '低'
 }
 
-export function HitCard({
+export const HitCard = React.forwardRef<HTMLDivElement, HitCardProps>(({
   hit,
   ruleMetaStatus,
   ruleMetaDeprecatedAt,
@@ -120,7 +120,7 @@ export function HitCard({
   onConfirm,
   onFalsePositive,
   lockedUi,
-}: HitCardProps) {
+}, ref) => {
   const context = useMemo(() => resolveContextText(hit), [hit])
   const highlightRanges = useMemo(() => extractHighlightRanges(hit), [hit])
   const showHighlight = context.text && highlightRanges.length > 0 && context.canHighlight
@@ -134,6 +134,7 @@ export function HitCard({
 
   return (
     <div
+      ref={ref}
       className={`hit-card risk-${riskLevel.toLowerCase()} ${status === 'FALSE_POSITIVE' ? 'status-fp' : ''} ${isSelected ? 'is-selected' : ''}`}
       onClick={onSelect}
     >
@@ -218,4 +219,6 @@ export function HitCard({
       )}
     </div>
   )
-}
+})
+
+HitCard.displayName = 'HitCard'
