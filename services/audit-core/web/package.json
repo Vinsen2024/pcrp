@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "rimraf dist && vite build && node ../scripts/verify_assessment_build.mjs",
+    "build": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\" && vite build && node ../scripts/verify_assessment_build.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

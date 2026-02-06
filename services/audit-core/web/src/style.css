@@ -135,7 +135,7 @@ tr:hover td{background:#F7F8FA}
 .skeleton-line{height:12px;border-radius:8px;background:linear-gradient(90deg,#EEF2F7 25%,#F8FAFC 45%,#EEF2F7 65%);background-size:200% 100%;animation:skeleton 1.2s ease infinite}
 .skeleton-block{height:80px;border-radius:12px;background:linear-gradient(90deg,#EEF2F7 25%,#F8FAFC 45%,#EEF2F7 65%);background-size:200% 100%;animation:skeleton 1.2s ease infinite}
 @keyframes skeleton{0%{background-position:200% 0}100%{background-position:-200% 0}}
-mark{background:#FEF08A;color:#7C2D12;padding:0 2px;border-radius:4px}
+.hit-mark{background:#FEF08A;color:#7C2D12;padding:0 2px;border-radius:4px}
 .table-filter-bar{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
 .machine-review-layout{display:grid;grid-template-columns:minmax(240px,1fr) minmax(0,2.2fr);gap:var(--space-4)}
 .machine-review-panel{background:#F8FAFC;border:1px solid var(--border);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:12px}

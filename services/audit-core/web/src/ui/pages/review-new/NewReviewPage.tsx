@@ -9,6 +9,7 @@ import type {
   BookAssetRole,
   BookAssetType,
   NormalizedBbox,
+  MachineReviewScanHit,
   MachineReviewFeedback,
   MachineReviewFinding,
   RiskFact,
@@ -30,44 +31,7 @@ import {
 import { ASSESSMENT_SCAN_FIELDS } from './modules/assessmentScanFields'
 import { HitEvidencePanel } from './modules/hit/HitEvidencePanel'
 
-type ScanExplain = {
-  ruleId?: string | null
-  ruleName?: string | null
-  ruleType?: string | null
-  slop?: number | null
-  segmentIndex?: number | null
-  evidence?: Record<string, unknown> | null
-  listType?: 'WHITE' | 'BLACK'
-  matchedGroups?: Array<{ groupId: number; groupName: string; itemId?: number; reason?: string | null }>
-  configVersion?: string | null
-}
-
-type ScanHit = {
-  id?: string
-  type?: string
-  level?: string | null
-  category?: string
-  term?: string
-  termMain?: string
-  termCompanions?: string[]
-  snippet?: string
-  // Full segment text; span/highlights coordinates are relative to this text.
-  segmentText?: string
-  span?: { start?: number | null; end?: number | null }
-  chapter?: string | null
-  page?: string | null
-  paragraph?: string | null
-  field?: string | null
-  explain?: ScanExplain
-  location?: {
-    source?: string
-    field?: string | null
-    value?: string | null
-    chapter?: string | null
-    page?: string | null
-    paragraph?: string | null
-  }
-}
+type ScanHit = MachineReviewScanHit
 
 type ScanResult = {
   hits: ScanHit[]
@@ -231,6 +195,11 @@ function parseAnnotation(raw: AssetAnnotation): AnnotationPayload | null {
 
 function buildMetadataSegments(task: TaskItem | null) {
   if (!task?.book) return []
+  type MetadataSegment = {
+    field: (typeof ASSESSMENT_SCAN_FIELDS)[number]['key']
+    source: 'TEXT'
+    text: string
+  }
   return ASSESSMENT_SCAN_FIELDS
     .map(({ key }) => {
       const value = task.book?.[key]
@@ -241,7 +210,7 @@ function buildMetadataSegments(task: TaskItem | null) {
         text: String(value).trim(),
       }
     })
-    .filter((seg): seg is { field: string; source: 'TEXT'; text: string } => Boolean(seg))
+    .filter((seg): seg is MetadataSegment => Boolean(seg))
 }
 
 function getBookValue(book: Record<string, unknown>, keys: string[]) {
@@ -366,7 +335,9 @@ function getMatchedValue(hit: ScanHit) {
 function buildMetadataTooltip(hits: ScanHit[]) {
   return hits
     .map((hit) => {
-      const matchedBy = hit.explain?.matchedBy ? ` · ${hit.explain.matchedBy}` : ''
+      const explainRecord = hit.explain as Record<string, unknown> | null | undefined
+      const matchedByRaw = explainRecord?.matchedBy
+      const matchedBy = typeof matchedByRaw === 'string' && matchedByRaw ? ` · ${matchedByRaw}` : ''
       return `${hit.termMain || hit.term || '命中项'} · ${hit.level || 'MEDIUM'}${matchedBy}`
     })
     .join('\\n')
@@ -435,10 +406,16 @@ function normalizeKeyPart(value: unknown) {
   return String(value)
 }
 
+function getLocationMetaValue(location: ScanHit['location'], key: 'chapter' | 'page' | 'paragraph') {
+  const record = location as Record<string, unknown> | null | undefined
+  const value = record?.[key]
+  return typeof value === 'string' ? value : undefined
+}
+
 function toAssessmentHitIdentityKey(hit: ScanHit) {
-  const chapter = hit.chapter ?? hit.location?.chapter ?? ''
-  const page = hit.page ?? hit.location?.page ?? ''
-  const paragraph = hit.paragraph ?? hit.location?.paragraph ?? ''
+  const chapter = hit.chapter ?? getLocationMetaValue(hit.location, 'chapter') ?? ''
+  const page = hit.page ?? getLocationMetaValue(hit.location, 'page') ?? ''
+  const paragraph = hit.paragraph ?? getLocationMetaValue(hit.location, 'paragraph') ?? ''
   return [
     normalizeKeyPart(hit.category),
     normalizeKeyPart(hit.termMain || hit.term),
@@ -1370,7 +1347,7 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
   const handleDraft = useCallback(async () => {
     const built = buildPayload()
     if ('error' in built) {
-      setFormError(built.error)
+      setFormError(built.error ?? '裁决暂存失败')
       return
     }
     setSaving(true)
@@ -1391,7 +1368,7 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
   const handleSubmit = useCallback(async () => {
     const built = buildPayload()
     if ('error' in built) {
-      setFormError(built.error)
+      setFormError(built.error ?? '裁决提交失败')
       return
     }
     setSaving(true)
@@ -1414,7 +1391,7 @@ function DecisionDock({ taskId, task, onTaskChanged }: DecisionDockProps) {
   const handleRevise = useCallback(async () => {
     const built = buildPayload()
     if ('error' in built) {
-      setFormError(built.error)
+      setFormError(built.error ?? '裁决更新失败')
       return
     }
     setSaving(true)
@@ -2038,7 +2015,7 @@ export function NewReviewPage() {
       const rawDimension = hit.explain?.evidence?.dimension
       const dimension = typeof rawDimension === 'string' ? rawDimension.trim() : ''
       if (!dimension) return
-      const row = rowMap.get(dimension)
+      const row = rowMap.get(dimension as (typeof RISK_DIMENSIONS)[number])
       if (!row) return
       const status = getAssessmentHitStatus(toAssessmentHitIdentityKey(hit), assessmentHitStatusMap)
       row.total += 1
@@ -2140,14 +2117,14 @@ export function NewReviewPage() {
     return typeof url === 'string' && url.trim() ? url.trim() : ''
   }, [task?.book?.coverUrl])
   const coverUrls = useMemo(() => {
-    const urls = task?.book?.coverUrls
+    const urls = (task?.book as Record<string, unknown> | undefined)?.coverUrls
     if (Array.isArray(urls) && urls.length > 0) {
       return urls
         .map((item) => (typeof item === 'string' ? item.trim() : ''))
         .filter(Boolean)
     }
     return coverUrl ? [coverUrl] : []
-  }, [coverUrl, task?.book?.coverUrls])
+  }, [coverUrl, task?.book])
   const [coverIndex, setCoverIndex] = useState(0)
   const [coverViewerIndex, setCoverViewerIndex] = useState<number | null>(null)
   const mockContentAssets = useMemo(() => filterContentAssets(mockAssets), [mockAssets])
@@ -2202,7 +2179,11 @@ export function NewReviewPage() {
         termMain: hit.termMain || hit.term || '命中项',
         field: hit.field,
         matchedValue: getMatchedValue(hit),
-        matchedBy: hit.explain?.matchedBy ? String(hit.explain.matchedBy) : null,
+        matchedBy: (() => {
+          const explainRecord = hit.explain as Record<string, unknown> | null | undefined
+          const matchedByRaw = explainRecord?.matchedBy
+          return typeof matchedByRaw === 'string' ? matchedByRaw : null
+        })(),
       })),
     [metadataHits],
   )
@@ -2400,7 +2381,8 @@ export function NewReviewPage() {
                 const hitKey = toAssessmentHitIdentityKey(hit)
                 const hitStatus = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
                 const pending = assessmentHitPendingMap[hitKey] === true
-                const hitReasonCode = hit.explain?.evidence?.reasonCode
+                const rawReasonCode = hit.explain?.evidence?.reasonCode
+                const hitReasonCode = typeof rawReasonCode === 'string' ? rawReasonCode.trim() : ''
                 const isSelected = selectedHitKey === hitKey
                 return (
                   <div
@@ -2485,9 +2467,9 @@ export function NewReviewPage() {
               const hitDimension = typeof rawDimension === 'string' && rawDimension.trim()
                 ? rawDimension.trim()
                 : selectedHit.category || ''
-              const chapter = selectedLocation.chapter ?? selectedHit.chapter ?? ''
-              const page = selectedLocation.page ?? selectedHit.page ?? ''
-              const paragraph = selectedLocation.paragraph ?? selectedHit.paragraph ?? ''
+              const chapter = getLocationMetaValue(selectedHit.location, 'chapter')
+              const page = getLocationMetaValue(selectedHit.location, 'page')
+              const paragraph = getLocationMetaValue(selectedHit.location, 'paragraph')
               const locationText = [chapter && `章节 ${chapter}`, page && `页码 ${page}`, paragraph && `段落 ${paragraph}`].filter(Boolean).join(' / ') || '—'
               const selectedRuleId = selectedHitItem?.ruleId || '—'
               const selectedRuleVersion = selectedHitItem?.ruleMeta?.configVersion || '—'

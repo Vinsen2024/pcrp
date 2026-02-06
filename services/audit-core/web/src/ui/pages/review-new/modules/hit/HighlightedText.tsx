@@ -44,7 +44,7 @@ export function HighlightedText({ text, highlights, className }: HighlightedText
   return (
     <span className={className}>
       {parts.map((part) => (
-        part.highlight ? <mark key={part.key}>{part.text}</mark> : <span key={part.key}>{part.text}</span>
+        part.highlight ? <mark key={part.key} className="hit-mark">{part.text}</mark> : <span key={part.key}>{part.text}</span>
       ))}
     </span>
   )

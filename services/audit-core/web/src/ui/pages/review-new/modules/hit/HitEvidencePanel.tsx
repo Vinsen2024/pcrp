@@ -136,6 +136,7 @@ export function HitEvidencePanel({ hit, locationText, fieldText, ruleInfo, class
       dispatchToast('证据已复制到剪贴板', 'success')
     } catch {
       dispatchToast('复制失败，请手动复制', 'error')
+      window.alert('复制失败，请手动复制')
     }
   }
 
