@@ -2084,6 +2084,11 @@ export function NewReviewPage() {
     return { groups, orderedItems }
   }, [contentHitGroups])
 
+  const filteredHitGroups = useMemo(() => {
+    if (!selectedRiskDimension) return contentHitRenderGroups.groups
+    return contentHitRenderGroups.groups.filter((group) => group.dimension === selectedRiskDimension)
+  }, [contentHitRenderGroups.groups, selectedRiskDimension])
+
   const submitFindingFeedback = useCallback(async (
     hit: ScanHit,
     status: 'CONFIRMED' | 'FALSE_POSITIVE'
@@ -2557,46 +2562,50 @@ export function NewReviewPage() {
               <div className="small">暂无正文命中。</div>
             ) : (
               <div className="hit-card-group-list">
-                {contentHitRenderGroups.groups.map((group) => (
-                  <div
-                    key={group.dimension}
-                    className="hit-card-group"
-                    ref={(node) => {
-                      dimensionRefs.current[group.dimension] = node
-                    }}
-                  >
-                    <div className="hit-card-group-title">
-                      {group.dimension} · 未处理 {group.unhandled} / 共 {group.hits.length}
+                {filteredHitGroups.length === 0 && selectedRiskDimension ? (
+                  <div className="small muted">该敏感维度暂时没有命中</div>
+                ) : (
+                  filteredHitGroups.map((group) => (
+                    <div
+                      key={group.dimension}
+                      className="hit-card-group"
+                      ref={(node) => {
+                        dimensionRefs.current[group.dimension] = node
+                      }}
+                    >
+                      <div className="hit-card-group-title">
+                        {group.dimension} · 未处理 {group.unhandled} / 共 {group.hits.length}
+                      </div>
+                      <div className="hit-card-list">
+                        {group.items.map(({ hit, ruleId, ruleMeta, hitKey, renderKey }) => {
+                          const hitStatus = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
+                          const pending = assessmentHitPendingMap[hitKey] === true
+                          const isSelected = selectedHitKey === hitKey
+                          return (
+                            <HitCard
+                              key={renderKey}
+                              ref={(node) => {
+                                hitCardRefs.current[renderKey] = node
+                              }}
+                              className={focusedRenderKey === renderKey ? 'is-focused' : undefined}
+                              hit={hit}
+                              ruleMetaStatus={ruleMeta?.status || null}
+                              ruleMetaDeprecatedAt={ruleMeta?.deprecatedAt || null}
+                              status={hitStatus}
+                              pending={pending}
+                              riskLevel={riskLevelOfHit(hit, ruleMeta)}
+                              isSelected={isSelected}
+                              onSelect={() => setSelectedHitKey(hitKey)}
+                              onConfirm={() => submitFindingFeedback(hit, 'CONFIRMED')}
+                              onFalsePositive={() => submitFindingFeedback(hit, 'FALSE_POSITIVE')}
+                              lockedUi={LOCKED_UI as HitCardLockConfig}
+                            />
+                          )
+                        })}
+                      </div>
                     </div>
-                    <div className="hit-card-list">
-                      {group.items.map(({ hit, ruleId, ruleMeta, hitKey, renderKey }) => {
-                        const hitStatus = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
-                        const pending = assessmentHitPendingMap[hitKey] === true
-                        const isSelected = selectedHitKey === hitKey
-                        return (
-                          <HitCard
-                            key={renderKey}
-                            ref={(node) => {
-                              hitCardRefs.current[renderKey] = node
-                            }}
-                            className={focusedRenderKey === renderKey ? 'is-focused' : undefined}
-                            hit={hit}
-                            ruleMetaStatus={ruleMeta?.status || null}
-                            ruleMetaDeprecatedAt={ruleMeta?.deprecatedAt || null}
-                            status={hitStatus}
-                            pending={pending}
-                            riskLevel={riskLevelOfHit(hit, ruleMeta)}
-                            isSelected={isSelected}
-                            onSelect={() => setSelectedHitKey(hitKey)}
-                            onConfirm={() => submitFindingFeedback(hit, 'CONFIRMED')}
-                            onFalsePositive={() => submitFindingFeedback(hit, 'FALSE_POSITIVE')}
-                            lockedUi={LOCKED_UI as HitCardLockConfig}
-                          />
-                        )
-                      })}
-                    </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             )}
 

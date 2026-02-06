@@ -199,13 +199,17 @@ tr:hover td{background:#F7F8FA}
 .hit-card-group-list{display:flex;flex-direction:column;gap:16px}
 .hit-card-group{display:flex;flex-direction:column;gap:8px}
 .hit-card-group-title{font-size:13px;color:var(--muted)}
-.hit-card-list{display:flex;flex-direction:column;gap:12px}
+.hit-card-list{display:flex;gap:12px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x proximity}
+.hit-card-list > .hit-card{min-width:320px;scroll-snap-align:start}
 .hit-card{border:1px solid var(--border);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;background:#fff;transition:border-color .2s ease,box-shadow .2s ease}
 .hit-card.risk-high{box-shadow:0 6px 16px rgba(239,68,68,.18)}
 .hit-card.risk-medium{box-shadow:0 6px 16px rgba(234,179,8,.18)}
 .hit-card.risk-low{box-shadow:0 6px 16px rgba(59,130,246,.16)}
 .hit-card.status-fp{box-shadow:0 6px 16px rgba(100,116,139,.2)}
-.hit-card.is-selected{border-color:#2563eb}
+.hit-card.is-selected.risk-high{border-color:#b91c1c}
+.hit-card.is-selected.risk-medium{border-color:#b45309}
+.hit-card.is-selected.risk-low{border-color:#1d4ed8}
+.hit-card.is-selected.status-fp{border-color:#475569}
 .hit-card.is-focused{outline:2px solid rgba(37,99,235,.35);outline-offset:2px}
 .hit-card-term{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-weight:600}
 .hit-card-term-label{font-size:12px;color:var(--muted)}
