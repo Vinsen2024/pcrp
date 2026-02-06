@@ -462,9 +462,21 @@ function dispatchToast(message: string, variant: 'success' | 'error' | 'info' = 
   window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }))
 }
 
-function truncateText(text: string, limit = 800) {
+function truncateText(text: string, limit = 1000) {
   if (text.length <= limit) return text
   return `${text.slice(0, limit)}…`
+}
+
+function getHitDimension(hit: ScanHit) {
+  const raw = hit.explain?.evidence?.dimension
+  if (typeof raw === 'string' && raw.trim()) return raw.trim()
+  return hit.category || ''
+}
+
+function getHitReasonCode(hit: ScanHit) {
+  const raw = hit.explain?.evidence?.reasonCode
+  if (typeof raw === 'string' && raw.trim()) return raw.trim()
+  return ''
 }
 
 function extractHighlightRanges(hit: ScanHit): HighlightRange[] {
@@ -486,6 +498,17 @@ function extractHighlightRanges(hit: ScanHit): HighlightRange[] {
     })
   })
   return ranges
+}
+
+function resolveContextText(hit: ScanHit): { text: string; canHighlight: boolean; reason?: string } {
+  const fullText = (hit as ScanHit & { segmentText?: string }).segmentText
+  if (typeof fullText === 'string' && fullText.trim()) {
+    return { text: fullText, canHighlight: true }
+  }
+  if (hit.snippet) {
+    return { text: hit.snippet, canHighlight: false, reason: '坐标基准未知，已降级纯文本' }
+  }
+  return { text: '', canHighlight: false }
 }
 
 function formatHighlightRanges(ranges: HighlightRange[]) {
@@ -2491,10 +2514,11 @@ export function NewReviewPage() {
                 ? selectedHit.termCompanions[0]
                 : ''
               const selectedLocation = selectedHit.location || {}
-              const selectedReasonCode = selectedHit.explain?.evidence?.reasonCode
-              const selectedEvidenceDimension = selectedHit.explain?.evidence?.dimension
+              const selectedReasonCode = getHitReasonCode(selectedHit)
+              const selectedEvidenceDimension = getHitDimension(selectedHit)
               const highlightRanges = extractHighlightRanges(selectedHit)
-              const contextText = selectedHit.snippet || ''
+              const context = resolveContextText(selectedHit)
+              const contextText = context.text
               const chapter = selectedLocation.chapter ?? selectedHit.chapter ?? ''
               const page = selectedLocation.page ?? selectedHit.page ?? ''
               const paragraph = selectedLocation.paragraph ?? selectedHit.paragraph ?? ''
@@ -2502,13 +2526,13 @@ export function NewReviewPage() {
               const selectedRuleId = selectedHitItem?.ruleId || '—'
               const selectedRuleVersion = selectedHitItem?.ruleMeta?.configVersion || '—'
               const selectedRuleStatus = selectedHitItem?.ruleMeta?.status ? formatRuleStatus(selectedHitItem?.ruleMeta?.status) : '—'
-              const showHighlight = contextText && highlightRanges.length > 0
+              const showHighlight = contextText && highlightRanges.length > 0 && context.canHighlight
               const handleCopyEvidence = async () => {
                 try {
                   const payload = buildEvidenceCopyText({
                     term: selectedHit.termMain || selectedHit.term || '—',
-                    dimension: String(selectedHit.category || '—'),
-                    reasonCode: typeof selectedReasonCode === 'string' ? selectedReasonCode : '—',
+                    dimension: selectedEvidenceDimension || '—',
+                    reasonCode: selectedReasonCode || '—',
                     field: selectedHit.field || selectedLocation.field || '—',
                     locationText,
                     context: truncateText(contextText || '—'),
@@ -2549,14 +2573,14 @@ export function NewReviewPage() {
                   </div>
                   {!showHighlight && contextText && (
                     <div className="small muted" style={{ marginTop: 6 }}>
-                      缺少定位坐标，已降级为纯文本展示（请补齐命中坐标字段）。
+                      {context.reason || '坐标基准未知，已降级纯文本'}
                     </div>
                   )}
                   <details style={{ marginTop: 8 }}>
                     <summary className="small muted">证据</summary>
                     <div className="small" style={{ marginTop: 6, display: 'grid', gap: 4 }}>
                       <div>命中词：{selectedHit.termMain || selectedHit.term || '—'}</div>
-                      <div>维度：{selectedHit.category || '—'}</div>
+                      <div>维度：{selectedEvidenceDimension || '—'}</div>
                       <div>解释码：{selectedReasonCode || '—'}</div>
                       <div>字段：{selectedHit.field || selectedLocation.field || '—'}</div>
                       <div>位置：{locationText}</div>
