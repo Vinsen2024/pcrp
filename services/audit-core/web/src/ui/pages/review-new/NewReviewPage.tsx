@@ -22,7 +22,6 @@ import type {
 import { resolveAssetUrl } from '../review/utils'
 import type { RedactRow } from '../review/types'
 import { parsePages } from '../../../utils/parsePages'
-import RiskProfileModule from './modules/RiskProfileModule'
 import {
   filterHitsByDimensionReasonStatus,
   type MachineReviewStatusFilter,
@@ -1974,6 +1973,18 @@ export function NewReviewPage() {
 
   const nonMatrixProfileHits = useMemo(() => nonMatrixTextHits.map(({ hit }) => hit as RiskProfileHit), [nonMatrixTextHits])
 
+  const profileBaseHits = useMemo(
+    () =>
+      filterHitsByDimensionReasonStatus(
+        nonMatrixProfileHits,
+        assessmentHitStatusMap,
+        selectedRiskDimension,
+        null,
+        assessmentStatusFilter,
+      ),
+    [assessmentHitStatusMap, assessmentStatusFilter, nonMatrixProfileHits, selectedRiskDimension],
+  )
+
   const filteredProfileHits = useMemo(
     () =>
       filterHitsByDimensionReasonStatus(
@@ -1986,6 +1997,11 @@ export function NewReviewPage() {
     [assessmentHitStatusMap, assessmentStatusFilter, nonMatrixProfileHits, selectedReasonCode, selectedRiskDimension],
   )
 
+  const profileBaseHitKeySet = useMemo(
+    () => new Set(profileBaseHits.map((hit) => toAssessmentHitIdentityKey(hit as ScanHit))),
+    [profileBaseHits],
+  )
+
   const filteredProfileHitKeySet = useMemo(
     () => new Set(filteredProfileHits.map((hit) => toAssessmentHitIdentityKey(hit as ScanHit))),
     [filteredProfileHits],
@@ -1995,6 +2011,43 @@ export function NewReviewPage() {
     () => nonMatrixTextHits.filter(({ hit }) => filteredProfileHitKeySet.has(toAssessmentHitIdentityKey(hit))),
     [filteredProfileHitKeySet, nonMatrixTextHits],
   )
+
+  const profileBaseNonMatrixTextHits = useMemo(
+    () => nonMatrixTextHits.filter(({ hit }) => profileBaseHitKeySet.has(toAssessmentHitIdentityKey(hit))),
+    [nonMatrixTextHits, profileBaseHitKeySet],
+  )
+
+  const riskDimensionRows = useMemo(() => {
+    const rows = RISK_DIMENSIONS.map((dimension) => ({ dimension, total: 0, unhandled: 0, confirmed: 0, falsePositive: 0 }))
+    const rowMap = new Map(rows.map((row) => [row.dimension, row]))
+    nonMatrixTextHits.forEach(({ hit }) => {
+      const rawDimension = hit.explain?.evidence?.dimension
+      const dimension = typeof rawDimension === 'string' ? rawDimension.trim() : ''
+      if (!dimension) return
+      const row = rowMap.get(dimension)
+      if (!row) return
+      const status = getAssessmentHitStatus(toAssessmentHitIdentityKey(hit), assessmentHitStatusMap)
+      row.total += 1
+      if (status === 'UNHANDLED') row.unhandled += 1
+      if (status === 'CONFIRMED') row.confirmed += 1
+      if (status === 'FALSE_POSITIVE') row.falsePositive += 1
+    })
+    return rows
+  }, [assessmentHitStatusMap, nonMatrixTextHits])
+
+  const reasonCodeOptions = useMemo(() => {
+    const countMap = new Map<string, number>()
+    profileBaseHits.forEach((hit) => {
+      const rawReasonCode = hit.explain?.evidence?.reasonCode
+      if (typeof rawReasonCode !== 'string') return
+      const reasonCode = rawReasonCode.trim()
+      if (!reasonCode) return
+      countMap.set(reasonCode, (countMap.get(reasonCode) || 0) + 1)
+    })
+    return Array.from(countMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([value, count]) => ({ value, count }))
+  }, [profileBaseHits])
 
   const selectedHitItem = useMemo(
     () => filteredNonMatrixTextHits.find(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey) || null,
@@ -2185,22 +2238,39 @@ export function NewReviewPage() {
     await reloadAll()
   }, [reloadAll])
 
+  const statusFilterLabel: Record<MachineReviewStatusFilter, string> = {
+    ALL: '全部',
+    UNHANDLED: '未处理',
+    CONFIRMED: '已确认',
+    FALSE_POSITIVE: '误报',
+  }
+
+  const statusPills = [
+    { key: 'UNHANDLED' as const, label: '未处理', count: riskDimensionRows.reduce((sum, row) => sum + row.unhandled, 0) },
+    { key: 'CONFIRMED' as const, label: '已确认', count: riskDimensionRows.reduce((sum, row) => sum + row.confirmed, 0) },
+    { key: 'FALSE_POSITIVE' as const, label: '误报', count: riskDimensionRows.reduce((sum, row) => sum + row.falsePositive, 0) },
+    { key: 'ALL' as const, label: '全部', count: riskDimensionRows.reduce((sum, row) => sum + row.total, 0) },
+  ]
+
   const renderRiskSections = () => (
     <>
-      <RiskProfileModule
-        hits={nonMatrixProfileHits}
-        statusMap={assessmentHitStatusMap}
-        dimensions={RISK_DIMENSIONS}
-        selectedDimension={selectedRiskDimension}
-        setSelectedDimension={setSelectedRiskDimension}
-        selectedReasonCode={selectedReasonCode}
-        setSelectedReasonCode={setSelectedReasonCode}
-        statusFilter={assessmentStatusFilter}
-        setStatusFilter={setAssessmentStatusFilter}
-      />
-
       <section className="review-section">
-        <div className="section-title">敏感词命中（ScanResult.hits）</div>
+        <div className="section-title">风险评估（非 Matrix）</div>
+        <div className="row" style={{ gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+          {statusPills.map((pill) => {
+            const active = assessmentStatusFilter === pill.key
+            return (
+              <button
+                key={pill.key}
+                className={`pill ${active ? 'active' : ''}`}
+                style={{ background: active ? '#dbeafe' : undefined, borderColor: active ? '#2563eb' : undefined }}
+                onClick={() => setAssessmentStatusFilter(pill.key)}
+              >
+                {pill.label} {pill.count}
+              </button>
+            )
+          })}
+        </div>
         {scanErr && <div className="small page-error">{scanErr}</div>}
         {ruleMetaErr && <div className="small page-error">{ruleMetaErr}</div>}
         {loadingRuleMeta && <div className="small">规则元信息加载中…</div>}
@@ -2215,136 +2285,193 @@ export function NewReviewPage() {
           </div>
         )}
 
-        {selectedHit && (() => {
-          const selectedVariant = Array.isArray(selectedHit.termCompanions) && selectedHit.termCompanions.length > 0
-            ? selectedHit.termCompanions[0]
-            : ''
-          const selectedLocation = selectedHit.location || {}
-          const selectedReasonCode = selectedHit.explain?.evidence?.reasonCode
-          const selectedEvidenceDimension = selectedHit.explain?.evidence?.dimension
-          const chapter = selectedLocation.chapter ?? selectedHit.chapter ?? ''
-          const page = selectedLocation.page ?? selectedHit.page ?? ''
-          const paragraph = selectedLocation.paragraph ?? selectedHit.paragraph ?? ''
-          return (
-            <div className="card" style={{ marginBottom: 10 }}>
-              <div className="section-title">命中详情</div>
-              <div className="small" style={{ marginTop: 6 }}>维度：{selectedHit.category || '—'}</div>
-              <div className="small" style={{ marginTop: 4 }}>
-                命中项：{selectedHit.termMain || selectedHit.term || '—'}{selectedVariant ? ` · 变体：${selectedVariant}` : ''}
-              </div>
-              <div className="small" style={{ marginTop: 4 }}>
-                来源：{selectedLocation.source || '—'} · 字段：{selectedHit.field || selectedLocation.field || '—'}
-              </div>
-              <div className="small" style={{ marginTop: 4 }}>
-                位置：{[chapter && `章节 ${chapter}`, page && `页码 ${page}`, paragraph && `段落 ${paragraph}`].filter(Boolean).join(' / ') || '—'}
-              </div>
-              <div className="small" style={{ marginTop: 4 }}>等级：{selectedHit.level || '—'}</div>
-              <div className="small" style={{ marginTop: 4 }}>解释码：{selectedReasonCode || '未标注'}</div>
-              {selectedEvidenceDimension && <div className="small" style={{ marginTop: 4 }}>证据维度：{selectedEvidenceDimension}</div>}
-              <div className="small" style={{ marginTop: 4 }}>状态：{selectedHitStatus === 'UNHANDLED' ? '未处理' : selectedHitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
-              <div className="softPanel" style={{ marginTop: 8, maxHeight: 140, overflow: 'auto' }}>
-                <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{selectedHit.snippet || '暂无上下文'}</div>
-              </div>
-              <div className="row" style={{ marginTop: 8, gap: 8 }}>
-                <button
-                  disabled={selectedHitPending || selectedHitStatus === 'CONFIRMED'}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    submitFindingFeedback(selectedHit, 'CONFIRMED')
-                  }}
-                >{selectedHitPending ? '提交中…' : selectedHitStatus === 'FALSE_POSITIVE' ? '改回确认' : '确认'}</button>
-                <button
-                  disabled={selectedHitPending || selectedHitStatus === 'FALSE_POSITIVE'}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    submitFindingFeedback(selectedHit, 'FALSE_POSITIVE')
-                  }}
-                >{selectedHitPending ? '提交中…' : selectedHitStatus === 'CONFIRMED' ? '改回误报' : '误报'}</button>
-              </div>
+        <div className="row" style={{ gap: 12, alignItems: 'stretch', flexWrap: 'wrap' }}>
+          <div className="softPanel" style={{ flex: '1 1 300px', maxWidth: 360 }}>
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+              <div className="small">维度导航</div>
+              {selectedRiskDimension && <button onClick={() => setSelectedRiskDimension(null)}>清除维度</button>}
             </div>
-          )
-        })()}
+            <div style={{ display: 'grid', gap: 6 }}>
+              {riskDimensionRows.map((row) => {
+                const active = selectedRiskDimension === row.dimension
+                const hasUnhandled = row.unhandled > 0
+                return (
+                  <button
+                    key={row.dimension}
+                    className="row"
+                    style={{
+                      justifyContent: 'space-between',
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: `1px solid ${active ? '#2563eb' : '#e2e8f0'}`,
+                      background: active ? '#eff6ff' : '#fff',
+                      fontWeight: hasUnhandled ? 600 : 400,
+                      opacity: row.total === 0 ? 0.55 : 1,
+                    }}
+                    onClick={() => {
+                      const next = active ? null : row.dimension
+                      setSelectedRiskDimension(next)
+                      if (next) setAssessmentStatusFilter('UNHANDLED')
+                    }}
+                  >
+                    <span>{hasUnhandled ? '● ' : ''}{row.dimension}</span>
+                    <span className="small muted">{row.unhandled}/{row.total}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
 
-        <div className="scan-hit-list">
-          {assessmentFeedbackErr && <div className="small page-error">{assessmentFeedbackErr}</div>}
-          {filteredNonMatrixTextHits.map(({ hit, ruleId, ruleMeta }, index) => {
-            const displayTerm = hit.term || hit.termMain || '命中项'
-            const ruleStatusDeprecated = ruleMeta?.status === 'DEPRECATED'
-            const hitKey = toAssessmentHitIdentityKey(hit)
-            const hitStatus = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
-            const pending = assessmentHitPendingMap[hitKey] === true
-            const hitReasonCode = hit.explain?.evidence?.reasonCode
-            const isSelected = selectedHitKey === hitKey
-            return (
-              <div
-                key={`${ruleId || displayTerm}-${index}`}
-                className={`scan-hit-item ${ruleStatusDeprecated ? 'is-deprecated' : ''}`}
-                style={{
-                  cursor: 'pointer',
-                  borderColor: isSelected ? '#2563eb' : undefined,
-                  background: isSelected ? '#eff6ff' : undefined,
-                }}
-                onClick={() => setSelectedHitKey(hitKey)}
-              >
-                <div className="scan-hit-header">
-                  <div className="scan-hit-title">
-                    <span>{displayTerm}</span>
-                    {hit.level && <span className={`scan-hit-level level-${String(hit.level).toLowerCase()}`}>{hit.level}</span>}
-                    {isListSignal(hit) && <span className="scan-hit-badge">LIST</span>}
-                  </div>
-                  <div className="small muted">{hit.field || 'unknown field'}</div>
-                </div>
-                {ruleStatusDeprecated && (
-                  <div className="small" style={{ color: '#b45309', marginTop: 4 }}>
-                    ⚠️ 该敏感元素已于 {formatDate(ruleMeta?.deprecatedAt)} 停用
-                  </div>
-                )}
-                {ruleMeta?.configVersion && (
-                  <div className="small muted" style={{ marginTop: 4 }}>
-                    规则版本：{ruleMeta.configVersion} · 发布时间：{formatDateTime(ruleMeta.publishedAt)}
-                  </div>
-                )}
-                {hit.snippet && <div className="scan-hit-snippet">{hit.snippet}</div>}
-                {hitReasonCode && <div className="small muted" style={{ marginTop: 4 }}>解释码：{hitReasonCode}</div>}
-                <div className="small" style={{ marginTop: 4 }}>状态：{hitStatus === 'UNHANDLED' ? '未处理' : hitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
-                <div className="row" style={{ marginTop: 6, gap: 8 }}>
-                  <button
-                    disabled={pending || hitStatus === 'CONFIRMED'}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      submitFindingFeedback(hit, 'CONFIRMED')
+          <div style={{ flex: '2 1 560px', minWidth: 320 }}>
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+              <div className="section-title" style={{ marginBottom: 0 }}>
+                命中列表（{selectedRiskDimension || '全部'} · {statusFilterLabel[assessmentStatusFilter]}）
+              </div>
+              <div className="small muted">显示 {filteredNonMatrixTextHits.length} / 基集 {profileBaseNonMatrixTextHits.length}</div>
+            </div>
+            {selectedRiskDimension && (
+              <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 8 }}>
+                <div className="small">解释码</div>
+                <select value={selectedReasonCode || ''} onChange={(event) => setSelectedReasonCode(event.target.value || null)}>
+                  <option value="">全部解释码</option>
+                  {reasonCodeOptions.map((option) => (
+                    <option key={option.value} value={option.value}>{option.value} ({option.count})</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {assessmentFeedbackErr && <div className="small page-error">{assessmentFeedbackErr}</div>}
+            <div className="scan-hit-list softPanel" style={{ maxHeight: 320, overflow: 'auto' }}>
+              {filteredNonMatrixTextHits.map(({ hit, ruleId, ruleMeta }, index) => {
+                const displayTerm = hit.term || hit.termMain || '命中项'
+                const ruleStatusDeprecated = ruleMeta?.status === 'DEPRECATED'
+                const hitKey = toAssessmentHitIdentityKey(hit)
+                const hitStatus = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
+                const pending = assessmentHitPendingMap[hitKey] === true
+                const hitReasonCode = hit.explain?.evidence?.reasonCode
+                const isSelected = selectedHitKey === hitKey
+                return (
+                  <div
+                    key={`${ruleId || displayTerm}-${index}`}
+                    className={`scan-hit-item ${ruleStatusDeprecated ? 'is-deprecated' : ''}`}
+                    style={{
+                      cursor: 'pointer',
+                      borderColor: isSelected ? '#2563eb' : undefined,
+                      background: isSelected ? '#eff6ff' : undefined,
                     }}
-                  >{pending ? '提交中…' : hitStatus === 'FALSE_POSITIVE' ? '改回确认' : '确认'}</button>
-                  <button
-                    disabled={pending || hitStatus === 'FALSE_POSITIVE'}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      submitFindingFeedback(hit, 'FALSE_POSITIVE')
-                    }}
-                  >{pending ? '提交中…' : hitStatus === 'CONFIRMED' ? '改回误报' : '误报'}</button>
-                </div>
-                <details className="scan-hit-details">
-                  <summary>查看结构化解释</summary>
-                  <div className="scan-hit-meta">
-                    <div className="scan-hit-meta-row">
-                      <span className="meta-label">ruleId</span>
-                      <span className="meta-value">{ruleId || '—'}</span>
+                    onClick={() => setSelectedHitKey(hitKey)}
+                  >
+                    <div className="scan-hit-header">
+                      <div className="scan-hit-title">
+                        <span>{displayTerm}</span>
+                        {hit.level && <span className={`scan-hit-level level-${String(hit.level).toLowerCase()}`}>{hit.level}</span>}
+                        {isListSignal(hit) && <span className="scan-hit-badge">LIST</span>}
+                      </div>
+                      <div className="small muted">{hit.field || 'unknown field'}</div>
                     </div>
-                    {ruleMeta && (
-                      <div className="scan-hit-meta-row">
-                        <span className="meta-label">当前状态</span>
-                        <span className="meta-value">{formatRuleStatus(ruleMeta.status)}</span>
+                    {ruleStatusDeprecated && (
+                      <div className="small" style={{ color: '#b45309', marginTop: 4 }}>
+                        ⚠️ 该敏感元素已于 {formatDate(ruleMeta?.deprecatedAt)} 停用
                       </div>
                     )}
+                    {ruleMeta?.configVersion && (
+                      <div className="small muted" style={{ marginTop: 4 }}>
+                        规则版本：{ruleMeta.configVersion} · 发布时间：{formatDateTime(ruleMeta.publishedAt)}
+                      </div>
+                    )}
+                    {hit.snippet && <div className="scan-hit-snippet">{hit.snippet}</div>}
+                    {hitReasonCode && <div className="small muted" style={{ marginTop: 4 }}>解释码：{hitReasonCode}</div>}
+                    <div className="small" style={{ marginTop: 4 }}>状态：{hitStatus === 'UNHANDLED' ? '未处理' : hitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
+                    <div className="row" style={{ marginTop: 6, gap: 8 }}>
+                      <button
+                        disabled={pending || hitStatus === 'CONFIRMED'}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          submitFindingFeedback(hit, 'CONFIRMED')
+                        }}
+                      >{pending ? '提交中…' : hitStatus === 'FALSE_POSITIVE' ? '改回确认' : '确认'}</button>
+                      <button
+                        disabled={pending || hitStatus === 'FALSE_POSITIVE'}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          submitFindingFeedback(hit, 'FALSE_POSITIVE')
+                        }}
+                      >{pending ? '提交中…' : hitStatus === 'CONFIRMED' ? '改回误报' : '误报'}</button>
+                    </div>
+                    <details className="scan-hit-details">
+                      <summary>查看结构化解释</summary>
+                      <div className="scan-hit-meta">
+                        <div className="scan-hit-meta-row">
+                          <span className="meta-label">ruleId</span>
+                          <span className="meta-value">{ruleId || '—'}</span>
+                        </div>
+                        {ruleMeta && (
+                          <div className="scan-hit-meta-row">
+                            <span className="meta-label">当前状态</span>
+                            <span className="meta-value">{formatRuleStatus(ruleMeta.status)}</span>
+                          </div>
+                        )}
+                      </div>
+                      {hit.explain && (
+                        <pre className="decision-history-json">{JSON.stringify(hit.explain, null, 2)}</pre>
+                      )}
+                    </details>
                   </div>
-                  {hit.explain && (
-                    <pre className="decision-history-json">{JSON.stringify(hit.explain, null, 2)}</pre>
-                  )}
-                </details>
-              </div>
-            )
-          })}
-          {filteredNonMatrixTextHits.length === 0 && <div className="small">暂无敏感词命中。</div>}
+                )
+              })}
+              {filteredNonMatrixTextHits.length === 0 && <div className="small">暂无敏感词命中。</div>}
+            </div>
+
+            {selectedHit && (() => {
+              const selectedVariant = Array.isArray(selectedHit.termCompanions) && selectedHit.termCompanions.length > 0
+                ? selectedHit.termCompanions[0]
+                : ''
+              const selectedLocation = selectedHit.location || {}
+              const selectedReasonCode = selectedHit.explain?.evidence?.reasonCode
+              const selectedEvidenceDimension = selectedHit.explain?.evidence?.dimension
+              const chapter = selectedLocation.chapter ?? selectedHit.chapter ?? ''
+              const page = selectedLocation.page ?? selectedHit.page ?? ''
+              const paragraph = selectedLocation.paragraph ?? selectedHit.paragraph ?? ''
+              return (
+                <div className="card" style={{ marginTop: 10 }}>
+                  <div className="section-title">命中详情</div>
+                  <div className="small" style={{ marginTop: 6 }}>维度：{selectedHit.category || '—'}</div>
+                  <div className="small" style={{ marginTop: 4 }}>
+                    命中项：{selectedHit.termMain || selectedHit.term || '—'}{selectedVariant ? ` · 变体：${selectedVariant}` : ''}
+                  </div>
+                  <div className="small" style={{ marginTop: 4 }}>
+                    来源：{selectedLocation.source || '—'} · 字段：{selectedHit.field || selectedLocation.field || '—'}
+                  </div>
+                  <div className="small" style={{ marginTop: 4 }}>
+                    位置：{[chapter && `章节 ${chapter}`, page && `页码 ${page}`, paragraph && `段落 ${paragraph}`].filter(Boolean).join(' / ') || '—'}
+                  </div>
+                  <div className="small" style={{ marginTop: 4 }}>等级：{selectedHit.level || '—'}</div>
+                  <div className="small" style={{ marginTop: 4 }}>解释码：{selectedReasonCode || '未标注'}</div>
+                  {selectedEvidenceDimension && <div className="small" style={{ marginTop: 4 }}>证据维度：{selectedEvidenceDimension}</div>}
+                  <div className="small" style={{ marginTop: 4 }}>状态：{selectedHitStatus === 'UNHANDLED' ? '未处理' : selectedHitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
+                  <div className="softPanel" style={{ marginTop: 8, maxHeight: 140, overflow: 'auto' }}>
+                    <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{selectedHit.snippet || '暂无上下文'}</div>
+                  </div>
+                  <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                    <button
+                      disabled={selectedHitPending || selectedHitStatus === 'CONFIRMED'}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        submitFindingFeedback(selectedHit, 'CONFIRMED')
+                      }}
+                    >{selectedHitPending ? '提交中…' : selectedHitStatus === 'FALSE_POSITIVE' ? '改回确认' : '确认'}</button>
+                    <button
+                      disabled={selectedHitPending || selectedHitStatus === 'FALSE_POSITIVE'}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        submitFindingFeedback(selectedHit, 'FALSE_POSITIVE')
+                      }}
+                    >{selectedHitPending ? '提交中…' : selectedHitStatus === 'CONFIRMED' ? '改回误报' : '误报'}</button>
+                  </div>
+                </div>
+              )
+            })()}
+          </div>
         </div>
       </section>
 
