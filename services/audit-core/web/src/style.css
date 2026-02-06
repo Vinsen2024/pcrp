@@ -206,6 +206,7 @@ tr:hover td{background:#F7F8FA}
 .hit-card.risk-low{box-shadow:0 6px 16px rgba(59,130,246,.16)}
 .hit-card.status-fp{box-shadow:0 6px 16px rgba(100,116,139,.2)}
 .hit-card.is-selected{border-color:#2563eb}
+.hit-card.is-focused{outline:2px solid rgba(37,99,235,.35);outline-offset:2px}
 .hit-card-term{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-weight:600}
 .hit-card-term-label{font-size:12px;color:var(--muted)}
 .hit-card-term-value{font-size:14px}

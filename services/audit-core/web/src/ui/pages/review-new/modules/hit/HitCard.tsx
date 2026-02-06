@@ -18,6 +18,7 @@ type HitCardProps = {
   pending: boolean
   riskLevel: 'HIGH' | 'MEDIUM' | 'LOW'
   isSelected: boolean
+  className?: string
   onSelect: () => void
   onConfirm: () => void
   onFalsePositive: () => void
@@ -116,6 +117,7 @@ export const HitCard = React.forwardRef<HTMLDivElement, HitCardProps>(({
   pending,
   riskLevel,
   isSelected,
+  className,
   onSelect,
   onConfirm,
   onFalsePositive,
@@ -135,7 +137,7 @@ export const HitCard = React.forwardRef<HTMLDivElement, HitCardProps>(({
   return (
     <div
       ref={ref}
-      className={`hit-card risk-${riskLevel.toLowerCase()} ${status === 'FALSE_POSITIVE' ? 'status-fp' : ''} ${isSelected ? 'is-selected' : ''}`}
+      className={`hit-card risk-${riskLevel.toLowerCase()} ${status === 'FALSE_POSITIVE' ? 'status-fp' : ''} ${isSelected ? 'is-selected' : ''} ${className || ''}`}
       onClick={onSelect}
     >
       <div className="hit-card-term">

@@ -1742,6 +1742,7 @@ export function NewReviewPage() {
   const [editingRiskLevel, setEditingRiskLevel] = useState<RiskFactLevel>('MEDIUM')
   const [editingRiskNote, setEditingRiskNote] = useState('')
   const [reviewHint, setReviewHint] = useState<string | null>(null)
+  const [focusedRenderKey, setFocusedRenderKey] = useState<string | null>(null)
   const dimensionRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const hitCardRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
@@ -1893,11 +1894,16 @@ export function NewReviewPage() {
       const orderedItems = contentHitRenderGroups.orderedItems
       const currentIndex = orderedItems.findIndex((item) => item.hitKey === key)
       const startIndex = currentIndex >= 0 ? currentIndex + 1 : 0
-      const nextItem = orderedItems.slice(startIndex).find((item) => !nextStatusMap[item.hitKey])
+      const nextItem = orderedItems.slice(startIndex).find((item) => {
+        const isUnhandled = !nextStatusMap[item.hitKey]
+        const isPending = assessmentHitPendingMap[item.hitKey] === true
+        return isUnhandled && !isPending
+      })
       if (nextItem) {
         setSelectedHitKey(nextItem.hitKey)
         requestAnimationFrame(() => {
           hitCardRefs.current[nextItem.renderKey]?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          setFocusedRenderKey(nextItem.renderKey)
         })
       } else {
         setReviewHint('未处理已清零')
@@ -1913,13 +1919,19 @@ export function NewReviewPage() {
     } finally {
       setAssessmentHitPendingMap((prev) => ({ ...prev, [key]: false }))
     }
-  }, [assessmentHitFindingIdMap, assessmentHitStatusMap, contentHitRenderGroups.orderedItems])
+  }, [assessmentHitFindingIdMap, assessmentHitPendingMap, assessmentHitStatusMap, contentHitRenderGroups.orderedItems])
 
   useEffect(() => {
     if (!reviewHint) return undefined
     const timer = window.setTimeout(() => setReviewHint(null), 2500)
     return () => window.clearTimeout(timer)
   }, [reviewHint])
+
+  useEffect(() => {
+    if (!focusedRenderKey) return undefined
+    const timer = window.setTimeout(() => setFocusedRenderKey(null), 500)
+    return () => window.clearTimeout(timer)
+  }, [focusedRenderKey])
 
   useEffect(() => {
     if (!platformEnabled) {
@@ -2558,6 +2570,7 @@ export function NewReviewPage() {
                             ref={(node) => {
                               hitCardRefs.current[renderKey] = node
                             }}
+                            className={focusedRenderKey === renderKey ? 'is-focused' : undefined}
                             hit={hit}
                             ruleMetaStatus={ruleMeta?.status || null}
                             ruleMetaDeprecatedAt={ruleMeta?.deprecatedAt || null}
