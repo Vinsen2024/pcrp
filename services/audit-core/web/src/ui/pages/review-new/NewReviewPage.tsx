@@ -23,13 +23,10 @@ import type {
 import { resolveAssetUrl } from '../review/utils'
 import type { RedactRow } from '../review/types'
 import { parsePages } from '../../../utils/parsePages'
-import {
-  filterHitsByDimensionReasonStatus,
-  type MachineReviewStatusFilter,
-  type RiskProfileHit,
-} from './modules/riskProfile'
+import { type MachineReviewStatusFilter } from './modules/riskProfile'
 import { ASSESSMENT_SCAN_FIELDS } from './modules/assessmentScanFields'
 import { HitEvidencePanel } from './modules/hit/HitEvidencePanel'
+import { HitCard, type HitCardLockConfig } from './modules/hit/HitCard'
 
 type ScanHit = MachineReviewScanHit
 
@@ -65,6 +62,18 @@ type ScanResponse = {
 type MachineReviewTab = 'SELF' | 'PLATFORM'
 
 const RISK_DIMENSIONS = ['领导人', '主权', '政治', '历史', '宗教', '暴恐', '色情', '低俗', '性别'] as const
+
+const LOCKED_UI = {
+  showCopyEvidence: false,
+  showRuleParams: false,
+  showCoordinatesDetail: false,
+  showRuleMetaExtra: false,
+  showDebugInfo: false,
+  showLegacyDetailPanel: false,
+  showStatusFilters: false,
+  showReasonFilters: false,
+  showLegacyList: false,
+} as const
 
 type RuleMetaStatus = 'ACTIVE' | 'DEPRECATED'
 
@@ -324,6 +333,61 @@ function pickHighestLevel(hits: ScanHit[]) {
     const nextRank = levelRank(hit.level)
     return nextRank > currentRank ? String(hit.level || '').toUpperCase() : best
   }, null)
+}
+
+function riskLevelOfHit(hit: ScanHit): 'HIGH' | 'MEDIUM' | 'LOW' {
+  const level = String(hit.level || '').toUpperCase()
+  if (level === 'HIGH' || level === 'MEDIUM' || level === 'LOW') return level
+  // TODO: 未提供等级时默认 LOW，后续可基于规则/模型补充兜底逻辑。
+  return 'LOW'
+}
+
+type ReviewSummary = {
+  total: number
+  confirmed: number
+  unhandled: number
+  falsePositive: number
+  riskCounts: Record<'HIGH' | 'MEDIUM' | 'LOW', number>
+  overallRisk: 'HIGH' | 'MEDIUM' | 'LOW' | null
+  deprecatedCount: number
+}
+
+function computeReviewSummary(
+  contentHits: Array<{ hit: ScanHit; ruleId: string | null; ruleMeta: RuleMetaItem | null }>,
+  assessmentHitStatusMap: Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'>,
+  ruleMetaMap: Map<string, RuleMetaItem>,
+  riskLevelFn: (hit: ScanHit) => 'HIGH' | 'MEDIUM' | 'LOW',
+): ReviewSummary {
+  let total = 0
+  let confirmed = 0
+  let unhandled = 0
+  let falsePositive = 0
+  let highestRank = 0
+  const riskCounts: Record<'HIGH' | 'MEDIUM' | 'LOW', number> = { HIGH: 0, MEDIUM: 0, LOW: 0 }
+  let deprecatedCount = 0
+
+  contentHits.forEach(({ hit, ruleId, ruleMeta }) => {
+    total += 1
+    const status = getAssessmentHitStatus(toAssessmentHitIdentityKey(hit), assessmentHitStatusMap)
+    if (status === 'CONFIRMED') confirmed += 1
+    if (status === 'FALSE_POSITIVE') falsePositive += 1
+    if (status === 'UNHANDLED') unhandled += 1
+
+    const level = riskLevelFn(hit)
+    riskCounts[level] += 1
+    highestRank = Math.max(highestRank, levelRank(level))
+
+    const meta = ruleMeta || (ruleId ? ruleMetaMap.get(ruleId) || null : null)
+    if (meta?.status === 'DEPRECATED') deprecatedCount += 1
+  })
+
+  const overallRisk = highestRank === 0 ? null : highestRank === levelRank('HIGH')
+    ? 'HIGH'
+    : highestRank === levelRank('MEDIUM')
+      ? 'MEDIUM'
+      : 'LOW'
+
+  return { total, confirmed, unhandled, falsePositive, riskCounts, overallRisk, deprecatedCount }
 }
 
 function getMatchedValue(hit: ScanHit) {
@@ -1651,6 +1715,7 @@ export function NewReviewPage() {
   const [editingRiskTerm, setEditingRiskTerm] = useState('')
   const [editingRiskLevel, setEditingRiskLevel] = useState<RiskFactLevel>('MEDIUM')
   const [editingRiskNote, setEditingRiskNote] = useState('')
+  const dimensionRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
   const bookIdFromQuery = query.get('bookId')
   const bookId = task?.isbn || bookIdFromQuery || ''
@@ -1962,51 +2027,24 @@ export function NewReviewPage() {
     [textHitsWithMeta],
   )
 
-  const contentProfileHits = useMemo(() => contentHitsWithMeta.map(({ hit }) => hit as RiskProfileHit), [contentHitsWithMeta])
-
-  const profileBaseHits = useMemo(
-    () =>
-      filterHitsByDimensionReasonStatus(
-        contentProfileHits,
-        assessmentHitStatusMap,
-        selectedRiskDimension,
-        null,
-        assessmentStatusFilter,
-      ),
-    [assessmentHitStatusMap, assessmentStatusFilter, contentProfileHits, selectedRiskDimension],
+  const reviewSummary = useMemo(
+    () => computeReviewSummary(contentHitsWithMeta, assessmentHitStatusMap, ruleMetaMap, riskLevelOfHit),
+    [assessmentHitStatusMap, contentHitsWithMeta, ruleMetaMap],
   )
 
-  const filteredProfileHits = useMemo(
-    () =>
-      filterHitsByDimensionReasonStatus(
-        contentProfileHits,
-        assessmentHitStatusMap,
-        selectedRiskDimension,
-        selectedReasonCode,
-        assessmentStatusFilter,
-      ),
-    [assessmentHitStatusMap, assessmentStatusFilter, contentProfileHits, selectedReasonCode, selectedRiskDimension],
-  )
-
-  const profileBaseHitKeySet = useMemo(
-    () => new Set(profileBaseHits.map((hit) => toAssessmentHitIdentityKey(hit as ScanHit))),
-    [profileBaseHits],
-  )
-
-  const filteredProfileHitKeySet = useMemo(
-    () => new Set(filteredProfileHits.map((hit) => toAssessmentHitIdentityKey(hit as ScanHit))),
-    [filteredProfileHits],
-  )
-
-  const filteredContentHits = useMemo(
-    () => contentHitsWithMeta.filter(({ hit }) => filteredProfileHitKeySet.has(toAssessmentHitIdentityKey(hit))),
-    [contentHitsWithMeta, filteredProfileHitKeySet],
-  )
-
-  const profileBaseContentHits = useMemo(
-    () => contentHitsWithMeta.filter(({ hit }) => profileBaseHitKeySet.has(toAssessmentHitIdentityKey(hit))),
-    [contentHitsWithMeta, profileBaseHitKeySet],
-  )
+  const contentHitGroups = useMemo(() => {
+    const map = new Map<string, Array<{ hit: ScanHit; ruleId: string | null; ruleMeta: RuleMetaItem | null }>>()
+    contentHitsWithMeta.forEach((item) => {
+      const rawDimension = item.hit.explain?.evidence?.dimension
+      const dimension = typeof rawDimension === 'string' && rawDimension.trim() ? rawDimension.trim() : item.hit.category || '未分类'
+      const next = map.get(dimension) || []
+      next.push(item)
+      map.set(dimension, next)
+    })
+    return Array.from(map.entries())
+      .map(([dimension, hits]) => ({ dimension, hits }))
+      .sort((a, b) => b.hits.length - a.hits.length)
+  }, [contentHitsWithMeta])
 
   const riskDimensionRows = useMemo(() => {
     const rows = RISK_DIMENSIONS.map((dimension) => ({ dimension, total: 0, unhandled: 0, confirmed: 0, falsePositive: 0 }))
@@ -2028,7 +2066,10 @@ export function NewReviewPage() {
 
   const reasonCodeOptions = useMemo(() => {
     const countMap = new Map<string, number>()
-    profileBaseHits.forEach((hit) => {
+    contentHitsWithMeta.forEach(({ hit }) => {
+      const rawDimension = hit.explain?.evidence?.dimension
+      const dimension = typeof rawDimension === 'string' ? rawDimension.trim() : ''
+      if (selectedRiskDimension && selectedRiskDimension !== dimension) return
       const rawReasonCode = hit.explain?.evidence?.reasonCode
       if (typeof rawReasonCode !== 'string') return
       const reasonCode = rawReasonCode.trim()
@@ -2038,7 +2079,7 @@ export function NewReviewPage() {
     return Array.from(countMap.entries())
       .sort((a, b) => b[1] - a[1])
       .map(([value, count]) => ({ value, count }))
-  }, [profileBaseHits])
+  }, [contentHitsWithMeta, selectedRiskDimension])
 
   const signalHitGroups = useMemo(() => {
     const map = new Map<string, Array<{ hit: ScanHit; ruleId: string | null; ruleMeta: RuleMetaItem | null }>>()
@@ -2061,8 +2102,8 @@ export function NewReviewPage() {
   )
 
   const selectedHitItem = useMemo(
-    () => filteredContentHits.find(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey) || null,
-    [filteredContentHits, selectedHitKey],
+    () => contentHitsWithMeta.find(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey) || null,
+    [contentHitsWithMeta, selectedHitKey],
   )
   const selectedHit = selectedHitItem?.hit || null
   const selectedHitKeyValue = selectedHit ? toAssessmentHitIdentityKey(selectedHit) : null
@@ -2076,25 +2117,21 @@ export function NewReviewPage() {
   }, [selectedRiskDimension])
 
   useEffect(() => {
-    if (filteredContentHits.length === 0) {
+    if (contentHitsWithMeta.length === 0) {
       setSelectedHitKey(null)
       return
     }
     if (!selectedHitKey) {
-      setSelectedHitKey(toAssessmentHitIdentityKey(filteredContentHits[0].hit))
+      setSelectedHitKey(toAssessmentHitIdentityKey(contentHitsWithMeta[0].hit))
       return
     }
-    const exists = filteredContentHits.some(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey)
+    const exists = contentHitsWithMeta.some(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey)
     if (!exists) {
-      setSelectedHitKey(toAssessmentHitIdentityKey(filteredContentHits[0].hit))
+      setSelectedHitKey(toAssessmentHitIdentityKey(contentHitsWithMeta[0].hit))
     }
-  }, [filteredContentHits, selectedHitKey])
+  }, [contentHitsWithMeta, selectedHitKey])
 
-
-  const deprecatedHitCount = useMemo(
-    () => scanHitsWithMeta.filter((item) => item.ruleMeta?.status === 'DEPRECATED').length,
-    [scanHitsWithMeta],
-  )
+  const deprecatedHitCount = useMemo(() => reviewSummary.deprecatedCount, [reviewSummary.deprecatedCount])
 
   useEffect(() => {
     reloadAll()
@@ -2253,23 +2290,28 @@ export function NewReviewPage() {
     await reloadAll()
   }, [reloadAll])
 
-  const statusFilterLabel: Record<MachineReviewStatusFilter, string> = {
-    ALL: '全部',
-    UNHANDLED: '未处理',
-    CONFIRMED: '已确认',
-    FALSE_POSITIVE: '误报',
-  }
-
   const statusPills = [
     { key: 'UNHANDLED' as const, label: '未处理', count: riskDimensionRows.reduce((sum, row) => sum + row.unhandled, 0) },
     { key: 'CONFIRMED' as const, label: '已确认', count: riskDimensionRows.reduce((sum, row) => sum + row.confirmed, 0) },
     { key: 'FALSE_POSITIVE' as const, label: '误报', count: riskDimensionRows.reduce((sum, row) => sum + row.falsePositive, 0) },
     { key: 'ALL' as const, label: '全部', count: riskDimensionRows.reduce((sum, row) => sum + row.total, 0) },
   ]
+  const overallRiskLabel = reviewSummary.overallRisk === 'HIGH'
+    ? '高'
+    : reviewSummary.overallRisk === 'MEDIUM'
+      ? '中'
+      : reviewSummary.overallRisk === 'LOW'
+        ? '低'
+        : '—'
+  const latestScanAt: string | null = null
+  const lockedUiKeys = useMemo(
+    () => Object.entries(LOCKED_UI).filter(([, value]) => !value).map(([key]) => key).join(','),
+    [],
+  )
 
   const renderRiskSections = () => (
     <>
-      <section className="review-section">
+      <section className="review-section" data-locked-ui={lockedUiKeys}>
         <div className="section-title">
           风险评估（正文命中）
           <span
@@ -2280,24 +2322,32 @@ export function NewReviewPage() {
             ℹ️
           </span>
         </div>
-        <div className="row" style={{ gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
-          {statusPills.map((pill) => {
-            const active = assessmentStatusFilter === pill.key
-            return (
-              <button
-                key={pill.key}
-                className={`pill ${active ? 'active' : ''}`}
-                style={{ background: active ? '#dbeafe' : undefined, borderColor: active ? '#2563eb' : undefined }}
-                onClick={() => setAssessmentStatusFilter(pill.key)}
-              >
-                {pill.label} {pill.count}
-              </button>
-            )
-          })}
-        </div>
         {scanErr && <div className="small page-error">{scanErr}</div>}
         {ruleMetaErr && <div className="small page-error">{ruleMetaErr}</div>}
         {loadingRuleMeta && <div className="small">规则元信息加载中…</div>}
+        <div className="assessment-summary softPanel">
+          <div className="assessment-summary-main">
+            <div className="summary-main">未确认 {reviewSummary.unhandled} / 共 {reviewSummary.total} 条</div>
+            <div className="summary-sub">已确认 {reviewSummary.confirmed} · 误报 {reviewSummary.falsePositive}</div>
+            <div className="summary-risk">风险等级分布：高 {reviewSummary.riskCounts.HIGH} · 中 {reviewSummary.riskCounts.MEDIUM} · 低 {reviewSummary.riskCounts.LOW}</div>
+            <div className="summary-note">统计口径：正文命中（不含策略信号）</div>
+          </div>
+          <div className="assessment-summary-meta">
+            <div className="summary-item">
+              <div className="summary-label">整体风险</div>
+              <div className="summary-value" title="整体风险按最高命中等级计算，供参考">{overallRiskLabel}</div>
+              <div className="small muted">整体风险按最高命中等级计算，供参考</div>
+            </div>
+            <div className="summary-item">
+              <div className="summary-label">最近机审</div>
+              <div className="summary-value">{latestScanAt ? formatDateTime(latestScanAt) : '—' /* TODO: scan 结果未返回机审时间 */}</div>
+            </div>
+            <div className="summary-item">
+              <div className="summary-label">规则版本</div>
+              <div className="summary-value">{scanConfigVersion || '—'}</div>
+            </div>
+          </div>
+        </div>
         {deprecatedHitCount > 0 && (
           <div className="assessment-meta-tip" style={{ marginBottom: 8 }}>
             ⚠️ 该版本包含 {deprecatedHitCount} 条已停用规则命中项，请结合发布时间判断有效性。
@@ -2313,7 +2363,6 @@ export function NewReviewPage() {
           <div className="softPanel" style={{ flex: '1 1 300px', maxWidth: 360 }}>
             <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
               <div className="small">维度导航</div>
-              {selectedRiskDimension && <button onClick={() => setSelectedRiskDimension(null)}>清除维度</button>}
             </div>
             <div style={{ display: 'grid', gap: 6 }}>
               {riskDimensionRows.map((row) => {
@@ -2333,9 +2382,11 @@ export function NewReviewPage() {
                       opacity: row.total === 0 ? 0.55 : 1,
                     }}
                     onClick={() => {
-                      const next = active ? null : row.dimension
-                      setSelectedRiskDimension(next)
-                      if (next) setAssessmentStatusFilter('UNHANDLED')
+                      setSelectedRiskDimension(row.dimension)
+                      const target = dimensionRefs.current[row.dimension]
+                      if (target) {
+                        target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      }
                     }}
                   >
                     <span>{hasUnhandled ? '● ' : ''}{row.dimension}</span>
@@ -2347,13 +2398,26 @@ export function NewReviewPage() {
           </div>
 
           <div style={{ flex: '2 1 560px', minWidth: 320 }}>
-            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
-              <div className="section-title" style={{ marginBottom: 0 }}>
-                命中列表（{selectedRiskDimension || '全部'} · {statusFilterLabel[assessmentStatusFilter]}）
+            {/* LOCKED: statusFilters 暂不展示，待 UI 成熟后统一清理 */}
+            {LOCKED_UI.showStatusFilters && (
+              <div className="row" style={{ gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+                {statusPills.map((pill) => {
+                  const active = assessmentStatusFilter === pill.key
+                  return (
+                    <button
+                      key={pill.key}
+                      className={`pill ${active ? 'active' : ''}`}
+                      style={{ background: active ? '#dbeafe' : undefined, borderColor: active ? '#2563eb' : undefined }}
+                      onClick={() => setAssessmentStatusFilter(pill.key)}
+                    >
+                      {pill.label} {pill.count}
+                    </button>
+                  )
+                })}
               </div>
-              <div className="small muted">显示 {filteredContentHits.length} / 基集 {profileBaseContentHits.length}</div>
-            </div>
-            {selectedRiskDimension && (
+            )}
+            {/* LOCKED: reasonFilters 暂不展示，待 UI 成熟后统一清理 */}
+            {LOCKED_UI.showReasonFilters && selectedRiskDimension && (
               <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 8 }}>
                 <div className="small">
                   命中原因
@@ -2374,89 +2438,53 @@ export function NewReviewPage() {
               </div>
             )}
             {assessmentFeedbackErr && <div className="small page-error">{assessmentFeedbackErr}</div>}
-            <div className="scan-hit-list softPanel" style={{ maxHeight: 320, overflow: 'auto' }}>
-              {filteredContentHits.map(({ hit, ruleId, ruleMeta }, index) => {
-                const displayTerm = hit.term || hit.termMain || '命中项'
-                const ruleStatusDeprecated = ruleMeta?.status === 'DEPRECATED'
-                const hitKey = toAssessmentHitIdentityKey(hit)
-                const hitStatus = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
-                const pending = assessmentHitPendingMap[hitKey] === true
-                const rawReasonCode = hit.explain?.evidence?.reasonCode
-                const hitReasonCode = typeof rawReasonCode === 'string' ? rawReasonCode.trim() : ''
-                const isSelected = selectedHitKey === hitKey
-                return (
+            <div className="section-title" style={{ marginBottom: 8 }}>命中卡片列表</div>
+            {contentHitsWithMeta.length === 0 ? (
+              <div className="small">暂无正文命中。</div>
+            ) : (
+              <div className="hit-card-group-list">
+                {contentHitGroups.map((group) => (
                   <div
-                    key={`${ruleId || displayTerm}-${index}`}
-                    className={`scan-hit-item ${ruleStatusDeprecated ? 'is-deprecated' : ''} ${isSelected ? 'is-selected' : ''}`}
-                    style={{
-                      cursor: 'pointer',
-                      borderColor: isSelected ? '#2563eb' : undefined,
-                      background: isSelected ? '#eff6ff' : undefined,
+                    key={group.dimension}
+                    className="hit-card-group"
+                    ref={(node) => {
+                      dimensionRefs.current[group.dimension] = node
                     }}
-                    onClick={() => setSelectedHitKey(hitKey)}
                   >
-                    <div className="scan-hit-header">
-                      <div className="scan-hit-title">
-                        <span>{displayTerm}</span>
-                        {hit.level && <span className={`scan-hit-level level-${String(hit.level).toLowerCase()}`}>{hit.level}</span>}
-                        {isListSignal(hit) && <span className="scan-hit-badge">LIST</span>}
-                      </div>
-                      <div className="small muted">{hit.field || 'unknown field'}</div>
+                    <div className="hit-card-group-title">
+                      {group.dimension} · {group.hits.length}
                     </div>
-                    {ruleStatusDeprecated && (
-                      <div className="small" style={{ color: '#b45309', marginTop: 4 }}>
-                        ⚠️ 该敏感元素已于 {formatDate(ruleMeta?.deprecatedAt)} 停用
-                      </div>
-                    )}
-                    {ruleMeta?.configVersion && (
-                      <div className="small muted" style={{ marginTop: 4 }}>
-                        规则版本：{ruleMeta.configVersion} · 发布时间：{formatDateTime(ruleMeta.publishedAt)}
-                      </div>
-                    )}
-                    {hit.snippet && <div className="scan-hit-snippet">{hit.snippet}</div>}
-                    {hitReasonCode && <div className="small muted" style={{ marginTop: 4 }}>命中原因：{hitReasonCode}</div>}
-                    <div className="small" style={{ marginTop: 4 }}>状态：{hitStatus === 'UNHANDLED' ? '未处理' : hitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
-                    <div className="row" style={{ marginTop: 6, gap: 8 }}>
-                      <button
-                        disabled={pending || hitStatus === 'CONFIRMED'}
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          submitFindingFeedback(hit, 'CONFIRMED')
-                        }}
-                      >{pending ? '提交中…' : hitStatus === 'FALSE_POSITIVE' ? '改回确认' : '确认'}</button>
-                      <button
-                        disabled={pending || hitStatus === 'FALSE_POSITIVE'}
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          submitFindingFeedback(hit, 'FALSE_POSITIVE')
-                        }}
-                      >{pending ? '提交中…' : hitStatus === 'CONFIRMED' ? '改回误报' : '误报'}</button>
+                    <div className="hit-card-list">
+                      {group.hits.map(({ hit, ruleId, ruleMeta }, index) => {
+                        const hitKey = toAssessmentHitIdentityKey(hit)
+                        const hitStatus = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
+                        const pending = assessmentHitPendingMap[hitKey] === true
+                        const isSelected = selectedHitKey === hitKey
+                        return (
+                          <HitCard
+                            key={`${ruleId || hitKey}-${index}`}
+                            hit={hit}
+                            ruleMetaStatus={ruleMeta?.status || null}
+                            ruleMetaDeprecatedAt={ruleMeta?.deprecatedAt || ruleMeta?.publishedAt || null}
+                            status={hitStatus}
+                            pending={pending}
+                            riskLevel={riskLevelOfHit(hit)}
+                            isSelected={isSelected}
+                            onSelect={() => setSelectedHitKey(hitKey)}
+                            onConfirm={() => submitFindingFeedback(hit, 'CONFIRMED')}
+                            onFalsePositive={() => submitFindingFeedback(hit, 'FALSE_POSITIVE')}
+                            lockedUi={LOCKED_UI as HitCardLockConfig}
+                          />
+                        )
+                      })}
                     </div>
-                    <details className="scan-hit-details">
-                      <summary>查看结构化解释</summary>
-                      <div className="scan-hit-meta">
-                        <div className="scan-hit-meta-row">
-                          <span className="meta-label">ruleId</span>
-                          <span className="meta-value">{ruleId || '—'}</span>
-                        </div>
-                        {ruleMeta && (
-                          <div className="scan-hit-meta-row">
-                            <span className="meta-label">当前状态</span>
-                            <span className="meta-value">{formatRuleStatus(ruleMeta.status)}</span>
-                          </div>
-                        )}
-                      </div>
-                      {hit.explain && (
-                        <pre className="decision-history-json">{JSON.stringify(hit.explain, null, 2)}</pre>
-                      )}
-                    </details>
                   </div>
-                )
-              })}
-              {filteredContentHits.length === 0 && <div className="small">暂无正文命中。</div>}
-            </div>
+                ))}
+              </div>
+            )}
 
-            {selectedHit && (() => {
+            {/* LOCKED: legacyDetailPanel 暂不展示，待 UI 成熟后统一清理 */}
+            {LOCKED_UI.showLegacyDetailPanel && selectedHit && (() => {
               const selectedVariant = Array.isArray(selectedHit.termCompanions) && selectedHit.termCompanions.length > 0
                 ? selectedHit.termCompanions[0]
                 : ''
@@ -2500,12 +2528,15 @@ export function NewReviewPage() {
                   </div>
                   {hitDimension && <div className="small" style={{ marginTop: 4 }}>证据维度：{hitDimension}</div>}
                   <div className="small" style={{ marginTop: 4 }}>状态：{selectedHitStatus === 'UNHANDLED' ? '未处理' : selectedHitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
-                  <HitEvidencePanel
-                    hit={selectedHit}
-                    locationText={locationText}
-                    fieldText={selectedHit.field || selectedLocation.field || '—'}
-                    ruleInfo={{ ruleId: selectedRuleId, ruleVersion: selectedRuleVersion, ruleStatus: selectedRuleStatus }}
-                  />
+                  {/* LOCKED: copyEvidence 暂不展示，待 UI 成熟后统一清理 */}
+                  {LOCKED_UI.showCopyEvidence && (
+                    <HitEvidencePanel
+                      hit={selectedHit}
+                      locationText={locationText}
+                      fieldText={selectedHit.field || selectedLocation.field || '—'}
+                      ruleInfo={{ ruleId: selectedRuleId, ruleVersion: selectedRuleVersion, ruleStatus: selectedRuleStatus }}
+                    />
+                  )}
                   <div className="row" style={{ marginTop: 8, gap: 8 }}>
                     <button
                       disabled={selectedHitPending || selectedHitStatus === 'CONFIRMED'}
