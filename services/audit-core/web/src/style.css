@@ -196,10 +196,10 @@ tr:hover td{background:#F7F8FA}
 .summary-item{display:flex;flex-direction:column;gap:4px;min-width:160px}
 .summary-label{font-size:12px;color:var(--muted)}
 .summary-value{font-weight:600}
-.hit-card-group-list{display:flex;flex-direction:column;gap:16px}
-.hit-card-group{display:flex;flex-direction:column;gap:8px}
+.hit-card-group-list{display:flex;flex-direction:column;gap:16px;width:100%}
+.hit-card-group{display:flex;flex-direction:column;gap:8px;width:100%}
 .hit-card-group-title{font-size:13px;color:var(--muted)}
-.hit-card-list{display:flex;gap:12px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x proximity}
+.hit-card-list{display:flex;gap:12px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x proximity;width:100%;box-sizing:border-box}
 .hit-card-list > .hit-card{width:320px;flex:0 0 auto;scroll-snap-align:start}
 .hit-card{border:1px solid var(--border);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;background:#fff;transition:border-color .2s ease,box-shadow .2s ease;word-break:break-word}
 .hit-card.risk-high{box-shadow:0 6px 16px rgba(239,68,68,.18)}
