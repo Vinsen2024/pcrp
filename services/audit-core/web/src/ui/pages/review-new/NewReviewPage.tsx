@@ -335,10 +335,34 @@ function pickHighestLevel(hits: ScanHit[]) {
   }, null)
 }
 
-function riskLevelOfHit(hit: ScanHit): 'HIGH' | 'MEDIUM' | 'LOW' {
-  const level = String(hit.level || '').toUpperCase()
+function normalizeRiskLevel(value: unknown): 'HIGH' | 'MEDIUM' | 'LOW' | null {
+  const level = String(value || '').toUpperCase()
   if (level === 'HIGH' || level === 'MEDIUM' || level === 'LOW') return level
-  // TODO: 未提供等级时默认 LOW，后续可基于规则/模型补充兜底逻辑。
+  return null
+}
+
+function riskLevelOfHit(
+  hit: ScanHit,
+  ruleMeta?: RuleMetaItem | null,
+  onSource?: (source: 'evidence' | 'hit' | 'ruleMeta' | 'fallback') => void
+): 'HIGH' | 'MEDIUM' | 'LOW' {
+  const evidence = hit.explain?.evidence as Record<string, unknown> | null | undefined
+  const evidenceLevel = normalizeRiskLevel(evidence?.level || evidence?.severity || evidence?.riskLevel)
+  if (evidenceLevel) {
+    onSource?.('evidence')
+    return evidenceLevel
+  }
+  const hitLevel = normalizeRiskLevel(hit.level)
+  if (hitLevel) {
+    onSource?.('hit')
+    return hitLevel
+  }
+  const ruleLevel = normalizeRiskLevel((ruleMeta as Record<string, unknown> | null)?.severity || (ruleMeta as Record<string, unknown> | null)?.level)
+  if (ruleLevel) {
+    onSource?.('ruleMeta')
+    return ruleLevel
+  }
+  onSource?.('fallback')
   return 'LOW'
 }
 
@@ -356,7 +380,7 @@ function computeReviewSummary(
   contentHits: Array<{ hit: ScanHit; ruleId: string | null; ruleMeta: RuleMetaItem | null }>,
   assessmentHitStatusMap: Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'>,
   ruleMetaMap: Map<string, RuleMetaItem>,
-  riskLevelFn: (hit: ScanHit) => 'HIGH' | 'MEDIUM' | 'LOW',
+  riskLevelFn: (hit: ScanHit, ruleMeta?: RuleMetaItem | null) => 'HIGH' | 'MEDIUM' | 'LOW',
 ): ReviewSummary {
   let total = 0
   let confirmed = 0
@@ -368,16 +392,18 @@ function computeReviewSummary(
 
   contentHits.forEach(({ hit, ruleId, ruleMeta }) => {
     total += 1
-    const status = getAssessmentHitStatus(toAssessmentHitIdentityKey(hit), assessmentHitStatusMap)
+    const hitKey = toAssessmentHitIdentityKey(hit)
+    const mappedStatus = assessmentHitStatusMap[hitKey]
+    const status: 'CONFIRMED' | 'FALSE_POSITIVE' | 'UNHANDLED' = mappedStatus ? mappedStatus : 'UNHANDLED'
     if (status === 'CONFIRMED') confirmed += 1
     if (status === 'FALSE_POSITIVE') falsePositive += 1
     if (status === 'UNHANDLED') unhandled += 1
 
-    const level = riskLevelFn(hit)
+    const meta = ruleMeta || (ruleId ? ruleMetaMap.get(ruleId) || null : null)
+    const level = riskLevelFn(hit, meta)
     riskCounts[level] += 1
     highestRank = Math.max(highestRank, levelRank(level))
 
-    const meta = ruleMeta || (ruleId ? ruleMetaMap.get(ruleId) || null : null)
     if (meta?.status === 'DEPRECATED') deprecatedCount += 1
   })
 
@@ -2031,20 +2057,39 @@ export function NewReviewPage() {
     () => computeReviewSummary(contentHitsWithMeta, assessmentHitStatusMap, ruleMetaMap, riskLevelOfHit),
     [assessmentHitStatusMap, contentHitsWithMeta, ruleMetaMap],
   )
+  const riskLevelSourceCounts = useMemo(() => {
+    const counts = { evidence: 0, hit: 0, ruleMeta: 0, fallback: 0 }
+    contentHitsWithMeta.forEach(({ hit, ruleMeta }) => {
+      riskLevelOfHit(hit, ruleMeta, (source) => {
+        counts[source] += 1
+      })
+    })
+    return counts
+  }, [contentHitsWithMeta])
 
   const contentHitGroups = useMemo(() => {
     const map = new Map<string, Array<{ hit: ScanHit; ruleId: string | null; ruleMeta: RuleMetaItem | null }>>()
+    const unhandledMap = new Map<string, number>()
     contentHitsWithMeta.forEach((item) => {
       const rawDimension = item.hit.explain?.evidence?.dimension
       const dimension = typeof rawDimension === 'string' && rawDimension.trim() ? rawDimension.trim() : item.hit.category || '未分类'
       const next = map.get(dimension) || []
       next.push(item)
       map.set(dimension, next)
+      const hitKey = toAssessmentHitIdentityKey(item.hit)
+      const status = assessmentHitStatusMap[hitKey] ? assessmentHitStatusMap[hitKey] : 'UNHANDLED'
+      if (status === 'UNHANDLED') {
+        unhandledMap.set(dimension, (unhandledMap.get(dimension) || 0) + 1)
+      }
     })
     return Array.from(map.entries())
-      .map(([dimension, hits]) => ({ dimension, hits }))
+      .map(([dimension, hits]) => ({
+        dimension,
+        hits,
+        unhandled: unhandledMap.get(dimension) || 0,
+      }))
       .sort((a, b) => b.hits.length - a.hits.length)
-  }, [contentHitsWithMeta])
+  }, [assessmentHitStatusMap, contentHitsWithMeta])
 
   const riskDimensionRows = useMemo(() => {
     const rows = RISK_DIMENSIONS.map((dimension) => ({ dimension, total: 0, unhandled: 0, confirmed: 0, falsePositive: 0 }))
@@ -2286,6 +2331,11 @@ export function NewReviewPage() {
     setCoverIndex(0)
   }, [coverUrls.length])
 
+  useEffect(() => {
+    if (!isDevEnv()) return
+    console.debug('[NewReviewPage] riskLevel source counts (contentHits)', riskLevelSourceCounts)
+  }, [riskLevelSourceCounts])
+
   const handleViewerChanged = useCallback(async () => {
     await reloadAll()
   }, [reloadAll])
@@ -2452,23 +2502,23 @@ export function NewReviewPage() {
                     }}
                   >
                     <div className="hit-card-group-title">
-                      {group.dimension} · {group.hits.length}
+                      {group.dimension} · 未处理 {group.unhandled} / 共 {group.hits.length}
                     </div>
                     <div className="hit-card-list">
-                      {group.hits.map(({ hit, ruleId, ruleMeta }, index) => {
+                      {group.hits.map(({ hit, ruleId, ruleMeta }) => {
                         const hitKey = toAssessmentHitIdentityKey(hit)
                         const hitStatus = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
                         const pending = assessmentHitPendingMap[hitKey] === true
                         const isSelected = selectedHitKey === hitKey
                         return (
                           <HitCard
-                            key={`${ruleId || hitKey}-${index}`}
+                            key={hitKey}
                             hit={hit}
                             ruleMetaStatus={ruleMeta?.status || null}
-                            ruleMetaDeprecatedAt={ruleMeta?.deprecatedAt || ruleMeta?.publishedAt || null}
+                            ruleMetaDeprecatedAt={ruleMeta?.deprecatedAt || null}
                             status={hitStatus}
                             pending={pending}
-                            riskLevel={riskLevelOfHit(hit)}
+                            riskLevel={riskLevelOfHit(hit, ruleMeta)}
                             isSelected={isSelected}
                             onSelect={() => setSelectedHitKey(hitKey)}
                             onConfirm={() => submitFindingFeedback(hit, 'CONFIRMED')}

@@ -130,7 +130,7 @@ export function HitCard({
   const categoryType = useMemo(() => getHitCategoryType(hit), [hit])
   const termText = useMemo(() => getHitTerm(hit), [hit])
   const isDeprecated = ruleMetaStatus === 'DEPRECATED'
-  const deprecatedAtText = formatDate(ruleMetaDeprecatedAt)
+  const deprecatedAtText = ruleMetaDeprecatedAt ? formatDate(ruleMetaDeprecatedAt) : '—'
 
   return (
     <div
@@ -142,7 +142,7 @@ export function HitCard({
         <span className="hit-card-term-value">{termText}</span>
         {isDeprecated && (
           <span className="hit-card-deprecated">
-            {deprecatedAtText === '—' ? '⚠️ 该敏感元素已停用' : `⚠️ 该敏感元素已于 ${deprecatedAtText} 停用`}
+            {ruleMetaDeprecatedAt ? `⚠️ 该敏感元素已于 ${deprecatedAtText} 停用` : '⚠️ 该敏感元素已停用'}
           </span>
         )}
       </div>
