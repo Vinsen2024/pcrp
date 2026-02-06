@@ -1872,76 +1872,6 @@ export function NewReviewPage() {
     }
   }, [task])
 
-  const submitFindingFeedback = useCallback(async (
-    hit: ScanHit,
-    status: 'CONFIRMED' | 'FALSE_POSITIVE'
-  ) => {
-    const key = toAssessmentHitIdentityKey(hit)
-    const findingId = assessmentHitFindingIdMap[key]
-    if (!findingId) {
-      setAssessmentFeedbackErr('该命中暂无可回写的落库记录，请先执行正式机审后再反馈')
-      return
-    }
-    const prevStatus = assessmentHitStatusMap[key]
-    setAssessmentFeedbackErr(null)
-    setAssessmentHitPendingMap((prev) => ({ ...prev, [key]: true }))
-    setAssessmentHitStatusMap((prev) => ({ ...prev, [key]: status }))
-    try {
-      const resp = await apiPost(`/api/machine-review/findings/${findingId}/feedback`, { status })
-      const feedback = normalizeFeedbackFromResponse(resp, status)
-      const nextStatusMap = { ...assessmentHitStatusMap, [key]: feedback.status }
-      setAssessmentHitStatusMap(nextStatusMap)
-      const orderedItems = contentHitRenderGroups.orderedItems
-      const currentIndex = orderedItems.findIndex((item) => item.hitKey === key)
-      const startIndex = currentIndex >= 0 ? currentIndex + 1 : 0
-      const getHitStatus = (hitKey: string, statusMap: Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'>) =>
-        getAssessmentHitStatus(hitKey, statusMap)
-      const nextItem = orderedItems.slice(startIndex).find((item) => {
-        const isUnhandled = getHitStatus(item.hitKey, nextStatusMap) === 'UNHANDLED'
-        const isPending = assessmentHitPendingMap[item.hitKey] === true
-        return isUnhandled && !isPending
-      })
-      if (nextItem) {
-        setSelectedHitKey(nextItem.hitKey)
-        setReviewHint(null)
-        requestAnimationFrame(() => {
-          hitCardRefs.current[nextItem.renderKey]?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-          setFocusedRenderKey(nextItem.renderKey)
-        })
-      } else {
-        setReviewHint('未处理已清零')
-      }
-    } catch (error) {
-      setAssessmentHitStatusMap((prev) => {
-        const next = { ...prev }
-        if (prevStatus) next[key] = prevStatus
-        else delete next[key]
-        return next
-      })
-      setAssessmentFeedbackErr(error instanceof Error ? error.message : '反馈提交失败，请稍后重试')
-    } finally {
-      setAssessmentHitPendingMap((prev) => ({ ...prev, [key]: false }))
-    }
-  }, [assessmentHitFindingIdMap, assessmentHitPendingMap, assessmentHitStatusMap, contentHitRenderGroups.orderedItems])
-
-  useEffect(() => {
-    if (!reviewHint) return undefined
-    const timer = window.setTimeout(() => setReviewHint(null), 2500)
-    return () => window.clearTimeout(timer)
-  }, [reviewHint])
-
-  useEffect(() => {
-    if (reviewSummary.unhandled > 0 && reviewHint === '未处理已清零') {
-      setReviewHint(null)
-    }
-  }, [reviewHint, reviewSummary.unhandled])
-
-  useEffect(() => {
-    if (!focusedRenderKey) return undefined
-    const timer = window.setTimeout(() => setFocusedRenderKey(null), 500)
-    return () => window.clearTimeout(timer)
-  }, [focusedRenderKey])
-
   useEffect(() => {
     if (!platformEnabled) {
       setPlatformScanHits([])
@@ -2153,6 +2083,76 @@ export function NewReviewPage() {
     const orderedItems = groups.flatMap((group) => group.items.map((item) => ({ hitKey: item.hitKey, renderKey: item.renderKey })))
     return { groups, orderedItems }
   }, [contentHitGroups])
+
+  const submitFindingFeedback = useCallback(async (
+    hit: ScanHit,
+    status: 'CONFIRMED' | 'FALSE_POSITIVE'
+  ) => {
+    const key = toAssessmentHitIdentityKey(hit)
+    const findingId = assessmentHitFindingIdMap[key]
+    if (!findingId) {
+      setAssessmentFeedbackErr('该命中暂无可回写的落库记录，请先执行正式机审后再反馈')
+      return
+    }
+    const prevStatus = assessmentHitStatusMap[key]
+    setAssessmentFeedbackErr(null)
+    setAssessmentHitPendingMap((prev) => ({ ...prev, [key]: true }))
+    setAssessmentHitStatusMap((prev) => ({ ...prev, [key]: status }))
+    try {
+      const resp = await apiPost(`/api/machine-review/findings/${findingId}/feedback`, { status })
+      const feedback = normalizeFeedbackFromResponse(resp, status)
+      const nextStatusMap = { ...assessmentHitStatusMap, [key]: feedback.status }
+      setAssessmentHitStatusMap(nextStatusMap)
+      const orderedItems = contentHitRenderGroups.orderedItems
+      const currentIndex = orderedItems.findIndex((item) => item.hitKey === key)
+      const startIndex = currentIndex >= 0 ? currentIndex + 1 : 0
+      const getHitStatus = (hitKey: string, statusMap: Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'>) =>
+        getAssessmentHitStatus(hitKey, statusMap)
+      const nextItem = orderedItems.slice(startIndex).find((item) => {
+        const isUnhandled = getHitStatus(item.hitKey, nextStatusMap) === 'UNHANDLED'
+        const isPending = assessmentHitPendingMap[item.hitKey] === true
+        return isUnhandled && !isPending
+      })
+      if (nextItem) {
+        setSelectedHitKey(nextItem.hitKey)
+        setReviewHint(null)
+        requestAnimationFrame(() => {
+          hitCardRefs.current[nextItem.renderKey]?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          setFocusedRenderKey(nextItem.renderKey)
+        })
+      } else {
+        setReviewHint('未处理已清零')
+      }
+    } catch (error) {
+      setAssessmentHitStatusMap((prev) => {
+        const next = { ...prev }
+        if (prevStatus) next[key] = prevStatus
+        else delete next[key]
+        return next
+      })
+      setAssessmentFeedbackErr(error instanceof Error ? error.message : '反馈提交失败，请稍后重试')
+    } finally {
+      setAssessmentHitPendingMap((prev) => ({ ...prev, [key]: false }))
+    }
+  }, [assessmentHitFindingIdMap, assessmentHitPendingMap, assessmentHitStatusMap, contentHitRenderGroups.orderedItems])
+
+  useEffect(() => {
+    if (!reviewHint) return undefined
+    const timer = window.setTimeout(() => setReviewHint(null), 2500)
+    return () => window.clearTimeout(timer)
+  }, [reviewHint])
+
+  useEffect(() => {
+    if (reviewSummary.unhandled > 0 && reviewHint === '未处理已清零') {
+      setReviewHint(null)
+    }
+  }, [reviewHint, reviewSummary.unhandled])
+
+  useEffect(() => {
+    if (!focusedRenderKey) return undefined
+    const timer = window.setTimeout(() => setFocusedRenderKey(null), 500)
+    return () => window.clearTimeout(timer)
+  }, [focusedRenderKey])
 
   const riskDimensionRows = useMemo(() => {
     const rows = RISK_DIMENSIONS.map((dimension) => ({ dimension, total: 0, unhandled: 0, confirmed: 0, falsePositive: 0 }))
