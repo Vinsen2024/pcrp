@@ -1745,6 +1745,7 @@ export function NewReviewPage() {
   const [focusedRenderKey, setFocusedRenderKey] = useState<string | null>(null)
   const dimensionRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const hitCardRefs = useRef<Record<string, HTMLDivElement | null>>({})
+  const hitListRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
   const bookIdFromQuery = query.get('bookId')
   const bookId = task?.isbn || bookIdFromQuery || ''
@@ -2088,6 +2089,13 @@ export function NewReviewPage() {
     if (!selectedRiskDimension) return contentHitRenderGroups.groups
     return contentHitRenderGroups.groups.filter((group) => group.dimension === selectedRiskDimension)
   }, [contentHitRenderGroups.groups, selectedRiskDimension])
+
+  const scrollHitList = useCallback((dimension: string, direction: 'prev' | 'next') => {
+    const target = hitListRefs.current[dimension]
+    if (!target) return
+    const step = 332
+    target.scrollBy({ left: direction === 'next' ? step : -step, behavior: 'smooth' })
+  }, [])
 
   useEffect(() => {
     if (selectedRiskDimension) return
@@ -2581,10 +2589,19 @@ export function NewReviewPage() {
                         dimensionRefs.current[group.dimension] = node
                       }}
                     >
-                      <div className="hit-card-group-title">
-                        {group.dimension} · 未处理 {group.unhandled} / 共 {group.hits.length}
+                    <div className="hit-card-group-title">
+                      {group.dimension} · 未处理 {group.unhandled} / 共 {group.hits.length}
+                    </div>
+                      <div className="hit-card-list-controls">
+                        <button type="button" onClick={() => scrollHitList(group.dimension, 'prev')}>上一页</button>
+                        <button type="button" onClick={() => scrollHitList(group.dimension, 'next')}>下一页</button>
                       </div>
-                      <div className="hit-card-list">
+                      <div
+                        className="hit-card-list"
+                        ref={(node) => {
+                          hitListRefs.current[group.dimension] = node
+                        }}
+                      >
                         {group.items.map(({ hit, ruleId, ruleMeta, hitKey, renderKey }) => {
                           const hitStatus = getAssessmentHitStatus(hitKey, assessmentHitStatusMap)
                           const pending = assessmentHitPendingMap[hitKey] === true
