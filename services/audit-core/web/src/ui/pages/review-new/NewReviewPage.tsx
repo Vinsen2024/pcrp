@@ -503,6 +503,13 @@ function getEvidenceCategory(fact: RiskFact) {
   return '未分类'
 }
 
+function getEvidenceReasonCode(fact: RiskFact) {
+  const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
+  const raw = evidence?.reasonCode
+  if (typeof raw === 'string' && raw.trim()) return raw.trim()
+  return ''
+}
+
 function getEvidenceNote(fact: RiskFact) {
   const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
   const raw = evidence?.note
@@ -1957,7 +1964,8 @@ export function NewReviewPage() {
   const [assessmentHitPendingMap, setAssessmentHitPendingMap] = useState<Record<string, boolean>>({})
   const [assessmentFeedbackErr, setAssessmentFeedbackErr] = useState<string | null>(null)
   const [manualEvidenceElementType, setManualEvidenceElementType] = useState<EvidenceElementType>('TERM')
-  const [manualEvidenceCategory, setManualEvidenceCategory] = useState('未分类')
+  const [manualRiskDimension, setManualRiskDimension] = useState('')
+  const [manualRiskReasonCode, setManualRiskReasonCode] = useState('')
   const [manualRiskTerm, setManualRiskTerm] = useState('')
   const [manualRiskLevel, setManualRiskLevel] = useState<RiskFactLevel>('MEDIUM')
   const [manualRiskNote, setManualRiskNote] = useState('')
@@ -1965,6 +1973,7 @@ export function NewReviewPage() {
   const [editingRiskId, setEditingRiskId] = useState<string | null>(null)
   const [editingEvidenceElementType, setEditingEvidenceElementType] = useState<EvidenceElementType>('TERM')
   const [editingEvidenceCategory, setEditingEvidenceCategory] = useState('未分类')
+  const [editingEvidenceReasonCode, setEditingEvidenceReasonCode] = useState('')
   const [editingRiskTerm, setEditingRiskTerm] = useState('')
   const [editingRiskLevel, setEditingRiskLevel] = useState<RiskFactLevel>('MEDIUM')
   const [editingRiskNote, setEditingRiskNote] = useState('')
@@ -3232,6 +3241,7 @@ export function NewReviewPage() {
             const note = getEvidenceNote(fact)
             const elementType = getEvidenceElementType(fact)
             const category = getEvidenceCategory(fact)
+            const reasonCode = getEvidenceReasonCode(fact)
             const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : '—'
             const updatedAtRaw = (fact as Record<string, unknown>).updatedAt
             const updatedAt = typeof updatedAtRaw === 'string' ? updatedAtRaw : null
@@ -3336,7 +3346,7 @@ export function NewReviewPage() {
                       </span>
                     </div>
                     <div className="small">
-                      元素类别：{formatEvidenceElementType(elementType)} · 等级：{formatRiskLevel(fact.level || null)} · 维度：{category}
+                      元素类别：{formatEvidenceElementType(elementType)} · 等级：{formatRiskLevel(fact.level || null)} · 维度：{category} · 原因：{reasonCode || '—'}
                     </div>
                     <div className="small">备注：{note || '—'}</div>
                     <div className="small muted">
@@ -3683,6 +3693,7 @@ export function NewReviewPage() {
         evidenceJson: {
           source: 'MACHINE_LEAD',
           category: leadEvidenceCategory.trim() || machineCategory || '未分类',
+          reasonCode: machineReasonCode || null,
           elementType: leadEvidenceElementType,
           note: leadEvidenceNote.trim() || null,
           leadHitKey: leadEvidenceHitKey,
@@ -3732,9 +3743,18 @@ export function NewReviewPage() {
       window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '请填写敏感要素', variant: 'error' } }))
       return
     }
+    if (!manualRiskDimension) {
+      window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '请选择敏感维度', variant: 'error' } }))
+      return
+    }
+    const reasonOptions = getReasonOptions(manualRiskDimension)
+    if (reasonOptions.length > 0 && !manualRiskReasonCode) {
+      window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '请选择命中原因', variant: 'error' } }))
+      return
+    }
     const dedupKey = buildEvidenceDedupKey({
       termMain: term,
-      category: manualEvidenceCategory.trim() || '未分类',
+      category: manualRiskDimension,
       level: manualRiskLevel,
       elementType: manualEvidenceElementType,
     })
@@ -3758,7 +3778,7 @@ export function NewReviewPage() {
     try {
       await apiPost(`/api/books/${bookId}/risk-facts`, {
         taskId,
-        category: manualEvidenceCategory.trim() || '未分类',
+        category: manualRiskDimension,
         termMain: term,
         level: manualRiskLevel,
         note: manualRiskNote.trim(),
@@ -3766,7 +3786,8 @@ export function NewReviewPage() {
         locationJson,
         evidenceJson: {
           source: 'MANUAL',
-          category: manualEvidenceCategory.trim() || '未分类',
+          category: manualRiskDimension,
+          reasonCode: manualRiskReasonCode || null,
           elementType: manualEvidenceElementType,
           note: manualRiskNote.trim() || null,
         },
@@ -3774,7 +3795,8 @@ export function NewReviewPage() {
       setManualRiskTerm('')
       setManualRiskNote('')
       setManualEvidenceElementType('TERM')
-      setManualEvidenceCategory('未分类')
+      setManualRiskDimension('')
+      setManualRiskReasonCode('')
       await reloadRiskFacts()
     } catch (error) {
       const raw = error instanceof Error ? error.message : '新增敏感信息失败'
@@ -3788,10 +3810,11 @@ export function NewReviewPage() {
   }, [
     bookId,
     evidenceFacts,
-    manualEvidenceCategory,
     manualEvidenceElementType,
+    manualRiskDimension,
     manualRiskLevel,
     manualRiskNote,
+    manualRiskReasonCode,
     manualRiskTerm,
     reloadRiskFacts,
     taskId,
@@ -3803,6 +3826,7 @@ export function NewReviewPage() {
     setEditingRiskId(fact.id)
     setEditingEvidenceElementType(normalizeEvidenceElementType(evidence?.elementType))
     setEditingEvidenceCategory(getEvidenceCategory(fact))
+    setEditingEvidenceReasonCode(typeof evidence?.reasonCode === 'string' ? evidence.reasonCode : '')
     setEditingRiskTerm(fact.termMain || '')
     setEditingRiskLevel((fact.level as RiskFactLevel) || 'MEDIUM')
     setEditingRiskNote(typeof evidence?.note === 'string' ? evidence?.note : '')
@@ -3818,6 +3842,7 @@ export function NewReviewPage() {
     setEditingRiskNote('')
     setEditingEvidenceSource('MANUAL')
     setEditingEvidenceCategory('未分类')
+    setEditingEvidenceReasonCode('')
     setEditingEvidenceElementType('TERM')
     setEditingLeadSnapshot(null)
     setEditingLeadHitKey(null)
@@ -3836,6 +3861,7 @@ export function NewReviewPage() {
       const evidenceJson: Record<string, unknown> = {
         source: editingEvidenceSource,
         category: editingEvidenceCategory.trim() || '未分类',
+        reasonCode: editingEvidenceReasonCode || null,
         elementType: editingEvidenceElementType,
         note: editingRiskNote.trim() || null,
       }
@@ -3865,6 +3891,7 @@ export function NewReviewPage() {
     cancelEditManualRisk,
     editingEvidenceCategory,
     editingEvidenceElementType,
+    editingEvidenceReasonCode,
     editingEvidenceSource,
     editingLeadHitKey,
     editingLeadRuleId,
@@ -4080,18 +4107,39 @@ export function NewReviewPage() {
                   </select>
                 </label>
                 <label className="evidence-field">
-                  <span>证据维度</span>
-                  <input
-                    className="input"
-                    list="evidence-dimension-options"
-                    value={manualEvidenceCategory}
-                    onChange={(e) => setManualEvidenceCategory(e.target.value)}
-                    placeholder="例如：政治/历史"
-                  />
+                  <span>敏感维度（一级）</span>
+                  <select
+                    className="select"
+                    value={manualRiskDimension}
+                    onChange={(e) => {
+                      const next = e.target.value
+                      setManualRiskDimension(next)
+                      setManualRiskReasonCode('')
+                    }}
+                  >
+                    <option value="">请选择</option>
+                    {DIMENSION_OPTIONS.map((dimension) => (
+                      <option key={dimension} value={dimension}>{dimension}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="evidence-field">
+                  <span>命中原因（二级）</span>
+                  <select
+                    className="select"
+                    value={manualRiskReasonCode}
+                    onChange={(e) => setManualRiskReasonCode(e.target.value)}
+                    disabled={!manualRiskDimension}
+                  >
+                    <option value="">请选择</option>
+                    {manualRiskDimension && getReasonOptions(manualRiskDimension).map((reason) => (
+                      <option key={reason} value={reason}>{reason}</option>
+                    ))}
+                  </select>
                 </label>
               </div>
               <datalist id="evidence-dimension-options">
-                {EVIDENCE_DIMENSION_OPTIONS.map((dimension) => (
+                {DIMENSION_OPTIONS.map((dimension) => (
                   <option key={dimension} value={dimension} />
                 ))}
               </datalist>
