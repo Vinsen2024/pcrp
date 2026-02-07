@@ -10,12 +10,9 @@ const LANGUAGE_OPTIONS = [
   { value: 'ZH', label: '中文' },
   { value: 'EN', label: '英文' },
 ]
-const CATEGORY_OPTIONS = ['政治', '暴力', '色情', '低俗', '其他']
-
 const emptyForm = {
   term: '',
   language: 'EN',
-  category: '',
   dimension: '',
   reasonCode: '',
   level: 'MEDIUM' as SensitiveLevel,
@@ -99,7 +96,6 @@ function TermsPanel() {
     setForm({
       term: item.term,
       language: item.language || 'EN',
-      category: item.category,
       dimension: item.dimension || '',
       reasonCode: item.reasonCode || '',
       level: item.level,
@@ -118,14 +114,13 @@ function TermsPanel() {
     const payload = {
       term: form.term.trim(),
       language: form.language,
-      category: form.category,
       dimension: form.dimension,
       reasonCode: form.reasonCode || null,
       level: form.level,
       enabled: form.enabled,
     }
-    if (!payload.term || !payload.category) {
-      setErr('请填写 term 与 category')
+    if (!payload.term) {
+      setErr('请填写 term')
       return
     }
     if (!payload.dimension) {
@@ -235,15 +230,6 @@ function TermsPanel() {
           >
             {LANGUAGE_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-          <select
-            value={form.category}
-            onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value }))}
-          >
-            <option value="">请选择分类</option>
-            {CATEGORY_OPTIONS.map((option) => (
-              <option key={option} value={option}>{option}</option>
             ))}
           </select>
           <select
