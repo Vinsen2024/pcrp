@@ -2885,7 +2885,7 @@ export function NewReviewPage() {
                       <summary>查看详情</summary>
                       <div className="small">类型：{formatEvidenceElementType(elementType)}</div>
                       <div className="small">备注：{note || '—'}</div>
-                      {/* TODO: 若后续确认维度/等级为证据自身字段，回补展示以免与命中卡片重复。 */}
+                      {/* TODO: 仅当 evidence API 返回 evidence 自身维度/等级字段时再展示；禁止从命中解释字段回填避免重复。 */}
                       <div className="small muted">
                         添加人：{createdByLabel}
                         {updatedAt && (
