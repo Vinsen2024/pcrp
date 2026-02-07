@@ -28,7 +28,15 @@ import { ASSESSMENT_SCAN_FIELDS } from './modules/assessmentScanFields'
 import { HitCard } from './modules/hit/HitCard'
 import { HighlightedText, type HighlightRange } from './modules/hit/HighlightedText'
 import { DIMENSION_OPTIONS, getReasonOptions } from '../admin-sensitive/riskDimensions'
-import { EVIDENCE_ELEMENT_TYPES, HIT_KIND, RULE_PREFIXES, type EvidenceElementType } from './modules/reviewConstants'
+import {
+  EVIDENCE_ELEMENT_LABELS,
+  EVIDENCE_ELEMENT_OPTIONS,
+  EVIDENCE_ELEMENT_TYPES,
+  EVIDENCE_SOURCE_LABELS,
+  HIT_KIND,
+  RULE_PREFIXES,
+  type EvidenceElementType,
+} from './modules/reviewConstants'
 
 type ScanHit = MachineReviewScanHit
 
@@ -460,9 +468,7 @@ function normalizeEvidenceElementType(value: unknown): EvidenceElementType {
 }
 
 function formatEvidenceElementType(value: EvidenceElementType) {
-  if (value === EVIDENCE_ELEMENT_TYPES.PERSON) return '主体'
-  if (value === EVIDENCE_ELEMENT_TYPES.TOPIC) return '主题'
-  return '敏感词'
+  return EVIDENCE_ELEMENT_LABELS[value]
 }
 
 function formatRiskLevel(level: RiskFactLevel | string | null | undefined) {
@@ -2761,8 +2767,6 @@ export function NewReviewPage() {
             const isEditing = editingRiskId === fact.id
             const note = getEvidenceNote(fact)
             const elementType = getEvidenceElementType(fact)
-            const category = getEvidenceCategory(fact)
-            const reasonCode = getEvidenceReasonCode(fact)
             const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : '—'
             const updatedAtRaw = (fact as Record<string, unknown>).updatedAt
             const updatedAt = typeof updatedAtRaw === 'string' ? updatedAtRaw : null
@@ -2785,7 +2789,7 @@ export function NewReviewPage() {
                       <div className="evidence-edit-label">
                         <span>来源：</span>
                         <span className={`evidence-tag ${isLead ? 'tag-lead' : 'tag-manual'}`}>
-                          {isLead ? '来自机审线索' : '人工'}
+                          {isLead ? EVIDENCE_SOURCE_LABELS.MACHINE_LEAD : EVIDENCE_SOURCE_LABELS.MANUAL}
                         </span>
                       </div>
                       {isLead && <div className="small muted">来源于机审线索（溯源只读）</div>}
@@ -2811,9 +2815,9 @@ export function NewReviewPage() {
                           value={editingEvidenceElementType}
                           onChange={(e) => setEditingEvidenceElementType(e.target.value as EvidenceElementType)}
                         >
-                          <option value={EVIDENCE_ELEMENT_TYPES.TERM}>敏感词</option>
-                          <option value={EVIDENCE_ELEMENT_TYPES.PERSON}>主体</option>
-                          <option value={EVIDENCE_ELEMENT_TYPES.TOPIC}>主题</option>
+                          {EVIDENCE_ELEMENT_OPTIONS.map((option) => (
+                            <option key={option} value={option}>{EVIDENCE_ELEMENT_LABELS[option]}</option>
+                          ))}
                         </select>
                       </label>
                       <label>
@@ -2871,7 +2875,7 @@ export function NewReviewPage() {
                     <div className="evidence-item-header">
                       <div className="evidence-item-title">{fact.termMain || '未命名证据'}</div>
                       <span className={`evidence-tag ${isLead ? 'tag-lead' : 'tag-manual'}`}>
-                        {isLead ? '来自机审线索' : '人工'}
+                        {isLead ? EVIDENCE_SOURCE_LABELS.MACHINE_LEAD : EVIDENCE_SOURCE_LABELS.MANUAL}
                       </span>
                     </div>
                     <div className="small">
@@ -2879,10 +2883,9 @@ export function NewReviewPage() {
                     </div>
                     <details className="evidence-source" style={{ marginTop: 8 }}>
                       <summary>查看详情</summary>
-                      <div className="small">
-                        类型：{formatEvidenceElementType(elementType)} · 维度：{category} · 原因：{reasonCode || '—'}
-                      </div>
-                      <div className="small">等级：{formatRiskLevel(fact.level || null)} · 备注：{note || '—'}</div>
+                      <div className="small">类型：{formatEvidenceElementType(elementType)}</div>
+                      <div className="small">备注：{note || '—'}</div>
+                      {/* TODO: 若后续确认维度/等级为证据自身字段，回补展示以免与命中卡片重复。 */}
                       <div className="small muted">
                         添加人：{createdByLabel}
                         {updatedAt && (
@@ -3449,9 +3452,9 @@ export function NewReviewPage() {
                     value={manualEvidenceElementType}
                     onChange={(e) => setManualEvidenceElementType(e.target.value as EvidenceElementType)}
                   >
-                    <option value={EVIDENCE_ELEMENT_TYPES.TERM}>敏感词</option>
-                    <option value={EVIDENCE_ELEMENT_TYPES.PERSON}>主体</option>
-                    <option value={EVIDENCE_ELEMENT_TYPES.TOPIC}>主题</option>
+                    {EVIDENCE_ELEMENT_OPTIONS.map((option) => (
+                      <option key={option} value={option}>{EVIDENCE_ELEMENT_LABELS[option]}</option>
+                    ))}
                   </select>
                 </label>
                 <label className="evidence-field">
@@ -3591,9 +3594,9 @@ export function NewReviewPage() {
                       value={leadEvidenceElementType}
                       onChange={(e) => setLeadEvidenceElementType(e.target.value as EvidenceElementType)}
                     >
-                      <option value={EVIDENCE_ELEMENT_TYPES.TERM}>敏感词</option>
-                      <option value={EVIDENCE_ELEMENT_TYPES.PERSON}>主体</option>
-                      <option value={EVIDENCE_ELEMENT_TYPES.TOPIC}>主题</option>
+                      {EVIDENCE_ELEMENT_OPTIONS.map((option) => (
+                        <option key={option} value={option}>{EVIDENCE_ELEMENT_LABELS[option]}</option>
+                      ))}
                     </select>
                   </label>
                   <label>
