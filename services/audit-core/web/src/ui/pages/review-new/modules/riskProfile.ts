@@ -1,6 +1,6 @@
 export type MachineReviewStatusFilter = 'ALL' | 'UNHANDLED' | 'CONFIRMED' | 'FALSE_POSITIVE'
 
-export type RiskProfileHit = {
+type RiskProfileRecord = {
   category?: string
   term?: string
   termMain?: string
@@ -36,7 +36,7 @@ function normalizeKeyPart(value: unknown) {
   return String(value)
 }
 
-function toAssessmentHitIdentityKey(hit: RiskProfileHit) {
+function toAssessmentHitIdentityKey(hit: RiskProfileRecord) {
   const chapter = hit.chapter ?? hit.location?.chapter ?? ''
   const page = hit.page ?? hit.location?.page ?? ''
   const paragraph = hit.paragraph ?? hit.location?.paragraph ?? ''
@@ -53,20 +53,20 @@ function toAssessmentHitIdentityKey(hit: RiskProfileHit) {
 }
 
 function getHitStatus(
-  hit: RiskProfileHit,
+  hit: RiskProfileRecord,
   statusMap: Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'>,
 ): Exclude<MachineReviewStatusFilter, 'ALL'> {
   return statusMap[toAssessmentHitIdentityKey(hit)] || 'UNHANDLED'
 }
 
-function getHitDimension(hit: RiskProfileHit): string | null {
+function getHitDimension(hit: RiskProfileRecord): string | null {
   const raw = hit.explain?.evidence?.dimension
   if (typeof raw !== 'string') return null
   const normalized = raw.trim()
   return normalized || null
 }
 
-function getHitReasonCode(hit: RiskProfileHit): string | null {
+function getHitReasonCode(hit: RiskProfileRecord): string | null {
   const raw = hit.explain?.evidence?.reasonCode
   if (typeof raw !== 'string') return null
   const normalized = raw.trim()
@@ -74,7 +74,7 @@ function getHitReasonCode(hit: RiskProfileHit): string | null {
 }
 
 export function computeRiskProfileRows(
-  hits: RiskProfileHit[],
+  hits: RiskProfileRecord[],
   statusMap: Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'>,
   dimensions: readonly string[],
 ): RiskProfileRow[] {
@@ -102,24 +102,7 @@ export function computeRiskProfileRows(
   return rows
 }
 
-export function filterHitsByDimensionReasonStatus(
-  hits: RiskProfileHit[],
-  statusMap: Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'>,
-  selectedDimension: string | null,
-  selectedReasonCode: string | null,
-  statusFilter: MachineReviewStatusFilter,
-): RiskProfileHit[] {
-  return hits.filter((hit) => {
-    const dimension = getHitDimension(hit)
-    if (!dimension) return false
-    if (selectedDimension && dimension !== selectedDimension) return false
-    if (selectedReasonCode && getHitReasonCode(hit) !== selectedReasonCode) return false
-    if (statusFilter === 'ALL') return true
-    return getHitStatus(hit, statusMap) === statusFilter
-  })
-}
-
-export function computeReasonCodeOptions(filteredHits: RiskProfileHit[]) {
+export function computeReasonCodeOptions(filteredHits: RiskProfileRecord[]) {
   const countMap = new Map<string, number>()
   filteredHits.forEach((hit) => {
     const reasonCode = getHitReasonCode(hit)
