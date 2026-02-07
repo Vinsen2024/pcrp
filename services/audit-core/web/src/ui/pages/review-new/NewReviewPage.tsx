@@ -1582,6 +1582,9 @@ function DecisionDock({ taskId, task, onTaskChanged, evidenceFacts }: DecisionDo
     return String(value).slice(0, 19).replace('T', ' ')
   }, [])
 
+  const summaryStart = '—— 证据摘要（自动生成）——'
+  const summaryEnd = '—— 结束 ——'
+
   const buildEvidenceSummary = useCallback(() => {
     if (sortedEvidenceFacts.length === 0) return ''
     const top = sortedEvidenceFacts.slice(0, 5)
@@ -1594,23 +1597,27 @@ function DecisionDock({ taskId, task, onTaskChanged, evidenceFacts }: DecisionDo
       const contextShort = snapshot && typeof snapshot.contextShort === 'string' ? snapshot.contextShort : ''
       return `${index + 1}. ${fact.termMain || '未命名'}｜${elementType}｜${level}｜${category}${note ? `｜备注:${note}` : ''}${contextShort ? `｜上下文:${contextShort}` : ''}`
     })
-    return `证据池摘要（Top${top.length}）\n${lines.join('\n')}`
+    return `${summaryStart}\n证据池摘要（Top${top.length}）\n${lines.join('\n')}\n${summaryEnd}`
   }, [sortedEvidenceFacts])
 
   const handleGenerateSummary = useCallback(() => {
+    if (form.remark.includes(summaryStart)) {
+      setFormError(null)
+      setSuccess('已生成摘要')
+      return
+    }
     const summary = buildEvidenceSummary()
     if (!summary) {
       setFormError('暂无证据可生成摘要')
       return
     }
-    const block = `---\n${summary}\n---`
     setForm((prev) => ({
       ...prev,
-      remark: prev.remark ? `${prev.remark}\n\n${block}` : block,
+      remark: prev.remark ? `${prev.remark}\n\n${summary}` : summary,
     }))
     setSuccess('已生成裁决摘要')
     setFormError(null)
-  }, [buildEvidenceSummary])
+  }, [buildEvidenceSummary, form.remark, summaryStart])
 
   const buildPayload = useCallback(() => {
     const scopeCustomerIds = form.scopeType === 'CUSTOMER' ? parseScopeCustomerIds(form.scopeCustomerIdsText) : []
@@ -2903,6 +2910,9 @@ export function NewReviewPage() {
               <div className="small muted">
                 证据池 {evidenceFacts.length} 条（手工新增 + 线索转入）；将作为裁决依据
               </div>
+              <div className="small muted">
+                证据以添加时间为准；可能与机审时间/规则版本不一致
+              </div>
 
               <div className="evidence-form">
                 <div className="evidence-form-title">新增证据（手工）</div>
@@ -3710,6 +3720,17 @@ export function NewReviewPage() {
     setManualRiskLoading(true)
     try {
       await apiDelete(`/api/books/${bookId}/risk-facts/${fact.id}?taskId=${taskId}`)
+      if (getEvidenceSource(fact) === 'MACHINE_LEAD') {
+        const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
+        const leadKey = typeof evidence?.leadHitKey === 'string' ? evidence?.leadHitKey : ''
+        if (leadKey) {
+          setOptimisticLeadKeys((prev) => {
+            const next = new Set(prev)
+            next.delete(leadKey)
+            return next
+          })
+        }
+      }
       if (editingRiskId === fact.id) cancelEditManualRisk()
       await reloadRiskFacts()
     } catch (error) {
