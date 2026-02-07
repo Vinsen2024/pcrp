@@ -28,6 +28,7 @@ import { ASSESSMENT_SCAN_FIELDS } from './modules/assessmentScanFields'
 import { HitEvidencePanel } from './modules/hit/HitEvidencePanel'
 import { HitCard, type HitCardLockConfig } from './modules/hit/HitCard'
 import { HighlightedText, type HighlightRange } from './modules/hit/HighlightedText'
+import { DIMENSION_OPTIONS, getReasonOptions } from '../admin-sensitive/riskDimensions'
 
 type ScanHit = MachineReviewScanHit
 
@@ -63,6 +64,9 @@ type ScanResponse = {
 type MachineReviewTab = 'SELF' | 'PLATFORM'
 
 const RISK_DIMENSIONS = ['领导人', '主权', '政治', '历史', '宗教', '暴恐', '色情', '低俗', '性别'] as const
+const EVIDENCE_DIMENSION_OPTIONS = DIMENSION_OPTIONS.flatMap((dimension) =>
+  getReasonOptions(dimension).map((reason) => `${dimension} / ${reason}`),
+)
 
 const LOCKED_UI = {
   showCopyEvidence: false,
@@ -4087,7 +4091,7 @@ export function NewReviewPage() {
                 </label>
               </div>
               <datalist id="evidence-dimension-options">
-                {RISK_DIMENSIONS.map((dimension) => (
+                {EVIDENCE_DIMENSION_OPTIONS.map((dimension) => (
                   <option key={dimension} value={dimension} />
                 ))}
               </datalist>
