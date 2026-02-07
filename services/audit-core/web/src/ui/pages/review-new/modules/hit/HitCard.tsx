@@ -17,6 +17,9 @@ type HitCardProps = {
   status: 'UNHANDLED' | 'CONFIRMED' | 'FALSE_POSITIVE'
   pending: boolean
   riskLevel: 'HIGH' | 'MEDIUM' | 'LOW'
+  evidenceAdded?: boolean
+  evidencePending?: boolean
+  onAddEvidence?: () => void
   isSelected: boolean
   className?: string
   onSelect: () => void
@@ -116,6 +119,9 @@ export const HitCard = React.forwardRef<HTMLDivElement, HitCardProps>(({
   status,
   pending,
   riskLevel,
+  evidenceAdded = false,
+  evidencePending = false,
+  onAddEvidence,
   isSelected,
   className,
   onSelect,
@@ -194,6 +200,23 @@ export const HitCard = React.forwardRef<HTMLDivElement, HitCardProps>(({
           onClick={onFalsePositive}
         >{pending ? '提交中…' : status === 'CONFIRMED' ? '改回误报' : '误报'}</button>
       </div>
+      <div className="small muted">
+        确认仅标记机审结论；需要作为裁决依据请加入证据池
+      </div>
+      {(onAddEvidence || evidenceAdded) && (
+        <div className="hit-card-evidence" onClick={(event) => event.stopPropagation()}>
+          {evidenceAdded && <span className="hit-card-evidence-tag">✅ 已入证据</span>}
+          {evidenceAdded && (
+            <div className="small muted">已纳入证据池，可用于最终裁决依据</div>
+          )}
+          <button
+            disabled={evidenceAdded || evidencePending}
+            onClick={onAddEvidence}
+          >
+            {evidencePending ? '加入中…' : evidenceAdded ? '已加入' : '加入证据'}
+          </button>
+        </div>
+      )}
 
       {/* LOCKED: ruleMetaExtra 暂不展示，待 UI 成熟后统一清理 */}
       {lockedUi.showRuleMetaExtra && (
