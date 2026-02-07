@@ -516,6 +516,38 @@ function getEvidenceSource(fact: RiskFact) {
   return typeof evidence?.source === 'string' ? evidence.source : 'MANUAL'
 }
 
+function buildManualLocationJson(taskId: number, bookId: string) {
+  if (!Number.isFinite(taskId) || !bookId) return null
+  return {
+    source: 'MANUAL',
+    taskId,
+    bookId,
+  }
+}
+
+function normalizeEvidenceKey(value: string) {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+function buildEvidenceDedupKey({
+  termMain,
+  category,
+  level,
+  elementType,
+}: {
+  termMain: string
+  category: string
+  level: RiskFactLevel
+  elementType: EvidenceElementType
+}) {
+  return [
+    normalizeEvidenceKey(termMain),
+    normalizeEvidenceKey(category),
+    level,
+    elementType,
+  ].join('::')
+}
+
 function getLeadSnapshot(fact: RiskFact) {
   const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
   const snapshot = evidence?.leadSnapshot
@@ -1921,6 +1953,7 @@ export function NewReviewPage() {
   const [editingLeadSnapshot, setEditingLeadSnapshot] = useState<Record<string, unknown> | null>(null)
   const [editingLeadHitKey, setEditingLeadHitKey] = useState<string | null>(null)
   const [editingLeadRuleId, setEditingLeadRuleId] = useState<string | null>(null)
+  const [optimisticLeadKeys, setOptimisticLeadKeys] = useState<Set<string>>(new Set())
   const [leadEvidenceDrawerOpen, setLeadEvidenceDrawerOpen] = useState(false)
   const [leadEvidencePending, setLeadEvidencePending] = useState(false)
   const [leadEvidenceHit, setLeadEvidenceHit] = useState<ScanHit | null>(null)
@@ -2520,7 +2553,7 @@ export function NewReviewPage() {
   const imageFacts = useMemo(() => riskFacts.filter((fact) => fact.type === 'IMAGE'), [riskFacts])
   const evidenceFacts = useMemo(() => riskFacts, [riskFacts])
   const leadEvidenceKeys = useMemo(() => {
-    const keys = new Set<string>()
+    const keys = new Set<string>(optimisticLeadKeys)
     evidenceFacts.forEach((fact) => {
       if (fact.taskId && Number.isFinite(taskId) && fact.taskId !== taskId) return
       if (getEvidenceSource(fact) !== 'MACHINE_LEAD') return
@@ -2529,7 +2562,7 @@ export function NewReviewPage() {
       if (leadKey) keys.add(leadKey)
     })
     return keys
-  }, [evidenceFacts, taskId])
+  }, [evidenceFacts, optimisticLeadKeys, taskId])
   const metadataHits = useMemo(() => scanHits.filter((hit) => isMetadataHit(hit)), [scanHits])
   const textHits = useMemo(() => scanHits.filter((hit) => !isListSignal(hit) && !isMetadataHit(hit)), [scanHits])
   const sortedEvidenceFacts = useMemo(
@@ -2938,7 +2971,7 @@ export function NewReviewPage() {
                   const note = getEvidenceNote(fact)
                   const elementType = getEvidenceElementType(fact)
                   const category = getEvidenceCategory(fact)
-                  const createdByLabel = fact.createdBy ? `ID ${fact.createdBy}` : '—'
+                  const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : '—'
                   const updatedAtRaw = (fact as Record<string, unknown>).updatedAt
                   const updatedAt = typeof updatedAtRaw === 'string' ? updatedAtRaw : null
                   const updatedByRaw = (fact as Record<string, unknown>).updatedBy
@@ -2955,6 +2988,7 @@ export function NewReviewPage() {
                                 {isLead ? '来自机审线索' : '人工'}
                               </span>
                             </div>
+                            {isLead && <div className="small muted">来源于机审线索（溯源只读）</div>}
                             <div className="evidence-edit-label">
                               <span>要素：</span>
                               {isLead ? (
@@ -3481,6 +3515,7 @@ export function NewReviewPage() {
           },
         },
       })
+      setOptimisticLeadKeys((prev) => new Set(prev).add(leadEvidenceHitKey))
       window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '已加入证据池', variant: 'success' } }))
       closeLeadEvidenceDrawer()
       await reloadRiskFacts()
@@ -3513,6 +3548,28 @@ export function NewReviewPage() {
       window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '请填写敏感要素', variant: 'error' } }))
       return
     }
+    const dedupKey = buildEvidenceDedupKey({
+      termMain: term,
+      category: manualEvidenceCategory.trim() || '未分类',
+      level: manualRiskLevel,
+      elementType: manualEvidenceElementType,
+    })
+    const hasDup = evidenceFacts.some((fact) => {
+      const elementType = getEvidenceElementType(fact)
+      const category = getEvidenceCategory(fact)
+      const level = (fact.level as RiskFactLevel) || manualRiskLevel
+      const termMain = fact.termMain || ''
+      return buildEvidenceDedupKey({ termMain, category, level, elementType }) === dedupKey
+    })
+    if (hasDup) {
+      const confirmed = window.confirm('证据池已存在相同要素，仍要新增吗？')
+      if (!confirmed) return
+    }
+    const locationJson = buildManualLocationJson(taskId, bookId)
+    if (!locationJson) {
+      window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '缺少位置信息，暂不支持手工新增，请联系开发', variant: 'error' } }))
+      return
+    }
     setManualRiskLoading(true)
     try {
       await apiPost(`/api/books/${bookId}/risk-facts`, {
@@ -3522,6 +3579,7 @@ export function NewReviewPage() {
         level: manualRiskLevel,
         note: manualRiskNote.trim(),
         type: 'TEXT',
+        locationJson,
         evidenceJson: {
           source: 'MANUAL',
           category: manualEvidenceCategory.trim() || '未分类',
@@ -3535,12 +3593,25 @@ export function NewReviewPage() {
       setManualEvidenceCategory('未分类')
       await reloadRiskFacts()
     } catch (error) {
-      const message = error instanceof Error ? error.message : '新增敏感信息失败'
+      const raw = error instanceof Error ? error.message : '新增敏感信息失败'
+      const message = raw.toLowerCase().includes('location')
+        ? '缺少位置信息，暂不支持手工新增，请联系开发'
+        : raw
       window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant: 'error' } }))
     } finally {
       setManualRiskLoading(false)
     }
-  }, [bookId, manualEvidenceCategory, manualEvidenceElementType, manualRiskLevel, manualRiskNote, manualRiskTerm, reloadRiskFacts, taskId])
+  }, [
+    bookId,
+    evidenceFacts,
+    manualEvidenceCategory,
+    manualEvidenceElementType,
+    manualRiskLevel,
+    manualRiskNote,
+    manualRiskTerm,
+    reloadRiskFacts,
+    taskId,
+  ])
 
   const startEditManualRisk = useCallback((fact: RiskFact) => {
     const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
@@ -3587,7 +3658,6 @@ export function NewReviewPage() {
       if (editingEvidenceSource === 'MACHINE_LEAD') {
         if (editingLeadHitKey) evidenceJson.leadHitKey = editingLeadHitKey
         if (editingLeadRuleId) evidenceJson.leadRuleId = editingLeadRuleId
-        if (editingLeadSnapshot) evidenceJson.leadSnapshot = editingLeadSnapshot
       }
       await apiPatch(`/api/books/${bookId}/risk-facts/${editingRiskId}`, {
         taskId,
