@@ -1704,7 +1704,9 @@ function DecisionDock({ taskId, task, onTaskChanged, evidenceFacts }: DecisionDo
   return (
     <section className="review-section decision-dock">
       <div className="section-title">审读裁决 Dock</div>
-      <div className="small muted" style={{ marginBottom: 4 }}>证据池 {evidenceCount} 条（将作为本次裁决依据）</div>
+      <div className="small muted" style={{ marginBottom: 4 }}>
+        证据池 {evidenceCount} 条（提交裁决时将自动关联证据池作为依据，无需手动选择）
+      </div>
       <div className="small" style={{ marginBottom: 8 }}>{hint.badge} · {hint.message}</div>
       {task?.status === 'AUTO_APPROVED' && (
         <div className="alert alert-info" style={{ marginBottom: 8 }}>
@@ -1836,7 +1838,13 @@ function DecisionDock({ taskId, task, onTaskChanged, evidenceFacts }: DecisionDo
         />
       </label>
       <div className="row" style={{ marginTop: 8 }}>
-        <button className="btn btn-secondary" type="button" disabled={!editable || evidenceCount === 0} onClick={handleGenerateSummary}>
+        <button
+          className="btn btn-secondary"
+          type="button"
+          disabled={!editable || evidenceCount === 0}
+          onClick={handleGenerateSummary}
+          title="仅生成备注摘要，不影响证据池作为裁决依据"
+        >
           生成裁决摘要（从证据池）
         </button>
       </div>
@@ -2892,7 +2900,9 @@ export function NewReviewPage() {
 
             <section className="review-section evidence-pool">
               <div className="section-title">证据池（Evidence）</div>
-              <div className="small muted">证据池 {evidenceFacts.length} 条（手工新增 + 线索转入）</div>
+              <div className="small muted">
+                证据池 {evidenceFacts.length} 条（手工新增 + 线索转入）；将作为裁决依据
+              </div>
 
               <div className="evidence-form">
                 <div className="evidence-form-title">新增证据（手工）</div>
