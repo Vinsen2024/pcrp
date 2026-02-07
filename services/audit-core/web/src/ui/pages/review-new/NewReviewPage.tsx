@@ -2559,19 +2559,6 @@ export function NewReviewPage() {
     )
   }
 
-  const decisionGroups = decision?.list?.groupsSummary ?? []
-  const decisionListType = decision?.list?.listType ?? null
-  const decisionCardTone = decision?.action === 'AUTO_PASS'
-    ? { border: '#34d399', background: '#ecfdf5', color: '#065f46' }
-    : decision?.action === 'AUTO_BLOCK'
-      ? { border: '#f87171', background: '#fef2f2', color: '#991b1b' }
-      : null
-  const decisionHint = listDecisionWithOther
-    ? decision?.action === 'AUTO_BLOCK'
-      ? '已命中黑名单，以下风险点仅供参考'
-      : '已命中白名单，以下风险点仅供参考'
-    : decision?.reason || ''
-
   const openViewer = useCallback((asset: BookAsset, isMock?: boolean) => {
     setViewer({ asset, isMock })
   }, [])
@@ -2759,7 +2746,7 @@ export function NewReviewPage() {
       <section className="review-section evidence-pool">
         <div className="section-title">证据池（Evidence）</div>
         <div className="small muted">
-          证据池 {evidenceFacts.length} 条（手工新增 + 线索转入）；将作为裁决依据
+          证据池 {evidenceFacts.length} 条（手工新增 + 线索转入）；用于留痕/溯源，不参与正文命中统计
         </div>
         <div className="small muted">
           证据以添加时间为准；可能与机审时间/规则版本不一致
@@ -2781,6 +2768,14 @@ export function NewReviewPage() {
             const updatedAt = typeof updatedAtRaw === 'string' ? updatedAtRaw : null
             const updatedByRaw = (fact as Record<string, unknown>).updatedBy
             const updatedBy = typeof updatedByRaw === 'number' || typeof updatedByRaw === 'string' ? String(updatedByRaw) : null
+            const displayTime = updatedAt ? formatDateTime(updatedAt) : formatDateTime(fact.createdAt)
+            const location = (fact as Record<string, unknown>).locationJson as Record<string, unknown> | null | undefined
+            const chapter = typeof location?.chapter === 'string' ? location.chapter : null
+            const page = typeof location?.page === 'string' ? location.page : null
+            const paragraph = typeof location?.paragraph === 'string' ? location.paragraph : null
+            const locationText = [chapter && `章节 ${chapter}`, page && `页码 ${page}`, paragraph && `段落 ${paragraph}`]
+              .filter(Boolean)
+              .join(' / ') || '—'
             const leadSnapshot = getLeadSnapshot(fact)
             return (
               <div key={fact.id} className={`evidence-item ${isLead ? 'is-lead' : ''}`}>
@@ -2880,35 +2875,41 @@ export function NewReviewPage() {
                       </span>
                     </div>
                     <div className="small">
-                      元素类别：{formatEvidenceElementType(elementType)} · 等级：{formatRiskLevel(fact.level || null)} · 维度：{category} · 原因：{reasonCode || '—'}
+                      关联：{locationText} · 时间：{displayTime}
                     </div>
-                    <div className="small">备注：{note || '—'}</div>
-                    <div className="small muted">
-                      添加人：{createdByLabel} · 添加时间：{formatDateTime(fact.createdAt)}
-                      {updatedAt && (
-                        <> · 更新：{formatDateTime(updatedAt)}{updatedBy ? `（${updatedBy}）` : ''}</>
+                    <details className="evidence-source" style={{ marginTop: 8 }}>
+                      <summary>查看详情</summary>
+                      <div className="small">
+                        类型：{formatEvidenceElementType(elementType)} · 维度：{category} · 原因：{reasonCode || '—'}
+                      </div>
+                      <div className="small">等级：{formatRiskLevel(fact.level || null)} · 备注：{note || '—'}</div>
+                      <div className="small muted">
+                        添加人：{createdByLabel}
+                        {updatedAt && (
+                          <> · 更新：{formatDateTime(updatedAt)}{updatedBy ? `（${updatedBy}）` : ''}</>
+                        )}
+                        {!updatedAt && (
+                          <>
+                            {/* TODO: RiskFact 未暴露 updatedAt/updatedBy 时统一显示占位 */}
+                            <span> · 更新：—</span>
+                          </>
+                        )}
+                      </div>
+                      <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+                        <button className="btn btn-ghost" type="button" onClick={() => startEditManualRisk(fact)}>编辑</button>
+                        <button className="btn btn-ghost" type="button" onClick={() => deleteManualRisk(fact)}>删除</button>
+                      </div>
+                      {isLead && leadSnapshot && (
+                        <details className="evidence-source" style={{ marginTop: 8 }}>
+                          <summary>查看来源（溯源）</summary>
+                          <div className="small">机审维度：{String(leadSnapshot.machineCategory || '—')}</div>
+                          <div className="small">机审等级：{String(leadSnapshot.machineLevel || '—')}</div>
+                          <div className="small">命中原因：{String(leadSnapshot.machineReasonCode || '—')}</div>
+                          <div className="small">规则：{String(leadSnapshot.ruleId || '—')} · {String(leadSnapshot.ruleVersion || '—')}</div>
+                          <div className="small">上下文：{String(leadSnapshot.contextShort || '—')}</div>
+                        </details>
                       )}
-                      {!updatedAt && (
-                        <>
-                          {/* TODO: RiskFact 未暴露 updatedAt/updatedBy 时统一显示占位 */}
-                          <span> · 更新：—</span>
-                        </>
-                      )}
-                    </div>
-                    <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
-                      <button className="btn btn-ghost" type="button" onClick={() => startEditManualRisk(fact)}>编辑</button>
-                      <button className="btn btn-ghost" type="button" onClick={() => deleteManualRisk(fact)}>删除</button>
-                    </div>
-                    {isLead && leadSnapshot && (
-                      <details className="evidence-source" style={{ marginTop: 8 }}>
-                        <summary>查看来源（溯源）</summary>
-                        <div className="small">机审维度：{String(leadSnapshot.machineCategory || '—')}</div>
-                        <div className="small">机审等级：{String(leadSnapshot.machineLevel || '—')}</div>
-                        <div className="small">命中原因：{String(leadSnapshot.machineReasonCode || '—')}</div>
-                        <div className="small">规则：{String(leadSnapshot.ruleId || '—')} · {String(leadSnapshot.ruleVersion || '—')}</div>
-                        <div className="small">上下文：{String(leadSnapshot.contextShort || '—')}</div>
-                      </details>
-                    )}
+                    </details>
                   </>
                 )}
               </div>
@@ -2973,59 +2974,7 @@ export function NewReviewPage() {
           </button>
         </div>
       )}
-      {machineReviewTab === 'PLATFORM' && platformEnabled ? renderPlatformScanSections() : (
-        <>
-          {isAutoDecision && decisionCardTone && decisionListType && (
-            <section
-              className="review-section"
-              style={{
-                borderColor: decisionCardTone.border,
-                background: decisionCardTone.background,
-                color: decisionCardTone.color,
-              }}
-            >
-              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-                <div>
-                  <div className="section-title" style={{ marginBottom: 6 }}>
-                    名单自动裁决 · {formatDecisionAction(decision?.action)}
-                  </div>
-                  <div className="small" style={{ marginBottom: 6 }}>命中类型：{decisionListType === 'WHITE' ? '白名单' : '黑名单'}</div>
-                  {decisionHint && <div className="small" style={{ marginBottom: 6 }}>{decisionHint}</div>}
-                </div>
-                <button className="ghostButton" disabled={!bookId} onClick={toggleDecisionEvents} title={bookId ? '查看最近名单裁决历史' : ''}>
-                  🕘 历史
-                </button>
-              </div>
-              <div className="row" style={{ gap: 16, flexWrap: 'wrap', marginTop: 8 }}>
-                <div className="small">ISBN：{bookId || '—'}</div>
-                <div className="small">配置版本：{decision?.configVersion || scanConfigVersion || '—'}</div>
-                <div className="small">命中分组：{decisionGroups.map((group) => group.groupName).join('、') || '—'}</div>
-              </div>
-              {decisionEventsOpen && (
-                <div className="card" style={{ marginTop: 12 }}>
-                  <div className="section-title" style={{ marginBottom: 6 }}>最近 5 条运行时事件</div>
-                  {decisionEventsLoading && <div className="small">加载中…</div>}
-                  {decisionEventsErr && <div className="small page-error">{decisionEventsErr}</div>}
-                  {!decisionEventsLoading && decisionEvents.length === 0 && <div className="small">暂无历史事件</div>}
-                  {decisionEvents.map((event) => (
-                    <div key={event.id} className="small" style={{ marginBottom: 4 }}>
-                      {formatDecisionEventLine(event)}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-          {listDecisionWithOther ? (
-            <details className="review-section" style={{ borderStyle: 'dashed' }}>
-              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>名单命中 + 其它风险点（默认折叠，点击展开）</summary>
-              <div style={{ marginTop: 12 }}>{renderRiskSections()}</div>
-            </details>
-          ) : (
-            renderRiskSections()
-          )}
-        </>
-      )}
+      {machineReviewTab === 'PLATFORM' && platformEnabled ? renderPlatformScanSections() : renderRiskSections()}
     </section>
   )
 
