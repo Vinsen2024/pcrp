@@ -28,6 +28,7 @@ import { ASSESSMENT_SCAN_FIELDS } from './modules/assessmentScanFields'
 import { HitCard } from './modules/hit/HitCard'
 import { HighlightedText, type HighlightRange } from './modules/hit/HighlightedText'
 import { DIMENSION_OPTIONS, getReasonOptions } from '../admin-sensitive/riskDimensions'
+import { EVIDENCE_ELEMENT_TYPES, HIT_KIND, RULE_PREFIXES, type EvidenceElementType } from './modules/reviewConstants'
 
 type ScanHit = MachineReviewScanHit
 
@@ -380,7 +381,7 @@ function computeReviewSummary(
 
   contentHits.forEach(({ hit, ruleId, ruleMeta }) => {
     total += 1
-    const hitKey = toAssessmentHitIdentityKey(hit)
+    const hitKey = toAssessmentHitKey(hit)
     const mappedStatus = assessmentHitStatusMap[hitKey]
     const status: 'CONFIRMED' | 'FALSE_POSITIVE' | 'UNHANDLED' = mappedStatus ? mappedStatus : 'UNHANDLED'
     if (status === 'CONFIRMED') confirmed += 1
@@ -402,12 +403,6 @@ function computeReviewSummary(
       : 'LOW'
 
   return { total, confirmed, unhandled, falsePositive, riskCounts, overallRisk, deprecatedCount }
-}
-
-function getMatchedValue(hit: ScanHit) {
-  const locationValue = hit.location?.value
-  if (typeof locationValue === 'string' && locationValue.trim()) return locationValue.trim()
-  return hit.termMain || hit.term || '命中项'
 }
 
 function buildMetadataTooltip(hits: ScanHit[]) {
@@ -458,17 +453,15 @@ function formatRuleStatus(status: RuleMetaStatus | undefined) {
   return status === 'DEPRECATED' ? '已停用' : '生效中'
 }
 
-type EvidenceElementType = 'TERM' | 'ENTITY' | 'TOPIC'
-
 function normalizeEvidenceElementType(value: unknown): EvidenceElementType {
-  if (value === 'ENTITY') return 'ENTITY'
-  if (value === 'TOPIC') return 'TOPIC'
+  if (value === EVIDENCE_ELEMENT_TYPES.PERSON) return EVIDENCE_ELEMENT_TYPES.PERSON
+  if (value === EVIDENCE_ELEMENT_TYPES.TOPIC) return EVIDENCE_ELEMENT_TYPES.TOPIC
   return 'TERM'
 }
 
 function formatEvidenceElementType(value: EvidenceElementType) {
-  if (value === 'ENTITY') return '主体'
-  if (value === 'TOPIC') return '主题'
+  if (value === EVIDENCE_ELEMENT_TYPES.PERSON) return '主体'
+  if (value === EVIDENCE_ELEMENT_TYPES.TOPIC) return '主题'
   return '敏感词'
 }
 
@@ -651,7 +644,7 @@ function getLocationMetaValue(location: ScanHit['location'], key: 'chapter' | 'p
   return typeof value === 'string' ? value : undefined
 }
 
-function toAssessmentHitIdentityKey(hit: ScanHit) {
+function toAssessmentHitKey(hit: ScanHit) {
   const chapter = hit.chapter ?? getLocationMetaValue(hit.location, 'chapter') ?? ''
   const page = hit.page ?? getLocationMetaValue(hit.location, 'page') ?? ''
   const paragraph = hit.paragraph ?? getLocationMetaValue(hit.location, 'paragraph') ?? ''
@@ -667,7 +660,7 @@ function toAssessmentHitIdentityKey(hit: ScanHit) {
   ].join('::')
 }
 
-function toPersistedFindingIdentityKey(finding: MachineReviewFinding) {
+function toPersistedFindingKey(finding: MachineReviewFinding) {
   return [
     normalizeKeyPart(finding.category),
     normalizeKeyPart(finding.term),
@@ -700,11 +693,11 @@ function normalizeFeedbackFromResponse(
 }
 
 function isEntityHit(hit: ScanHit) {
-  return hit.type === 'ENTITY'
+  return hit.type === HIT_KIND.PERSON
 }
 
 function isThemeHit(hit: ScanHit) {
-  return hit.type === 'THEME'
+  return hit.type === HIT_KIND.SUBJECT
 }
 
 function isMetadataHit(hit: ScanHit) {
@@ -2084,7 +2077,7 @@ export function NewReviewPage() {
         const idMap: Record<string, number> = {}
         const statusMap: Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'> = {}
         ;(resp.items || []).forEach((finding) => {
-          const key = toPersistedFindingIdentityKey(finding)
+          const key = toPersistedFindingKey(finding)
           if (!(key in idMap)) idMap[key] = Number(finding.id)
           if (finding.feedback?.status) {
             statusMap[key] = finding.feedback.status === 'FALSE_POSITIVE' ? 'FALSE_POSITIVE' : 'CONFIRMED'
@@ -2172,14 +2165,14 @@ export function NewReviewPage() {
 
   const scanRuleIds = useMemo(() => normalizeStringArray(scanHits.map((hit) => getHitRuleId(hit))), [scanHits])
   const scanRuleVersions = useMemo(() => normalizeStringArray([scanConfigVersion]), [scanConfigVersion])
-  const listRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith('LIST_GROUP_')), [scanRuleIds])
-  const entityRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith('ENTITY_')), [scanRuleIds])
-  const themeRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith('THEME_')), [scanRuleIds])
+  const listRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith(RULE_PREFIXES.LIST_GROUP)), [scanRuleIds])
+  const personRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith(RULE_PREFIXES.PERSON)), [scanRuleIds])
+  const subjectRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith(RULE_PREFIXES.SUBJECT)), [scanRuleIds])
   const otherRuleIds = useMemo(
     () =>
       scanRuleIds.filter(
         (ruleId) =>
-          !ruleId.startsWith('LIST_GROUP_') && !ruleId.startsWith('ENTITY_') && !ruleId.startsWith('THEME_'),
+          !ruleId.startsWith(RULE_PREFIXES.LIST_GROUP) && !ruleId.startsWith(RULE_PREFIXES.PERSON) && !ruleId.startsWith(RULE_PREFIXES.SUBJECT),
       ),
     [scanRuleIds],
   )
@@ -2202,11 +2195,11 @@ export function NewReviewPage() {
         if (listRuleIds.length > 0) {
           requests.push(apiGet<RuleMetaResponse>(buildMetaQuery(listRuleIds, scanRuleVersions, 'LIST')))
         }
-        if (entityRuleIds.length > 0) {
-          requests.push(apiGet<RuleMetaResponse>(buildMetaQuery(entityRuleIds, scanRuleVersions, 'ENTITY')))
+        if (personRuleIds.length > 0) {
+          requests.push(apiGet<RuleMetaResponse>(buildMetaQuery(personRuleIds, scanRuleVersions, HIT_KIND.PERSON)))
         }
-        if (themeRuleIds.length > 0) {
-          requests.push(apiGet<RuleMetaResponse>(buildMetaQuery(themeRuleIds, scanRuleVersions, 'THEME')))
+        if (subjectRuleIds.length > 0) {
+          requests.push(apiGet<RuleMetaResponse>(buildMetaQuery(subjectRuleIds, scanRuleVersions, HIT_KIND.SUBJECT)))
         }
         const responses = requests.length > 0 ? await Promise.all(requests) : []
         if (cancelled) return
@@ -2230,7 +2223,7 @@ export function NewReviewPage() {
     return () => {
       cancelled = true
     }
-  }, [entityRuleIds, listRuleIds, otherRuleIds, scanRuleIds.length, scanRuleVersions, themeRuleIds])
+  }, [personRuleIds, listRuleIds, otherRuleIds, scanRuleIds.length, scanRuleVersions, subjectRuleIds])
 
   const scanHitsWithMeta = useMemo(
     () =>
@@ -2250,11 +2243,6 @@ export function NewReviewPage() {
     () => textHitsWithMeta.filter(({ hit }) => !isSignalLikeHit(hit)),
     [textHitsWithMeta],
   )
-  const signalHitsWithMeta = useMemo(
-    () => textHitsWithMeta.filter(({ hit }) => isSignalLikeHit(hit)),
-    [textHitsWithMeta],
-  )
-
   const reviewSummary = useMemo(
     () => computeReviewSummary(contentHitsWithMeta, assessmentHitStatusMap, ruleMetaMap, riskLevelOfHit),
     [assessmentHitStatusMap, contentHitsWithMeta, ruleMetaMap],
@@ -2278,7 +2266,7 @@ export function NewReviewPage() {
       const next = map.get(dimension) || []
       next.push(item)
       map.set(dimension, next)
-      const hitKey = toAssessmentHitIdentityKey(item.hit)
+      const hitKey = toAssessmentHitKey(item.hit)
       const status = assessmentHitStatusMap[hitKey] ? assessmentHitStatusMap[hitKey] : 'UNHANDLED'
       if (status === 'UNHANDLED') {
         unhandledMap.set(dimension, (unhandledMap.get(dimension) || 0) + 1)
@@ -2297,7 +2285,7 @@ export function NewReviewPage() {
     const counts = new Map<string, number>()
     contentHitGroups.forEach((group) => {
       group.hits.forEach(({ hit }) => {
-        const hitKey = toAssessmentHitIdentityKey(hit)
+        const hitKey = toAssessmentHitKey(hit)
         counts.set(hitKey, (counts.get(hitKey) || 0) + 1)
       })
     })
@@ -2305,7 +2293,7 @@ export function NewReviewPage() {
     const groups = contentHitGroups.map((group) => ({
       ...group,
       items: group.hits.map((item) => {
-        const hitKey = toAssessmentHitIdentityKey(item.hit)
+        const hitKey = toAssessmentHitKey(item.hit)
         const seen = (usage.get(hitKey) || 0) + 1
         usage.set(hitKey, seen)
         const hasDup = (counts.get(hitKey) || 0) > 1
@@ -2341,7 +2329,7 @@ export function NewReviewPage() {
     hit: ScanHit,
     status: 'CONFIRMED' | 'FALSE_POSITIVE'
   ) => {
-    const key = toAssessmentHitIdentityKey(hit)
+    const key = toAssessmentHitKey(hit)
     const findingId = assessmentHitFindingIdMap[key]
     if (!findingId) {
       setAssessmentFeedbackErr('该命中暂无可回写的落库记录，请先执行正式机审后再反馈')
@@ -2416,7 +2404,7 @@ export function NewReviewPage() {
       if (!dimension) return
       const row = rowMap.get(dimension as (typeof RISK_DIMENSIONS)[number])
       if (!row) return
-      const status = getAssessmentHitStatus(toAssessmentHitIdentityKey(hit), assessmentHitStatusMap)
+      const status = getAssessmentHitStatus(toAssessmentHitKey(hit), assessmentHitStatusMap)
       row.total += 1
       if (status === 'UNHANDLED') row.unhandled += 1
       if (status === 'CONFIRMED') row.confirmed += 1
@@ -2424,26 +2412,6 @@ export function NewReviewPage() {
     })
     return rows
   }, [assessmentHitStatusMap, contentHitsWithMeta])
-
-  const signalHitGroups = useMemo(() => {
-    const map = new Map<string, Array<{ hit: ScanHit; ruleId: string | null; ruleMeta: RuleMetaItem | null }>>()
-    signalHitsWithMeta.forEach((item) => {
-      const rawDimension = item.hit.explain?.evidence?.dimension
-      const dimension = typeof rawDimension === 'string' ? rawDimension.trim() : ''
-      const label = dimension || item.hit.category || item.hit.type || '未分类'
-      const next = map.get(label) || []
-      next.push(item)
-      map.set(label, next)
-    })
-    return Array.from(map.entries())
-      .map(([label, hits]) => ({ label, hits }))
-      .sort((a, b) => b.hits.length - a.hits.length)
-  }, [signalHitsWithMeta])
-
-  const signalGroupSummary = useMemo(
-    () => (signalHitGroups.length > 0 ? signalHitGroups.map((group) => `${group.label} ${group.hits.length}`).join(' · ') : '—'),
-    [signalHitGroups],
-  )
 
   const leadContext = useMemo(
     () => (leadEvidenceHit ? resolveContextText(leadEvidenceHit) : { text: '', canHighlight: false, reason: '暂无上下文' }),
@@ -2456,21 +2424,17 @@ export function NewReviewPage() {
   const leadShowHighlight = Boolean(leadContext.text && leadHighlightRanges.length > 0 && leadContext.canHighlight)
 
   useEffect(() => {
-    setSelectedReasonCode(null)
-  }, [selectedRiskDimension])
-
-  useEffect(() => {
     if (contentHitsWithMeta.length === 0) {
       setSelectedHitKey(null)
       return
     }
     if (!selectedHitKey) {
-      setSelectedHitKey(toAssessmentHitIdentityKey(contentHitsWithMeta[0].hit))
+      setSelectedHitKey(toAssessmentHitKey(contentHitsWithMeta[0].hit))
       return
     }
-    const exists = contentHitsWithMeta.some(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey)
+    const exists = contentHitsWithMeta.some(({ hit }) => toAssessmentHitKey(hit) === selectedHitKey)
     if (!exists) {
-      setSelectedHitKey(toAssessmentHitIdentityKey(contentHitsWithMeta[0].hit))
+      setSelectedHitKey(toAssessmentHitKey(contentHitsWithMeta[0].hit))
     }
   }, [contentHitsWithMeta, selectedHitKey])
 
@@ -2532,7 +2496,6 @@ export function NewReviewPage() {
   const weightText = useMemo(() => getBookValue(bookRecord, ['weight']), [bookRecord])
   const priceText = useMemo(() => getBookValue(bookRecord, ['price', 'pricing', 'listPrice']), [bookRecord])
 
-  const imageFacts = useMemo(() => riskFacts.filter((fact) => fact.type === 'IMAGE'), [riskFacts])
   const evidenceFacts = useMemo(() => riskFacts, [riskFacts])
   const leadEvidenceKeys = useMemo(() => {
     const keys = new Set<string>(optimisticLeadKeys)
@@ -2546,7 +2509,6 @@ export function NewReviewPage() {
     return keys
   }, [evidenceFacts, optimisticLeadKeys, taskId])
   const metadataHits = useMemo(() => scanHits.filter((hit) => isMetadataHit(hit)), [scanHits])
-  const textHits = useMemo(() => scanHits.filter((hit) => !isListSignal(hit) && !isMetadataHit(hit)), [scanHits])
   const sortedEvidenceFacts = useMemo(
     () =>
       [...evidenceFacts].sort((a, b) => {
@@ -2559,37 +2521,6 @@ export function NewReviewPage() {
       }),
     [evidenceFacts],
   )
-
-  type MetadataRiskFact = {
-    id: string
-    type: 'ENTITY' | 'THEME'
-    level: string | null | undefined
-    termMain: string
-    field: string | null | undefined
-    matchedValue: string
-    matchedBy: string | null
-  }
-
-  const metadataRiskFacts = useMemo<MetadataRiskFact[]>(
-    () =>
-      metadataHits.map((hit, index) => ({
-        id: `meta-${hit.type || 'META'}-${index}`,
-        type: (hit.type === 'THEME' ? 'THEME' : 'ENTITY') as 'ENTITY' | 'THEME',
-        level: hit.level,
-        termMain: hit.termMain || hit.term || '命中项',
-        field: hit.field,
-        matchedValue: getMatchedValue(hit),
-        matchedBy: (() => {
-          const explainRecord = hit.explain as Record<string, unknown> | null | undefined
-          const matchedByRaw = explainRecord?.matchedBy
-          return typeof matchedByRaw === 'string' ? matchedByRaw : null
-        })(),
-      })),
-    [metadataHits],
-  )
-
-  const entityRiskFacts = useMemo(() => metadataRiskFacts.filter((fact) => fact.type === 'ENTITY'), [metadataRiskFacts])
-  const themeRiskFacts = useMemo(() => metadataRiskFacts.filter((fact) => fact.type === 'THEME'), [metadataRiskFacts])
 
   const metadataHitsByField = useMemo(() => {
     const map = new Map<string, ScanHit[]>()
@@ -2672,7 +2603,7 @@ export function NewReviewPage() {
         <div className="section-title">
           风险评估（正文命中）
           <span
-            title={'正文命中：可定位到文本落点，支持确认/误判。\n策略信号：来自名单/矩阵等策略判定，辅助审读，不参与正文命中统计。'}
+            title={'正文命中：可定位到文本落点，支持确认/误判。\n名单/矩阵信号：辅助审读，不参与正文命中统计。'}
             style={{ marginLeft: 6, cursor: 'help', color: '#6b7280', fontSize: 14 }}
             aria-label="content-signal-tip"
           >
@@ -2687,7 +2618,7 @@ export function NewReviewPage() {
               <div className="summary-main">未确认 {reviewSummary.unhandled} / 共 {reviewSummary.total} 条</div>
               <div className="summary-sub">已确认 {reviewSummary.confirmed} · 误报 {reviewSummary.falsePositive}</div>
               <div className="summary-risk">风险等级分布：高 {reviewSummary.riskCounts.HIGH} · 中 {reviewSummary.riskCounts.MEDIUM} · 低 {reviewSummary.riskCounts.LOW}</div>
-              <div className="summary-note">统计口径：正文命中（不含策略信号）</div>
+              <div className="summary-note">统计口径：正文命中（不含名单/矩阵信号）</div>
               {reviewHint && <div className="small muted">{reviewHint}</div>}
             </div>
           <div className="assessment-summary-meta">
@@ -2713,7 +2644,7 @@ export function NewReviewPage() {
         )}
         {isListAutoDecisionOnly && (
           <div className="assessment-meta-tip" style={{ marginBottom: 8 }}>
-            当前仅命中策略信号（名单/矩阵），正文命中为空。
+            当前仅命中名单/矩阵信号，正文命中为空。
           </div>
         )}
 
@@ -2885,9 +2816,9 @@ export function NewReviewPage() {
                           value={editingEvidenceElementType}
                           onChange={(e) => setEditingEvidenceElementType(e.target.value as EvidenceElementType)}
                         >
-                          <option value="TERM">敏感词</option>
-                          <option value="ENTITY">主体</option>
-                          <option value="TOPIC">主题</option>
+                          <option value={EVIDENCE_ELEMENT_TYPES.TERM}>敏感词</option>
+                          <option value={EVIDENCE_ELEMENT_TYPES.PERSON}>主体</option>
+                          <option value={EVIDENCE_ELEMENT_TYPES.TOPIC}>主题</option>
                         </select>
                       </label>
                       <label>
@@ -2986,132 +2917,6 @@ export function NewReviewPage() {
         </div>
       </section>
 
-      <section className="review-section">
-        <div className="section-title">策略信号（辅助判断）</div>
-        <div className="small muted" style={{ marginBottom: 6 }}>
-          来自矩阵/名单等策略判定，不参与正文命中统计
-        </div>
-        <div className="small muted" style={{ marginBottom: 10 }}>
-          总数 {signalHitsWithMeta.length} · 类型分布 {signalGroupSummary}
-        </div>
-        <div className="small muted" style={{ marginBottom: 10 }}>
-          类型分布口径：优先使用 evidence.dimension，其次 category/type。
-        </div>
-        {signalHitsWithMeta.length === 0 ? (
-          <div className="small">暂无策略信号。</div>
-        ) : (
-          <div style={{ display: 'grid', gap: 10 }}>
-            {signalHitGroups.map((group) => (
-              <div key={group.label} className="softPanel" style={{ padding: 12 }}>
-                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-                  <div className="small">{group.label}</div>
-                  <div className="small muted">{group.hits.length}</div>
-                </div>
-                <div className="scan-hit-list" style={{ maxHeight: 220, overflow: 'auto' }}>
-                  {group.hits.map(({ hit }, index) => {
-                    const rawReasonCode = hit.explain?.evidence?.reasonCode
-                    const hitReasonCode = typeof rawReasonCode === 'string' ? rawReasonCode.trim() : ''
-                    const rawDimension = hit.explain?.evidence?.dimension
-                    const hitDimension = typeof rawDimension === 'string' && rawDimension.trim()
-                      ? rawDimension.trim()
-                      : hit.category || ''
-                    const term = hit.termMain || hit.term || ''
-                    const field = hit.field || hit.location?.field || ''
-                    const contextText = typeof hit.segmentText === 'string' && hit.segmentText.trim()
-                      ? hit.segmentText
-                      : hit.snippet || ''
-                    const summaryParts = [
-                      hitDimension ? `类型：${hitDimension}` : '',
-                      term ? `命中项：${term}` : '',
-                      hitReasonCode ? `命中原因：${hitReasonCode}` : '',
-                      field ? `字段：${field}` : '',
-                    ].filter(Boolean)
-                    const summaryText = summaryParts.length > 0 ? summaryParts.join(' · ') : '—'
-                    return (
-                      <div key={`${group.label}-${index}`} className="scan-hit-item" style={{ cursor: 'default' }}>
-                        <div className="scan-hit-header">
-                          <div className="scan-hit-title">
-                            <span>{hitDimension || hit.category || hit.type || '未分类'}</span>
-                            {hit.level && <span className={`scan-hit-level level-${String(hit.level).toLowerCase()}`}>{hit.level}</span>}
-                          </div>
-                          <div className="small muted">{summaryText}</div>
-                        </div>
-                        {contextText ? (
-                          <div className="scan-hit-snippet">{contextText}</div>
-                        ) : (
-                          <div className="small muted">无正文落点（信号类）</div>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="review-section">
-        <div className="section-title">敏感主体（ENTITY）</div>
-        <div className="profile-list">
-          {entityRiskFacts.map((fact) => (
-            <div key={fact.id} className="profile-item is-machine">
-              <div className="profile-item-title">{fact.termMain}</div>
-              <div className="small">
-                字段：{fact.field || 'unknown'} · 等级：{fact.level || 'MEDIUM'} · 来源：元数据
-              </div>
-              {fact.matchedBy && <div className="small muted">matchedBy：{fact.matchedBy}</div>}
-            </div>
-          ))}
-          {entityRiskFacts.length === 0 && <div className="small">暂无敏感主体命中。</div>}
-        </div>
-      </section>
-
-      <section className="review-section">
-        <div className="section-title">敏感主题（THEME）</div>
-        <div className="profile-list">
-          {themeRiskFacts.map((fact) => (
-            <div key={fact.id} className="profile-item is-machine">
-              <div className="profile-item-title">{fact.termMain}</div>
-              <div className="small">
-                字段：{fact.field || 'unknown'} · 等级：{fact.level || 'MEDIUM'} · 来源：元数据
-              </div>
-              {fact.matchedBy && <div className="small muted">matchedBy：{fact.matchedBy}</div>}
-            </div>
-          ))}
-          {themeRiskFacts.length === 0 && <div className="small">暂无敏感主题命中。</div>}
-        </div>
-      </section>
-
-      <section className="review-section">
-        <div className="section-title">已确认风险点（Profile Preview）</div>
-        {riskErr && <div className="small page-error">{riskErr}</div>}
-        {isListAutoDecisionOnly && (
-          <div className="assessment-meta-tip" style={{ marginBottom: 8 }}>
-            名单自动裁决时为只读模式。
-          </div>
-        )}
-        <div className="profile-list">
-          {imageFacts.map((fact) => (
-            <div key={fact.id} className="profile-item">
-              <div className="profile-item-title">IMAGE · {fact.termMain || '未命名风险点'}</div>
-              <div className="small">等级：{fact.level || '未标注'}</div>
-            </div>
-          ))}
-          {textHits.slice(0, 5).map((hit, index) => {
-            const displayTerm = hit.term || hit.termMain || '机审命中'
-            return (
-              <div key={`scan-${index}`} className="profile-item is-machine">
-                <div className="profile-item-title">{isListSignal(hit) ? 'LIST' : 'TEXT'} · {displayTerm}</div>
-                <div className="small">来源：machine-review/scan</div>
-              </div>
-            )
-          })}
-          {imageFacts.length === 0 && textHits.length === 0 && metadataRiskFacts.length === 0 && (
-            <div className="small">暂无风险点。</div>
-          )}
-        </div>
-      </section>
     </>
   )
 
@@ -3255,7 +3060,11 @@ export function NewReviewPage() {
   const openLeadEvidenceDrawer = useCallback((hit: ScanHit, ruleId: string | null, ruleMeta: RuleMetaItem | null, hitKey: string) => {
     const machineCategory = getHitDimension(hit)
     const machineLevel = riskLevelOfHit(hit, ruleMeta)
-    const elementType = hit.type === 'ENTITY' ? 'ENTITY' : hit.type === 'THEME' ? 'TOPIC' : 'TERM'
+    const elementType = hit.type === HIT_KIND.PERSON
+      ? EVIDENCE_ELEMENT_TYPES.PERSON
+      : hit.type === HIT_KIND.SUBJECT
+        ? EVIDENCE_ELEMENT_TYPES.TOPIC
+        : EVIDENCE_ELEMENT_TYPES.TERM
     setLeadEvidenceHit(hit)
     setLeadEvidenceRuleId(ruleId)
     setLeadEvidenceRuleVersion(ruleMeta?.configVersion || null)
@@ -3691,9 +3500,9 @@ export function NewReviewPage() {
                     value={manualEvidenceElementType}
                     onChange={(e) => setManualEvidenceElementType(e.target.value as EvidenceElementType)}
                   >
-                    <option value="TERM">敏感词</option>
-                    <option value="ENTITY">主体</option>
-                    <option value="TOPIC">主题</option>
+                    <option value={EVIDENCE_ELEMENT_TYPES.TERM}>敏感词</option>
+                    <option value={EVIDENCE_ELEMENT_TYPES.PERSON}>主体</option>
+                    <option value={EVIDENCE_ELEMENT_TYPES.TOPIC}>主题</option>
                   </select>
                 </label>
                 <label className="evidence-field">
@@ -3833,9 +3642,9 @@ export function NewReviewPage() {
                       value={leadEvidenceElementType}
                       onChange={(e) => setLeadEvidenceElementType(e.target.value as EvidenceElementType)}
                     >
-                      <option value="TERM">敏感词</option>
-                      <option value="ENTITY">主体</option>
-                      <option value="TOPIC">主题</option>
+                      <option value={EVIDENCE_ELEMENT_TYPES.TERM}>敏感词</option>
+                      <option value={EVIDENCE_ELEMENT_TYPES.PERSON}>主体</option>
+                      <option value={EVIDENCE_ELEMENT_TYPES.TOPIC}>主题</option>
                     </select>
                   </label>
                   <label>
