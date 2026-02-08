@@ -551,16 +551,9 @@ function getImageEvidenceType(fact: RiskFact) {
 }
 
 function resolveCreatedByLabel(fact: RiskFact, currentUser: AuthUser | null) {
-  const record = fact as Record<string, unknown>
-  const createdByName = record.createdByName || record.creatorName || record.createdByDisplayName
-  if (typeof createdByName === 'string' && createdByName.trim()) return createdByName.trim()
-  const createdByEmail = record.createdByEmail
-  if (typeof createdByEmail === 'string' && createdByEmail.trim()) return createdByEmail.trim()
-  const creator = record.creator
-  if (creator && typeof creator === 'object') {
-    const creatorRecord = creator as Record<string, unknown>
-    const creatorLabel = creatorRecord.name || creatorRecord.displayName || creatorRecord.username || creatorRecord.email
-    if (typeof creatorLabel === 'string' && creatorLabel.trim()) return creatorLabel.trim()
+  const creator = fact.creator
+  if (creator) {
+    return creator.displayName || creator.email || creator.username
   }
   if (fact.createdBy == null) return '未知'
   if (currentUser?.id != null && Number(currentUser.id) === Number(fact.createdBy)) {
