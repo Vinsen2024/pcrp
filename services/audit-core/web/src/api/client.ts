@@ -139,13 +139,17 @@ export async function apiGetBlob(url: string): Promise<Blob> {
   const res = await rawRequest(url)
   if (res.status === 401 || res.status === 403) {
     const payload = await parseResponseBody(res)
-    throw new Error(handleAuthStatus(res.status, payload))
+    const err = new Error(handleAuthStatus(res.status, payload)) as Error & { status?: number }
+    err.status = res.status
+    throw err
   }
   if (!res.ok) {
     const payload = await parseResponseBody(res)
     const message = getPayloadMessage(payload, `HTTP ${res.status}`)
     notifyError(message)
-    throw new Error(message)
+    const err = new Error(message) as Error & { status?: number }
+    err.status = res.status
+    throw err
   }
   return res.blob()
 }

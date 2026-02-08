@@ -541,20 +541,30 @@ function AuthenticatedImage({ src, alt, className, onError }: AuthenticatedImage
   useEffect(() => {
     if (!src) return undefined
     setError(null)
+    let active = true
+    let released = false
+    const release = () => {
+      if (released) return
+      released = true
+      const cachedNext = authImageCache.get(src)
+      if (!cachedNext) return
+      cachedNext.count = Math.max(0, cachedNext.count - 1)
+      if (cachedNext.count === 0) {
+        URL.revokeObjectURL(cachedNext.objectUrl)
+        authImageCache.delete(src)
+      }
+    }
+
     const cached = authImageCache.get(src)
     if (cached) {
       cached.count += 1
       setObjectUrl(cached.objectUrl)
       return () => {
-        cached.count -= 1
-        if (cached.count <= 0) {
-          URL.revokeObjectURL(cached.objectUrl)
-          authImageCache.delete(src)
-        }
+        active = false
+        release()
       }
     }
 
-    let active = true
     apiGetBlob(src)
       .then((blob) => {
         if (!active) return
@@ -564,25 +574,24 @@ function AuthenticatedImage({ src, alt, className, onError }: AuthenticatedImage
       })
       .catch((err) => {
         if (!active) return
-        setError(err instanceof Error ? err.message : '无权限/请登录')
+        const status = err instanceof Error && 'status' in err ? Number((err as { status?: number }).status) : NaN
+        const message = status === 401 || status === 403
+          ? '无权限/请登录'
+          : status === 404
+            ? '文件不存在'
+            : '加载失败'
+        setError(message)
         onError?.()
       })
 
     return () => {
       active = false
-      const cachedNext = authImageCache.get(src)
-      if (cachedNext) {
-        cachedNext.count -= 1
-        if (cachedNext.count <= 0) {
-          URL.revokeObjectURL(cachedNext.objectUrl)
-          authImageCache.delete(src)
-        }
-      }
+      release()
     }
   }, [onError, src])
 
   if (error) {
-    return <div className={`image-evidence-thumb small muted ${className || ''}`.trim()}>无权限/请登录</div>
+    return <div className={`image-evidence-thumb small muted ${className || ''}`.trim()}>{error}</div>
   }
 
   if (!objectUrl) {
@@ -3750,7 +3759,11 @@ export function NewReviewPage() {
                       const level = (fact.level as RiskFactLevel) || 'LOW'
                       const displayName = asset ? roleTypeText(asset) : fact.termMain || '图片证据'
                       const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : ''
-                      const isProtectedFile = imageUrl.includes('/api/files/')
+                      const isProtectedFile = (() => {
+                        if (!imageUrl || typeof window === 'undefined') return false
+                        const url = new URL(imageUrl, window.location.origin)
+                        return url.pathname.startsWith('/api/files/')
+                      })()
                       return (
                         <div key={fact.id} className="image-evidence-card">
                           {asset && imageUrl ? (
