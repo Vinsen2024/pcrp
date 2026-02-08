@@ -3247,7 +3247,11 @@ export function NewReviewPage() {
         }
       }
       if (editingRiskId === fact.id) cancelEditManualRisk()
-      logAudit('DELETE', 'TEXT', fact.id, `删除证据：${fact.termMain || '未命名证据'}`)
+      const deleteScope: EvidenceAuditEntry['scope'] = fact.type === 'IMAGE' ? 'IMAGE' : 'TEXT'
+      const deleteSummary = fact.type === 'IMAGE'
+        ? `删除图片证据：${fact.termMain || '未命名证据'}`
+        : `删除文本证据：${fact.termMain || '未命名证据'}`
+      logAudit('DELETE', deleteScope, fact.id, deleteSummary)
       await reloadRiskFacts()
     } catch (error) {
       const message = error instanceof Error ? error.message : '删除敏感信息失败'
