@@ -109,7 +109,7 @@ type ViewerState = {
   isMock?: boolean
 }
 
-type LeadStatus = 'UNHANDLED' | 'FALSE_POSITIVE' | 'CONVERTED' | 'CONFIRMED' | 'DEPRECATED'
+type LeadStatus = 'UNHANDLED' | 'FALSE_POSITIVE' | 'CONVERTED' | 'DEPRECATED'
 
 type LeadLocation = {
   place: string
@@ -500,6 +500,28 @@ function getEvidenceUpdatedAt(fact: RiskFact) {
   return typeof updatedAtRaw === 'string' ? updatedAtRaw : fact.createdAt
 }
 
+function getImageEvidenceAssetId(fact: RiskFact) {
+  const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
+  const location = fact.locationJson as Record<string, unknown> | null | undefined
+  const rawAssetId = evidence?.assetId ?? location?.assetId
+  if (typeof rawAssetId === 'string' || typeof rawAssetId === 'number') return String(rawAssetId)
+  return null
+}
+
+function getImageEvidenceCategory(fact: RiskFact, asset?: BookAsset | null) {
+  const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
+  const raw = evidence?.dimension ?? evidence?.dimensionLv1 ?? (asset as Record<string, unknown> | undefined)?.dimension
+  if (typeof raw === 'string' && raw.trim()) return raw.trim()
+  return '未分类'
+}
+
+function getImageEvidenceUrl(fact: RiskFact, asset?: BookAsset | null) {
+  if (asset?.url) return asset.url
+  const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
+  const raw = evidence?.url ?? evidence?.storageKey
+  return typeof raw === 'string' ? raw : ''
+}
+
 function buildManualLocationJson(taskId: number, bookId: string) {
   if (!Number.isFinite(taskId) || !bookId) return null
   return {
@@ -688,14 +710,14 @@ function dispatchToast(message: string, variant: 'success' | 'error' | 'info' = 
 
 function normalizeFeedbackFromResponse(
   payload: unknown,
-  status: 'CONFIRMED' | 'FALSE_POSITIVE'
+  status: 'FALSE_POSITIVE'
 ): MachineReviewFeedback {
   const record = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : null
   const feedbackRaw = (record?.feedback && typeof record.feedback === 'object' ? record.feedback : record?.item && typeof record.item === 'object' ? (record.item as Record<string, unknown>).feedback : null) as Record<string, unknown> | null
   return {
     id: Number(feedbackRaw?.id || Date.now()),
     reviewer: String(feedbackRaw?.reviewer || 'CURRENT_USER'),
-    status: String(feedbackRaw?.status || status) === 'FALSE_POSITIVE' ? 'FALSE_POSITIVE' : 'CONFIRMED',
+    status: 'FALSE_POSITIVE',
     note: feedbackRaw?.note == null ? null : String(feedbackRaw.note),
     createdAt: String(feedbackRaw?.createdAt || new Date().toISOString()),
   }
@@ -736,9 +758,10 @@ type UploadPanelProps = {
   onUploaded: () => Promise<void> | void
   disabledReason?: string | null
   existingAssetUrls?: string[]
+  onAssetCreated?: (asset: BookAsset) => Promise<void> | void
 }
 
-function UploadPanel({ taskId, bookId, onUploaded, disabledReason, existingAssetUrls = [] }: UploadPanelProps) {
+function UploadPanel({ taskId, bookId, onUploaded, disabledReason, existingAssetUrls = [], onAssetCreated }: UploadPanelProps) {
   const [session, setSession] = useState<UploadSessionResp | null>(null)
   const [sessionErr, setSessionErr] = useState<string | null>(null)
   const [role, setRole] = useState<BookAssetRole>('CONTENT')
@@ -776,13 +799,16 @@ function UploadPanel({ taskId, bookId, onUploaded, disabledReason, existingAsset
       const attachment = await apiUpload<{ url: string }>(`/api/upload-sessions/${currentSession.sessionId}/files-multipart`, form)
       const payloadRole: BookAssetRole = actionType === 'cover' ? 'METADATA' : role
       const payloadType: BookAssetType = actionType === 'cover' ? 'COVER' : type
-      await apiPost(`/api/books/${bookId}/assets`, {
+      const resp = await apiPost<{ asset: BookAsset }>(`/api/books/${bookId}/assets`, {
         taskId,
         role: payloadRole,
         type: payloadType,
         source: actionType === 'cover' ? 'UPLOAD' : 'UPLOAD',
         url: attachment.url,
       })
+      if (resp?.asset && onAssetCreated) {
+        await onAssetCreated(resp.asset)
+      }
       if (fileRef.current) fileRef.current.value = ''
       await onUploaded()
     } finally {
@@ -887,13 +913,16 @@ function QrUploadModal({ session, taskId, bookId, role, type, existingAssetUrls 
         if (processedIdsRef.current.has(file.id)) continue
         if (existingUrlsRef.current.has(file.url)) continue
         processedIdsRef.current.add(file.id)
-        await apiPost(`/api/books/${bookId}/assets`, {
+        const resp = await apiPost<{ asset: BookAsset }>(`/api/books/${bookId}/assets`, {
           taskId,
           role,
           type,
           source: 'QR_UPLOAD',
           url: file.url,
         })
+        if (resp?.asset && onAssetCreated) {
+          await onAssetCreated(resp.asset)
+        }
         existingUrlsRef.current.add(file.url)
         await onUploaded()
       }
@@ -1423,11 +1452,9 @@ function LeadCard({
     ? convertedText
     : item.status === 'FALSE_POSITIVE'
       ? `已误报${item.feedbackAt ? ` · ${formatTokyoDateTime(item.feedbackAt)}` : ''}`
-      : item.status === 'CONFIRMED'
-        ? `已确认${item.feedbackAt ? ` · ${formatTokyoDateTime(item.feedbackAt)}` : ''}`
-        : item.status === 'DEPRECATED'
-          ? '已失效'
-          : ''
+      : item.status === 'DEPRECATED'
+        ? '已失效'
+        : ''
 
   const riskBadgeClass = item.riskLevel ? `badge level-${item.riskLevel.toLowerCase()}` : 'badge'
   const displayGroups = expanded
@@ -2056,7 +2083,7 @@ export function NewReviewPage() {
   const [platformScanErr, setPlatformScanErr] = useState<string | null>(null)
   const [platformScanLoading, setPlatformScanLoading] = useState(false)
   const [machineReviewTab, setMachineReviewTab] = useState<MachineReviewTab>('SELF')
-  const [assessmentHitStatusMap, setAssessmentHitStatusMap] = useState<Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'>>({})
+  const [assessmentHitStatusMap, setAssessmentHitStatusMap] = useState<Record<string, 'FALSE_POSITIVE'>>({})
   const [assessmentHitFindingIdMap, setAssessmentHitFindingIdMap] = useState<Record<string, number>>({})
   const [assessmentHitPendingMap, setAssessmentHitPendingMap] = useState<Record<string, boolean>>({})
   const [assessmentHitFeedbackMap, setAssessmentHitFeedbackMap] = useState<Record<string, MachineReviewFeedback>>({})
@@ -2074,6 +2101,9 @@ export function NewReviewPage() {
   const [evidenceDrawerMode, setEvidenceDrawerMode] = useState<'TEXT' | 'IMAGE'>('TEXT')
   const [auditOpen, setAuditOpen] = useState(false)
   const [auditTrail, setAuditTrail] = useState<EvidenceAuditEntry[]>([])
+  const [imageEvidenceDimension, setImageEvidenceDimension] = useState('')
+  const [imageEvidenceReasonCode, setImageEvidenceReasonCode] = useState('')
+  const [imageEvidenceNote, setImageEvidenceNote] = useState('')
   const [manualEvidenceElementType, setManualEvidenceElementType] = useState<EvidenceElementType>('TERM')
   const [manualRiskDimension, setManualRiskDimension] = useState('')
   const [manualRiskReasonCode, setManualRiskReasonCode] = useState('')
@@ -2166,7 +2196,8 @@ export function NewReviewPage() {
 
   const logAudit = useCallback(
     (action: EvidenceAuditEntry['action'], scope: EvidenceAuditEntry['scope'], targetId: string, summary: string, extra?: string) => {
-      const actor = task?.lockedBy || 'CURRENT_USER'
+      // TODO(audit): replace UNKNOWN_USER with authenticated user info from auth context.
+      const actor = 'UNKNOWN_USER'
       const entry: EvidenceAuditEntry = {
         id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
         action,
@@ -2220,13 +2251,13 @@ export function NewReviewPage() {
         const resp = await apiGet<{ items: MachineReviewFinding[] }>(`/api/machine-review/findings?taskId=${task.id}`)
         if (cancelled) return
         const idMap: Record<string, number> = {}
-        const statusMap: Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'> = {}
+        const statusMap: Record<string, 'FALSE_POSITIVE'> = {}
         const feedbackMap: Record<string, MachineReviewFeedback> = {}
         ;(resp.items || []).forEach((finding) => {
           const key = toPersistedFindingKey(finding)
           if (!(key in idMap)) idMap[key] = Number(finding.id)
-          if (finding.feedback?.status) {
-            statusMap[key] = finding.feedback.status === 'FALSE_POSITIVE' ? 'FALSE_POSITIVE' : 'CONFIRMED'
+          if (finding.feedback?.status === 'FALSE_POSITIVE') {
+            statusMap[key] = 'FALSE_POSITIVE'
             feedbackMap[key] = finding.feedback
           }
         })
@@ -2366,7 +2397,7 @@ export function NewReviewPage() {
   )
   const submitFindingFeedback = useCallback(async (
     hit: ScanHit,
-    status: 'CONFIRMED' | 'FALSE_POSITIVE'
+    status: 'FALSE_POSITIVE'
   ) => {
     const key = toAssessmentHitKey(hit)
     const findingId = assessmentHitFindingIdMap[key]
@@ -2384,7 +2415,7 @@ export function NewReviewPage() {
       const nextStatusMap = { ...assessmentHitStatusMap, [key]: feedback.status }
       setAssessmentHitStatusMap(nextStatusMap)
       setAssessmentHitFeedbackMap((prev) => ({ ...prev, [key]: feedback }))
-      dispatchToast(status === 'FALSE_POSITIVE' ? '已标记为误报' : '已更新线索状态', 'success')
+      dispatchToast('已标记为误报', 'success')
     } catch (error) {
       setAssessmentHitStatusMap((prev) => {
         const next = { ...prev }
@@ -2452,11 +2483,27 @@ export function NewReviewPage() {
   const mockContentAssets = useMemo(() => filterContentAssets(mockAssets), [mockAssets])
   const evidenceFacts = useMemo(() => riskFacts, [riskFacts])
   const textEvidence = useMemo(() => evidenceFacts.filter((fact) => fact.type !== 'IMAGE'), [evidenceFacts])
+  const imageEvidenceFacts = useMemo(() => evidenceFacts.filter((fact) => fact.type === 'IMAGE'), [evidenceFacts])
+  const imageEvidenceItems = useMemo(() => {
+    const assets = [...taskAssets, ...bookAssets]
+    const assetMap = new Map<string, BookAsset>()
+    assets.forEach((asset) => assetMap.set(String(asset.id), asset))
+    return imageEvidenceFacts.map((fact) => {
+      const assetId = getImageEvidenceAssetId(fact)
+      const asset = assetId ? assetMap.get(assetId) || null : null
+      const dimension = getImageEvidenceCategory(fact, asset)
+      return { fact, asset, assetId, dimension }
+    })
+  }, [bookAssets, imageEvidenceFacts, taskAssets])
   const evidenceDimensions = useMemo(() => {
     const dims = new Set<string>()
-    textEvidence.forEach((fact) => dims.add(getEvidenceCategory(fact)))
+    if (evidenceTab === 'IMAGE') {
+      imageEvidenceItems.forEach((item) => dims.add(item.dimension || '未分类'))
+    } else {
+      textEvidence.forEach((fact) => dims.add(getEvidenceCategory(fact)))
+    }
     return ['全部', ...Array.from(dims)]
-  }, [textEvidence])
+  }, [evidenceTab, imageEvidenceItems, textEvidence])
 
   useEffect(() => {
     if (!evidenceDimensions.includes(evidenceDimensionFilter)) {
@@ -2468,6 +2515,10 @@ export function NewReviewPage() {
     if (evidenceDimensionFilter === '全部') return textEvidence
     return textEvidence.filter((fact) => getEvidenceCategory(fact) === evidenceDimensionFilter)
   }, [evidenceDimensionFilter, textEvidence])
+  const filteredImageEvidenceItems = useMemo(() => {
+    if (evidenceDimensionFilter === '全部') return imageEvidenceItems
+    return imageEvidenceItems.filter((item) => item.dimension === evidenceDimensionFilter)
+  }, [evidenceDimensionFilter, imageEvidenceItems])
 
   const evidenceRiskStats = useMemo(() => {
     const stats = { HIGH: 0, MEDIUM: 0, LOW: 0 }
@@ -2481,11 +2532,11 @@ export function NewReviewPage() {
   const latestEvidenceTime = useMemo(() => {
     const times = [
       ...textEvidence.map((fact) => getEvidenceUpdatedAt(fact)),
-      ...imageEvidenceAssets.map((asset) => asset.createdAt),
+      ...imageEvidenceFacts.map((fact) => getEvidenceUpdatedAt(fact)),
     ].filter(Boolean)
     if (times.length === 0) return null
     return times.sort().slice(-1)[0]
-  }, [imageEvidenceAssets, textEvidence])
+  }, [imageEvidenceFacts, textEvidence])
   const latestActionTime = latestEvidenceTime || task?.latestRecord?.createdAt || task?.autoApprovedDecision?.decidedAt || null
   const bookRecord = useMemo(() => (task?.book ? (task.book as Record<string, unknown>) : {}), [task?.book])
   const titleText = useMemo(() => formatBookTitle(bookRecord), [bookRecord])
@@ -2608,7 +2659,6 @@ export function NewReviewPage() {
         : null
       const isDeprecated = item.ruleMeta?.status === 'DEPRECATED'
       const isFalsePositive = hitKeyList.some((key) => assessmentHitStatusMap[key] === 'FALSE_POSITIVE')
-      const isConfirmed = hitKeyList.some((key) => assessmentHitStatusMap[key] === 'CONFIRMED')
       const evidenceTimes = hitKeyList
         .map((key) => leadEvidenceMap.get(key))
         .filter(Boolean)
@@ -2621,9 +2671,7 @@ export function NewReviewPage() {
           ? 'FALSE_POSITIVE'
           : convertedAt || hasOptimistic
             ? 'CONVERTED'
-            : isConfirmed
-              ? 'CONFIRMED'
-              : 'UNHANDLED'
+            : 'UNHANDLED'
       return {
         ...item,
         status,
@@ -2650,7 +2698,7 @@ export function NewReviewPage() {
   }, [leadDimensionFilter, leadDimensions])
 
   const leadStats = useMemo(() => {
-    const counts = { total: 0, converted: 0, falsePositive: 0, confirmed: 0, risk: { HIGH: 0, MEDIUM: 0, LOW: 0 } }
+    const counts = { total: 0, converted: 0, falsePositive: 0, risk: { HIGH: 0, MEDIUM: 0, LOW: 0 } }
     leadCards.forEach((item) => {
       if (item.status === 'DEPRECATED') return
       counts.risk[item.riskLevel] += 1
@@ -2660,21 +2708,21 @@ export function NewReviewPage() {
       }
       counts.total += 1
       if (item.status === 'CONVERTED') counts.converted += 1
-      if (item.status === 'CONFIRMED') counts.confirmed += 1
     })
     return counts
   }, [leadCards])
   const leadCount = leadStats.total
   const textEvidenceCount = textEvidence.length
-  const imageEvidenceCount = imageEvidenceAssets.length
+  const imageEvidenceCount = imageEvidenceFacts.length
   const latestActionLabel = latestActionTime ? `最近操作：${formatTokyoDateTime(latestActionTime)}` : ''
+  const imageEvidenceDisabledReason = decisionDisabledReason || (!imageEvidenceDimension ? '请选择图片证据维度' : null)
 
   const filteredLeadCards = useMemo(() => {
     const base = leadCards.filter((item) => item.status !== 'DEPRECATED')
     const tabFiltered = base.filter((item) => (leadTab === 'FALSE_POSITIVE' ? item.status === 'FALSE_POSITIVE' : item.status !== 'FALSE_POSITIVE'))
     const dimensionFiltered = leadDimensionFilter === '全部' ? tabFiltered : tabFiltered.filter((item) => item.dimension === leadDimensionFilter)
     return [...dimensionFiltered].sort((a, b) => {
-      const weight = (status: LeadStatus) => (status === 'UNHANDLED' ? 0 : status === 'CONFIRMED' ? 1 : status === 'CONVERTED' ? 2 : 3)
+      const weight = (status: LeadStatus) => (status === 'UNHANDLED' ? 0 : status === 'CONVERTED' ? 1 : 2)
       const weightDiff = weight(a.status) - weight(b.status)
       if (weightDiff !== 0) return weightDiff
       return b.hitCount - a.hitCount
@@ -3209,20 +3257,69 @@ export function NewReviewPage() {
     }
   }, [bookId, cancelEditManualRisk, editingRiskId, logAudit, reloadRiskFacts, taskId])
 
-  const deleteImageEvidence = useCallback(async (asset: BookAsset) => {
-    if (decisionDisabledReason) return
-    const confirmed = window.confirm('确认删除该图片证据吗？删除后不可恢复。')
-    if (!confirmed) return
-    const taskIdForOps = asset.taskId ?? null
-    const taskIdQuery = taskIdForOps != null ? `?taskId=${taskIdForOps}` : ''
+  const createImageEvidenceRiskFact = useCallback(async (asset: BookAsset) => {
+    if (!bookId || !Number.isFinite(taskId)) return
+    if (asset.role === 'METADATA' && asset.type === 'COVER') return
+    if (!imageEvidenceDimension) {
+      dispatchToast('请先选择图片证据维度', 'error')
+      return
+    }
+    const existing = imageEvidenceFacts.some((fact) => getImageEvidenceAssetId(fact) === String(asset.id))
+    if (existing) {
+      dispatchToast('该图片已在证据池中', 'info')
+      return
+    }
     try {
-      await apiDelete(`/api/assets/${asset.id}${taskIdQuery}`)
-      logAudit('DELETE', 'IMAGE', asset.id, `删除图片证据：${roleTypeText(asset)}`)
-      await reloadAssets()
+      await apiPost(`/api/books/${bookId}/risk-facts`, {
+        taskId,
+        type: 'IMAGE',
+        termMain: roleTypeText(asset),
+        dimension: imageEvidenceDimension,
+        level: 'LOW',
+        assetId: asset.id,
+        locationJson: { source: 'IMAGE', assetId: asset.id },
+        evidenceJson: {
+          source: 'MANUAL',
+          type: 'IMAGE',
+          assetId: asset.id,
+          dimension: imageEvidenceDimension,
+          dimensionLv1: imageEvidenceDimension,
+          dimensionLv2: imageEvidenceReasonCode || null,
+          reasonCode: imageEvidenceReasonCode || null,
+          note: imageEvidenceNote.trim() || null,
+        },
+      })
+      logAudit('CREATE', 'IMAGE', asset.id, `新增图片证据：${roleTypeText(asset)}`, imageEvidenceDimension)
+      setImageEvidenceNote('')
+      await reloadRiskFacts()
+    } catch (error) {
+      dispatchToast(error instanceof Error ? error.message : '新增图片证据失败', 'error')
+    }
+  }, [bookId, imageEvidenceDimension, imageEvidenceFacts, imageEvidenceNote, imageEvidenceReasonCode, logAudit, reloadRiskFacts, taskId])
+
+  const deleteImageEvidenceFact = useCallback(async (fact: RiskFact) => {
+    if (!bookId || !Number.isFinite(taskId) || decisionDisabledReason) return
+    const confirmed = window.confirm('确认删除该图片证据吗？删除后证据记录不可恢复。')
+    if (!confirmed) return
+    try {
+      await apiDelete(`/api/books/${bookId}/risk-facts/${fact.id}?taskId=${taskId}`)
+      if (getEvidenceSource(fact) === 'MACHINE_LEAD') {
+        const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
+        const leadKey = typeof evidence?.leadHitKey === 'string' ? evidence.leadHitKey : ''
+        if (leadKey) {
+          setOptimisticLeadKeys((prev) => {
+            const next = new Set(prev)
+            next.delete(leadKey)
+            return next
+          })
+        }
+      }
+      logAudit('DELETE', 'IMAGE', fact.id, `删除图片证据：${fact.termMain || '未命名'}`)
+      await reloadRiskFacts()
     } catch (error) {
       dispatchToast(error instanceof Error ? error.message : '删除图片证据失败', 'error')
     }
-  }, [decisionDisabledReason, logAudit, reloadAssets])
+  }, [bookId, decisionDisabledReason, logAudit, reloadRiskFacts, taskId])
 
   const openEvidenceDrawer = useCallback((mode: 'TEXT' | 'IMAGE') => {
     setEvidenceDrawerMode(mode)
@@ -3411,19 +3508,20 @@ export function NewReviewPage() {
               </div>
             </div>
 
+            <div className="pill-list">
+              {evidenceDimensions.map((dimension) => (
+                <button
+                  key={dimension}
+                  className={`pill ${evidenceDimensionFilter === dimension ? 'active' : ''}`}
+                  onClick={() => setEvidenceDimensionFilter(dimension)}
+                >
+                  {dimension}
+                </button>
+              ))}
+            </div>
+
             {evidenceTab === 'TEXT' ? (
               <>
-                <div className="pill-list">
-                  {evidenceDimensions.map((dimension) => (
-                    <button
-                      key={dimension}
-                      className={`pill ${evidenceDimensionFilter === dimension ? 'active' : ''}`}
-                      onClick={() => setEvidenceDimensionFilter(dimension)}
-                    >
-                      {dimension}
-                    </button>
-                  ))}
-                </div>
                 {riskErr && <div className="small page-error">{riskErr}</div>}
                 {filteredTextEvidence.length === 0 ? (
                   <div className="small muted">暂无文本证据。</div>
@@ -3566,27 +3664,39 @@ export function NewReviewPage() {
               <>
                 {assetsErr && <div className="small page-error">{assetsErr}</div>}
                 {loadingAssets && <div className="small">加载中…</div>}
-                {imageEvidenceAssets.length === 0 ? (
+                {filteredImageEvidenceItems.length === 0 ? (
                   <div className="small muted">暂无图片证据。</div>
                 ) : (
                   <div className="image-evidence-grid">
-                    {imageEvidenceAssets.map((asset) => (
-                      <div key={asset.id} className="image-evidence-card">
-                        <button className="image-evidence-thumb" onClick={() => openViewer(asset)}>
-                          <img src={resolveAssetUrl(asset.url)} alt={roleTypeText(asset)} />
-                        </button>
-                        <span className="badge badge-muted image-evidence-badge">—</span>
-                        <div className="image-evidence-meta">
-                          <span>{roleTypeText(asset)}</span>
-                          <span className="small muted">{formatTokyoDateTime(asset.createdAt)}</span>
+                    {filteredImageEvidenceItems.map(({ fact, asset, dimension }) => {
+                      const imageUrl = resolveAssetUrl(getImageEvidenceUrl(fact, asset))
+                      const level = (fact.level as RiskFactLevel) || 'LOW'
+                      const displayName = asset ? roleTypeText(asset) : fact.termMain || '图片证据'
+                      const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : ''
+                      return (
+                        <div key={fact.id} className="image-evidence-card">
+                          {asset && imageUrl ? (
+                            <button className="image-evidence-thumb" onClick={() => openViewer(asset)}>
+                              <img src={imageUrl} alt={displayName} loading="lazy" />
+                            </button>
+                          ) : (
+                            <div className="image-evidence-thumb small muted">图片资源缺失</div>
+                          )}
+                          <span className={`badge level-${String(level).toLowerCase()} image-evidence-badge`}>{formatRiskLevel(level)}</span>
+                          <div className="image-evidence-meta">
+                            <span>{displayName}</span>
+                            <span className="small muted" title={`维度：${dimension}`}>维度：{dimension}</span>
+                            {createdByLabel && <span className="small muted">添加人：{createdByLabel}</span>}
+                            <span className="small muted">{formatTokyoDateTime(getEvidenceUpdatedAt(fact))}</span>
+                          </div>
+                          <div className="image-evidence-actions">
+                            <button className="btn btn-ghost" type="button" disabled={Boolean(decisionDisabledReason)} onClick={() => deleteImageEvidenceFact(fact)}>
+                              删除
+                            </button>
+                          </div>
                         </div>
-                        <div className="image-evidence-actions">
-                          <button className="btn btn-ghost" type="button" disabled={Boolean(decisionDisabledReason)} onClick={() => deleteImageEvidence(asset)}>
-                            删除
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 )}
               </>
@@ -3799,6 +3909,52 @@ export function NewReviewPage() {
                 </div>
               ) : (
                 <div className="image-evidence-panel">
+                  <div className="evidence-form">
+                    <div className="evidence-form-title">图片证据维度</div>
+                    <div className="evidence-form-grid">
+                      <label className="evidence-field">
+                        <span>一级维度（必填）</span>
+                        <select
+                          className="select"
+                          value={imageEvidenceDimension}
+                          onChange={(e) => {
+                            const next = e.target.value
+                            setImageEvidenceDimension(next)
+                            setImageEvidenceReasonCode('')
+                          }}
+                        >
+                          <option value="">请选择</option>
+                          {DIMENSION_OPTIONS.map((dimension) => (
+                            <option key={dimension} value={dimension}>{dimension}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="evidence-field">
+                        <span>二级维度（可选）</span>
+                        <select
+                          className="select"
+                          value={imageEvidenceReasonCode}
+                          onChange={(e) => setImageEvidenceReasonCode(e.target.value)}
+                          disabled={!imageEvidenceDimension}
+                        >
+                          <option value="">请选择</option>
+                          {imageEvidenceDimension && getReasonOptions(imageEvidenceDimension).map((reason) => (
+                            <option key={reason} value={reason}>{reason}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <label className="evidence-field" style={{ marginTop: 8 }}>
+                      <span>备注（可选）</span>
+                      <textarea
+                        className="textarea"
+                        rows={2}
+                        value={imageEvidenceNote}
+                        onChange={(e) => setImageEvidenceNote(e.target.value)}
+                        placeholder="可选"
+                      />
+                    </label>
+                  </div>
                   {displayAssets.length === 0 && mockContentAssets.length > 0 && (
                     <div className="alert alert-info">Mock Data：当前环境注入了示例图片资产与标注。</div>
                   )}
@@ -3807,8 +3963,9 @@ export function NewReviewPage() {
                       taskId={taskId}
                       bookId={bookId}
                       onUploaded={reloadAll}
-                      disabledReason={decisionDisabledReason}
+                      disabledReason={imageEvidenceDisabledReason}
                       existingAssetUrls={[...taskAssets, ...bookAssets].map((asset) => asset.url)}
+                      onAssetCreated={createImageEvidenceRiskFact}
                     />
                   )}
                   {assetsErr && <div className="small page-error">{assetsErr}</div>}
@@ -3838,7 +3995,6 @@ export function NewReviewPage() {
                     <option value="UNHANDLED">未处理</option>
                     <option value="CONVERTED">已转证据</option>
                     <option value="FALSE_POSITIVE">误报</option>
-                    <option value="CONFIRMED">已确认</option>
                     <option value="DEPRECATED">已失效</option>
                   </select>
                 </label>
@@ -3861,9 +4017,7 @@ export function NewReviewPage() {
                       ? '误报'
                       : item.status === 'CONVERTED'
                         ? '已转证据'
-                        : item.status === 'CONFIRMED'
-                          ? '已确认'
-                          : '未处理'
+                        : '未处理'
                   const timeText = item.convertedAt || item.feedbackAt
                   return (
                     <div key={item.key} className="history-item">
@@ -3894,6 +4048,13 @@ export function NewReviewPage() {
               </button>
             </div>
             <div className="modal-body">
+              {/* TODO(audit): 后端接口契约建议：
+                  GET /api/audit/evidence?taskId=:taskId -> { items: [{ id, action, scope, targetId, summary, actor, createdAt, extra }] }
+                  POST /api/audit/evidence { taskId, action, scope, targetId, summary, actor, extra }
+              */}
+              <div className="alert alert-info">
+                仅记录本次会话内的操作，刷新页面后将清空。请接入后端审计接口以持久化历史记录。
+              </div>
               <div className="history-list">
                 {auditTrail.length === 0 && <div className="small muted">暂无操作记录。</div>}
                 {auditTrail.map((entry) => (
