@@ -213,11 +213,6 @@ const TASK_SOURCE_LABELS: Record<string, string> = {
   PHYSICAL: '实物',
 }
 
-const LOCATION_FIELD_OPTIONS = Array.from(new Set([
-  ...ASSESSMENT_SCAN_FIELDS.map((field) => (field.label === '目录' ? '目录/摘要' : field.label)),
-  '正文',
-]))
-
 const DECISION_TYPE_OPTIONS = [
   { value: 'PASS_ONCE', label: '单次通过' },
   { value: 'PASS_FOREVER', label: '永久通过（免人审）' },
@@ -783,6 +778,8 @@ function formatLeadPlace(hit: ScanHit) {
   return raw ? String(raw) : '正文'
 }
 
+const LEAD_PLACE_OPTIONS = ['书名', '内容简介', '作者', '出版社', '目录', '正文'] as const
+
 function getHitTerm(hit: ScanHit) {
   if (hit.termMain) return hit.termMain
   if (hit.term) return hit.term
@@ -992,6 +989,11 @@ function UploadPanel({
       const form = new FormData()
       form.append('file', file)
       const attachment = await apiUpload<{ url: string }>(`/api/upload-sessions/${currentSession.sessionId}/files-multipart`, form)
+      const existingUrlSet = new Set(existingAssetUrls.filter((url) => typeof url === 'string' && url.trim()))
+      if (existingUrlSet.has(attachment.url)) {
+        dispatchToast('该图片已存在', 'info')
+        return
+      }
       const effectiveRole = fixedRole ?? role
       const payloadRole: BookAssetRole = actionType === 'cover' ? 'METADATA' : effectiveRole
       const effectiveType = fixedType ?? type
@@ -1015,7 +1017,7 @@ function UploadPanel({
       }
       setUploading(false)
     }
-  }, [allowCoverUpload, bookId, ensureSession, fixedRole, fixedType, isDisabled, onUploaded, role, taskId, type, uploading])
+  }, [allowCoverUpload, bookId, ensureSession, existingAssetUrls, fixedRole, fixedType, isDisabled, onUploaded, role, taskId, type, uploading])
 
   const openQrModal = useCallback(async () => {
     if (isDisabled) return
@@ -3403,7 +3405,7 @@ export function NewReviewPage() {
           reasonCode: manualRiskReasonCode || null,
           elementType: manualEvidenceElementType,
           note: manualRiskNote.trim() || null,
-          ...(locationField ? { locationField } : {}),
+          locationField: locationField || null,
         },
       })
       const created = resp?.riskFact || resp?.item || resp?.fact
@@ -4205,23 +4207,21 @@ export function NewReviewPage() {
                     </label>
                     <label className="evidence-field">
                       <span>命中位置</span>
-                      <input
-                        className="input"
+                      <select
+                        className="select"
                         value={manualRiskLocationField}
                         onChange={(e) => setManualRiskLocationField(e.target.value)}
-                        list="evidence-location-options"
-                        placeholder="选择或输入命中位置"
-                      />
+                      >
+                        <option value="">请选择</option>
+                        {LEAD_PLACE_OPTIONS.map((option) => (
+                          <option key={option} value={option}>{option}</option>
+                        ))}
+                      </select>
                     </label>
                   </div>
                   <datalist id="evidence-dimension-options">
                     {DIMENSION_OPTIONS.map((dimension) => (
                       <option key={dimension} value={dimension} />
-                    ))}
-                  </datalist>
-                  <datalist id="evidence-location-options">
-                    {LOCATION_FIELD_OPTIONS.map((option) => (
-                      <option key={option} value={option} />
                     ))}
                   </datalist>
                   <label className="evidence-field" style={{ marginTop: 8 }}>

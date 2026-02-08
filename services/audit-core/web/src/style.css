@@ -175,7 +175,7 @@ tr:hover td{background:#F7F8FA}
 .meta-clamp-content{position:relative;padding-right:56px}
 .meta-clamp-content.is-clamped{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .meta-clamp-content.is-clamped::after{content:'';position:absolute;right:0;bottom:0;height:1.6em;width:60%;background:linear-gradient(90deg,rgba(255,255,255,0),#fff);pointer-events:none}
-.meta-clamp-toggle{position:absolute;right:0;bottom:0;border:none;background:#fff;padding:0 4px;font-size:12px;color:var(--primary);cursor:pointer}
+.meta-clamp-toggle{position:absolute;right:0;bottom:0;border:none;background:transparent;padding:0 2px;font-size:12px;color:var(--primary);cursor:pointer}
 .metadata-tip{color:#475467}
 .risk-split-row{flex-wrap:nowrap}
 @media (max-width: 900px){.risk-split-row{flex-wrap:wrap}}
