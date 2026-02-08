@@ -775,7 +775,7 @@ function formatLeadPlace(hit: ScanHit) {
   if (normalized.includes('publisher')) return '出版社'
   if (normalized.includes('catalog') || normalized.includes('toc')) return '目录'
   if (normalized.includes('content') || normalized.includes('body')) return '正文'
-  return raw ? String(raw) : '正文'
+  return '正文'
 }
 
 const LEAD_PLACE_OPTIONS = ['书名', '内容简介', '作者', '出版社', '目录', '正文'] as const
@@ -908,6 +908,15 @@ function buildMetaQuery(ruleIds: string[], configVersions: string[], ruleType?: 
   return query ? `/api/sensitive/rules/meta?${query}` : '/api/sensitive/rules/meta'
 }
 
+function normalizeAssetUrl(rawUrl: string) {
+  try {
+    const parsed = new URL(rawUrl, window.location.origin)
+    return `${parsed.pathname}${parsed.search}`
+  } catch {
+    return rawUrl
+  }
+}
+
 type UploadActionType = 'cover' | 'content'
 
 type UploadPanelProps = {
@@ -989,8 +998,12 @@ function UploadPanel({
       const form = new FormData()
       form.append('file', file)
       const attachment = await apiUpload<{ url: string }>(`/api/upload-sessions/${currentSession.sessionId}/files-multipart`, form)
-      const existingUrlSet = new Set(existingAssetUrls.filter((url) => typeof url === 'string' && url.trim()))
-      if (existingUrlSet.has(attachment.url)) {
+      const existingUrlSet = new Set(
+        existingAssetUrls
+          .filter((url) => typeof url === 'string' && url.trim())
+          .map((url) => normalizeAssetUrl(url)),
+      )
+      if (existingUrlSet.has(normalizeAssetUrl(attachment.url))) {
         dispatchToast('该图片已存在', 'info')
         return
       }
