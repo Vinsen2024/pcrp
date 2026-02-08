@@ -195,6 +195,24 @@ const IMAGE_EVIDENCE_TYPE_OPTIONS = [
   '其它',
 ] as const
 
+const TASK_STATUS_LABELS: Record<string, string> = {
+  PENDING_DECISION: '待裁决',
+  DRAFT: '暂存',
+  SUBMITTED: '已裁决',
+  AUTO_APPROVED: '免审通过',
+}
+
+const TASK_TYPE_LABELS: Record<string, string> = {
+  ORDER: '订单',
+  PHYSICAL: '实物',
+}
+
+const TASK_SOURCE_LABELS: Record<string, string> = {
+  RBS: 'RBS',
+  ERP: 'ERP',
+  PHYSICAL: '实物',
+}
+
 const DECISION_TYPE_OPTIONS = [
   { value: 'PASS_ONCE', label: '单次通过' },
   { value: 'PASS_FOREVER', label: '永久通过（免人审）' },
@@ -684,6 +702,14 @@ function buildEvidenceDedupKey({
   ].join('::')
 }
 
+function getEvidenceLocationField(fact: RiskFact) {
+  const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
+  const location = fact.locationJson as Record<string, unknown> | null | undefined
+  const raw = evidence?.locationField ?? location?.locationField
+  if (typeof raw === 'string' && raw.trim()) return raw.trim()
+  return ''
+}
+
 function getLeadSnapshot(fact: RiskFact) {
   const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
   const snapshot = evidence?.leadSnapshot
@@ -749,8 +775,10 @@ function formatLeadPlace(hit: ScanHit) {
   if (normalized.includes('publisher')) return '出版社'
   if (normalized.includes('catalog') || normalized.includes('toc')) return '目录'
   if (normalized.includes('content') || normalized.includes('body')) return '正文'
-  return raw ? String(raw) : '正文'
+  return '正文'
 }
+
+const LEAD_PLACE_OPTIONS = ['书名', '内容简介', '作者', '出版社', '目录', '正文'] as const
 
 function getHitTerm(hit: ScanHit) {
   if (hit.termMain) return hit.termMain
@@ -880,6 +908,15 @@ function buildMetaQuery(ruleIds: string[], configVersions: string[], ruleType?: 
   return query ? `/api/sensitive/rules/meta?${query}` : '/api/sensitive/rules/meta'
 }
 
+function normalizeAssetUrl(rawUrl: string) {
+  try {
+    const parsed = new URL(rawUrl, window.location.origin)
+    return `${parsed.pathname}${parsed.search}`
+  } catch {
+    return rawUrl
+  }
+}
+
 type UploadActionType = 'cover' | 'content'
 
 type UploadPanelProps = {
@@ -918,6 +955,7 @@ function UploadPanel({
   const [uploading, setUploading] = useState(false)
   const [qrOpen, setQrOpen] = useState(false)
   const fileRef = useRef<HTMLInputElement | null>(null)
+  const recentUploadsRef = useRef<Map<string, number>>(new Map())
   const isDisabled = Boolean(disabledReason)
 
   const ensureSession = useCallback(async () => {
@@ -937,16 +975,38 @@ function UploadPanel({
   const handleUpload = useCallback(async (actionType: UploadActionType) => {
     if (isDisabled) return
     if (actionType === 'cover' && !allowCoverUpload) return
+    if (uploading) return
     const file = fileRef.current?.files?.[0]
     if (!file) return
-    const currentSession = await ensureSession()
-    if (!currentSession) return
+    const fingerprint = `${file.name}:${file.size}:${file.lastModified}`
+    const now = Date.now()
+    recentUploadsRef.current.forEach((timestamp, key) => {
+      if (now - timestamp > 30000) recentUploadsRef.current.delete(key)
+    })
+    const lastSubmittedAt = recentUploadsRef.current.get(fingerprint)
+    if (lastSubmittedAt && now - lastSubmittedAt < 30000) {
+      dispatchToast('已提交相同图片，请勿重复上传', 'info')
+      return
+    }
+    recentUploadsRef.current.set(fingerprint, now)
 
     setUploading(true)
+    let succeeded = false
     try {
+      const currentSession = await ensureSession()
+      if (!currentSession) return
       const form = new FormData()
       form.append('file', file)
       const attachment = await apiUpload<{ url: string }>(`/api/upload-sessions/${currentSession.sessionId}/files-multipart`, form)
+      const existingUrlSet = new Set(
+        existingAssetUrls
+          .filter((url) => typeof url === 'string' && url.trim())
+          .map((url) => normalizeAssetUrl(url)),
+      )
+      if (existingUrlSet.has(normalizeAssetUrl(attachment.url))) {
+        dispatchToast('该图片已存在', 'info')
+        return
+      }
       const effectiveRole = fixedRole ?? role
       const payloadRole: BookAssetRole = actionType === 'cover' ? 'METADATA' : effectiveRole
       const effectiveType = fixedType ?? type
@@ -963,10 +1023,14 @@ function UploadPanel({
       }
       if (fileRef.current) fileRef.current.value = ''
       await onUploaded()
+      succeeded = true
     } finally {
+      if (!succeeded) {
+        recentUploadsRef.current.delete(fingerprint)
+      }
       setUploading(false)
     }
-  }, [allowCoverUpload, bookId, ensureSession, fixedRole, fixedType, isDisabled, onUploaded, role, taskId, type])
+  }, [allowCoverUpload, bookId, ensureSession, existingAssetUrls, fixedRole, fixedType, isDisabled, onUploaded, role, taskId, type, uploading])
 
   const openQrModal = useCallback(async () => {
     if (isDisabled) return
@@ -1079,8 +1143,17 @@ function QrUploadModal({
 
   const loadFiles = useCallback(async () => {
     const list = await apiGet<{ id: number; url: string }[]>(`/api/upload-sessions/${session.sessionId}/files`)
-    setFiles(list)
-    return list
+    const deduped: { id: number; url: string }[] = []
+    const idSet = new Set<number>()
+    const urlSet = new Set<string>()
+    list.forEach((item) => {
+      if (idSet.has(item.id) || urlSet.has(item.url)) return
+      idSet.add(item.id)
+      urlSet.add(item.url)
+      deduped.push(item)
+    })
+    setFiles(deduped)
+    return deduped
   }, [session.sessionId])
 
   useEffect(() => {
@@ -1548,43 +1621,41 @@ type TextClampBlockProps = {
   value: string
 }
 
-function MetaToggleButton({ expanded, label, onClick }: { expanded: boolean; label: string; onClick: () => void }) {
-  return (
-    <button
-      className="btn btn-ghost"
-      type="button"
-      aria-label={expanded ? `收起${label}` : `展开${label}`}
-      style={{ padding: '2px 6px', lineHeight: 1 }}
-      onClick={onClick}
-    >
-      {expanded ? '▾' : '▸'}
-    </button>
-  )
-}
-
 function TextClampBlock({ label, value }: TextClampBlockProps) {
   const [expanded, setExpanded] = useState(false)
+  const [canExpand, setCanExpand] = useState(false)
+  const contentRef = useRef<HTMLDivElement | null>(null)
   const displayValue = value || '—'
   const hasValue = Boolean(value)
+  useEffect(() => {
+    const el = contentRef.current
+    if (!el || expanded) return
+    const isOverflowing = el.scrollHeight > el.clientHeight + 1
+    setCanExpand(isOverflowing)
+  }, [expanded, value])
   return (
     <div className="metadata-text-block">
-      <div className="meta-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="meta-row">
         <span className="meta-label">{label}</span>
-        {hasValue && (
-          <MetaToggleButton expanded={expanded} label={label} onClick={() => setExpanded((prev) => !prev)} />
-        )}
       </div>
-      <div
-        className="meta-value"
-        style={{
-          whiteSpace: 'pre-wrap',
-          overflow: expanded ? 'visible' : 'hidden',
-          display: expanded ? 'block' : '-webkit-box',
-          WebkitBoxOrient: 'vertical',
-          WebkitLineClamp: expanded ? undefined : 5,
-        }}
-      >
-        {displayValue}
+      <div className="meta-clamp">
+        <div
+          ref={contentRef}
+          className={`meta-value meta-clamp-content ${expanded ? 'is-expanded' : 'is-clamped'}`}
+          style={{ whiteSpace: 'pre-wrap' }}
+        >
+          {displayValue}
+        </div>
+        {hasValue && canExpand && (
+          <button
+            className="meta-clamp-toggle"
+            type="button"
+            aria-label={expanded ? `收起${label}` : `展开${label}`}
+            onClick={() => setExpanded((prev) => !prev)}
+          >
+            {expanded ? '▴ 收起' : '▾ 展开'}
+          </button>
+        )}
       </div>
     </div>
   )
@@ -2293,6 +2364,7 @@ export function NewReviewPage() {
   const [manualRiskTerm, setManualRiskTerm] = useState('')
   const [manualRiskLevel, setManualRiskLevel] = useState<RiskFactLevel>('MEDIUM')
   const [manualRiskNote, setManualRiskNote] = useState('')
+  const [manualRiskLocationField, setManualRiskLocationField] = useState('')
   const [manualRiskLoading, setManualRiskLoading] = useState(false)
   const [editingRiskId, setEditingRiskId] = useState<string | null>(null)
   const [editingEvidenceElementType, setEditingEvidenceElementType] = useState<EvidenceElementType>('TERM')
@@ -2301,6 +2373,7 @@ export function NewReviewPage() {
   const [editingRiskTerm, setEditingRiskTerm] = useState('')
   const [editingRiskLevel, setEditingRiskLevel] = useState<RiskFactLevel>('MEDIUM')
   const [editingRiskNote, setEditingRiskNote] = useState('')
+  const [editingRiskLocationField, setEditingRiskLocationField] = useState('')
   const [editingEvidenceSource, setEditingEvidenceSource] = useState<'MACHINE_LEAD' | 'MANUAL'>('MANUAL')
   const [editingLeadSnapshot, setEditingLeadSnapshot] = useState<Record<string, unknown> | null>(null)
   const [editingLeadHitKey, setEditingLeadHitKey] = useState<string | null>(null)
@@ -2316,6 +2389,13 @@ export function NewReviewPage() {
   const [leadEvidenceLevel, setLeadEvidenceLevel] = useState<RiskFactLevel>('MEDIUM')
   const [leadEvidenceElementType, setLeadEvidenceElementType] = useState<EvidenceElementType>('TERM')
   const [leadEvidenceNote, setLeadEvidenceNote] = useState('')
+  const [newlyCreatedEvidence, setNewlyCreatedEvidence] = useState<{
+    id?: string
+    type: 'TEXT' | 'IMAGE'
+    termMain?: string
+    dimension?: string
+    assetId?: string
+  } | null>(null)
 
   const bookIdFromQuery = query.get('bookId')
   const bookId = task?.isbn || bookIdFromQuery || ''
@@ -2661,7 +2741,6 @@ export function NewReviewPage() {
   }, [coverUrl, task?.book])
   const [coverIndex, setCoverIndex] = useState(0)
   const [coverViewerIndex, setCoverViewerIndex] = useState<number | null>(null)
-  const [versionOpen, setVersionOpen] = useState(false)
   const mockContentAssets = useMemo(() => filterContentAssets(mockAssets), [mockAssets])
   const evidenceFacts = useMemo(() => riskFacts, [riskFacts])
   const textEvidence = useMemo(() => evidenceFacts.filter((fact) => fact.type !== 'IMAGE'), [evidenceFacts])
@@ -2744,10 +2823,17 @@ export function NewReviewPage() {
   const sizeText = useMemo(() => getBookValue(bookRecord, ['size', 'dimensions']), [bookRecord])
   const weightText = useMemo(() => getBookValue(bookRecord, ['weight']), [bookRecord])
   const priceText = useMemo(() => getBookValue(bookRecord, ['price', 'pricing', 'listPrice']), [bookRecord])
-  const taskStatusLabel = task?.status ? `任务状态：${task.status}${task.statusDetail ? ` (${task.statusDetail})` : ''}` : ''
-  const taskTypeLabel = task?.taskType ? `任务类型：${task.taskType}` : ''
-  const taskSourceLabel = task?.source ? `任务来源：${task.source}` : ''
-  const taskCreatedAtLabel = task?.createdAt ? `生成时间：${formatTokyoDateTime(task.createdAt)}` : ''
+  const taskStatusText = task
+    ? (() => {
+        if (task.statusDetail && TASK_STATUS_LABELS[task.statusDetail]) return TASK_STATUS_LABELS[task.statusDetail]
+        if (task.status === 'AUTO_APPROVED') return TASK_STATUS_LABELS.AUTO_APPROVED
+        if (task.status === 'DONE') return TASK_STATUS_LABELS.SUBMITTED
+        return TASK_STATUS_LABELS.PENDING_DECISION
+      })()
+    : '—'
+  const taskTypeText = task?.taskType ? TASK_TYPE_LABELS[task.taskType] || task.taskType : '—'
+  const taskSourceText = task?.source ? TASK_SOURCE_LABELS[task.source] || task.source : '—'
+  const taskCreatedAtText = task?.createdAt ? formatTokyoDateTime(task.createdAt) : '—'
   const leadEvidenceMap = useMemo(() => {
     const map = new Map<string, RiskFact>()
     evidenceFacts.forEach((fact) => {
@@ -2897,7 +2983,6 @@ export function NewReviewPage() {
   const leadCount = leadStats.total
   const textEvidenceCount = textEvidence.length
   const imageEvidenceCount = imageEvidenceFacts.length
-  const latestActionLabel = latestActionTime ? `最近操作：${formatTokyoDateTime(latestActionTime)}` : ''
   const imageEvidenceDisabledReason = decisionDisabledReason || (!imageEvidenceDimension ? '请选择图片证据维度' : null)
 
   const filteredLeadCards = useMemo(() => {
@@ -2943,6 +3028,42 @@ export function NewReviewPage() {
   }, [])
 
   useEffect(() => {
+    if (!newlyCreatedEvidence) return
+    if (riskFacts.length === 0) return
+    const resolveTargetId = () => {
+      if (newlyCreatedEvidence.id) return newlyCreatedEvidence.id
+      if (newlyCreatedEvidence.type === 'IMAGE' && newlyCreatedEvidence.assetId) {
+        const match = riskFacts.find((fact) => fact.type === 'IMAGE' && getImageEvidenceAssetId(fact) === newlyCreatedEvidence.assetId)
+        return match?.id
+      }
+      if (newlyCreatedEvidence.type === 'TEXT' && newlyCreatedEvidence.termMain) {
+        const match = riskFacts.find(
+          (fact) =>
+            fact.type !== 'IMAGE' &&
+            fact.termMain === newlyCreatedEvidence.termMain &&
+            getEvidenceCategory(fact) === newlyCreatedEvidence.dimension,
+        )
+        return match?.id
+      }
+      return undefined
+    }
+    const targetId = resolveTargetId()
+    if (!targetId) {
+      setNewlyCreatedEvidence(null)
+      return
+    }
+    const target = document.getElementById(`evidence-${targetId}`)
+    if (!target) return
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    target.classList.add('evidence-flash')
+    const timer = window.setTimeout(() => {
+      target.classList.remove('evidence-flash')
+    }, 2000)
+    setNewlyCreatedEvidence(null)
+    return () => window.clearTimeout(timer)
+  }, [newlyCreatedEvidence, riskFacts])
+
+  useEffect(() => {
     setCoverIndex(0)
   }, [coverUrls.length])
 
@@ -2952,13 +3073,7 @@ export function NewReviewPage() {
 
   const renderLeadsSection = () => {
     const latestScanAt = task?.latestRecord?.createdAt || null
-    const infoRows = [
-      `共 ${leadStats.total} 条`,
-      `已转证据 ${leadStats.converted} 条`,
-      `误报 ${leadStats.falsePositive} 条`,
-    ]
-    const riskRow = `线索风险分布：高 ${leadStats.risk.HIGH} · 中 ${leadStats.risk.MEDIUM} · 低 ${leadStats.risk.LOW}`
-    const scanRow = `更新时间：${latestScanAt ? formatTokyoDateTime(latestScanAt) : '—'} · 规则版本：${scanConfigVersion || '—'}`
+    const summaryTime = latestScanAt ? formatTokyoDateTime(latestScanAt) : '—'
     return (
       <section className="review-section leads-section">
         <div className="section-title">线索</div>
@@ -2968,9 +3083,14 @@ export function NewReviewPage() {
         {assessmentFeedbackErr && <div className="small page-error">{assessmentFeedbackErr}</div>}
 
         <div className="leads-summary softPanel">
-          <div className="summary-main">{infoRows.join('  ')}</div>
-          <div className="summary-sub">{riskRow}</div>
-          <div className="summary-note">{scanRow}</div>
+          <div className="summary-row">
+            <div className="summary-main">共 {leadStats.total} 条</div>
+            <div className="summary-time">更新时间：{summaryTime}</div>
+          </div>
+          <div className="summary-row">
+            <div className="summary-sub">维度筛选：{leadDimensionFilter}</div>
+            <div className="summary-time">规则版本：{scanConfigVersion || '—'}</div>
+          </div>
         </div>
 
         <div className="leads-toolbar">
@@ -3146,6 +3266,10 @@ export function NewReviewPage() {
     ],
   )
   const versionRows = useMemo(() => versionFieldRows.filter((row) => row.value), [versionFieldRows])
+  const versionInfoText = useMemo(
+    () => (versionRows.length > 0 ? versionRows.map((row) => `${row.label}：${row.value}`).join('\n') : ''),
+    [versionRows],
+  )
 
   const openLeadEvidenceDrawer = useCallback((hit: ScanHit, ruleId: string | null, ruleMeta: RuleMetaItem | null, hitKey: string) => {
     const machineCategory = getHitDimension(hit)
@@ -3243,6 +3367,7 @@ export function NewReviewPage() {
   const handleAddManualRisk = useCallback(async () => {
     if (!bookId || !Number.isFinite(taskId)) return
     const term = manualRiskTerm.trim()
+    const locationField = manualRiskLocationField.trim()
     if (!term) {
       window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '请填写敏感要素', variant: 'error' } }))
       return
@@ -3279,7 +3404,7 @@ export function NewReviewPage() {
     }
     setManualRiskLoading(true)
     try {
-      await apiPost(`/api/books/${bookId}/risk-facts`, {
+      const resp = await apiPost<{ riskFact?: RiskFact; item?: RiskFact; fact?: RiskFact }>(`/api/books/${bookId}/risk-facts`, {
         taskId,
         dimension: manualRiskDimension,
         termMain: term,
@@ -3293,14 +3418,26 @@ export function NewReviewPage() {
           reasonCode: manualRiskReasonCode || null,
           elementType: manualEvidenceElementType,
           note: manualRiskNote.trim() || null,
+          locationField: locationField || null,
         },
       })
+      const created = resp?.riskFact || resp?.item || resp?.fact
       logAudit('CREATE', 'TEXT', term, `新增证据：${term}`)
       setManualRiskTerm('')
       setManualRiskNote('')
       setManualEvidenceElementType('TERM')
       setManualRiskDimension('')
       setManualRiskReasonCode('')
+      setManualRiskLocationField('')
+      setEvidenceDrawerOpen(false)
+      setEvidenceTab('TEXT')
+      setEvidenceDimensionFilter('全部')
+      setNewlyCreatedEvidence({
+        id: created?.id,
+        type: 'TEXT',
+        termMain: term,
+        dimension: manualRiskDimension,
+      })
       await reloadRiskFacts()
     } catch (error) {
       const raw = error instanceof Error ? error.message : '新增敏感信息失败'
@@ -3319,6 +3456,7 @@ export function NewReviewPage() {
     manualRiskDimension,
     manualRiskLevel,
     manualRiskNote,
+    manualRiskLocationField,
     manualRiskReasonCode,
     manualRiskTerm,
     reloadRiskFacts,
@@ -3335,6 +3473,7 @@ export function NewReviewPage() {
     setEditingRiskTerm(fact.termMain || '')
     setEditingRiskLevel((fact.level as RiskFactLevel) || 'MEDIUM')
     setEditingRiskNote(typeof evidence?.note === 'string' ? evidence?.note : '')
+    setEditingRiskLocationField(getEvidenceLocationField(fact))
     setEditingEvidenceSource(source)
     setEditingLeadSnapshot(getLeadSnapshot(fact))
     setEditingLeadHitKey(typeof evidence?.leadHitKey === 'string' ? evidence?.leadHitKey : null)
@@ -3345,6 +3484,7 @@ export function NewReviewPage() {
     setEditingRiskId(null)
     setEditingRiskTerm('')
     setEditingRiskNote('')
+    setEditingRiskLocationField('')
     setEditingEvidenceSource('MANUAL')
     setEditingEvidenceCategory('未分类')
     setEditingEvidenceReasonCode('')
@@ -3369,6 +3509,7 @@ export function NewReviewPage() {
         reasonCode: editingEvidenceReasonCode || null,
         elementType: editingEvidenceElementType,
         note: editingRiskNote.trim() || null,
+        ...(editingRiskLocationField ? { locationField: editingRiskLocationField } : {}),
       }
       if (editingEvidenceSource === 'MACHINE_LEAD') {
         if (editingLeadHitKey) evidenceJson.leadHitKey = editingLeadHitKey
@@ -3404,6 +3545,7 @@ export function NewReviewPage() {
     editingLeadSnapshot,
     editingRiskId,
     editingRiskLevel,
+    editingRiskLocationField,
     editingRiskNote,
     editingRiskTerm,
     logAudit,
@@ -3461,7 +3603,7 @@ export function NewReviewPage() {
       return
     }
     try {
-      await apiPost(`/api/books/${bookId}/risk-facts`, {
+      const resp = await apiPost<{ riskFact?: RiskFact; item?: RiskFact; fact?: RiskFact }>(`/api/books/${bookId}/risk-facts`, {
         taskId,
         type: 'IMAGE',
         termMain: '图片证据',
@@ -3483,13 +3625,22 @@ export function NewReviewPage() {
           note: imageEvidenceNote.trim() || null,
         },
       })
+      const created = resp?.riskFact || resp?.item || resp?.fact
       logAudit('CREATE', 'IMAGE', asset.id, `新增图片证据：${imageEvidenceDimension || '未分类'}`, imageEvidenceDimension)
       setImageEvidenceNote('')
-      await reloadRiskFacts()
+      setEvidenceDrawerOpen(false)
+      setEvidenceTab('IMAGE')
+      setEvidenceDimensionFilter('全部')
+      setNewlyCreatedEvidence({
+        id: created?.id,
+        type: 'IMAGE',
+        assetId: String(asset.id),
+      })
+      await reloadAll()
     } catch (error) {
       dispatchToast(error instanceof Error ? error.message : '新增图片证据失败', 'error')
     }
-  }, [bookId, imageEvidenceDimension, imageEvidenceFacts, imageEvidenceNote, imageEvidenceReasonCode, imageEvidenceType, logAudit, reloadRiskFacts, taskId])
+  }, [bookId, imageEvidenceDimension, imageEvidenceFacts, imageEvidenceNote, imageEvidenceReasonCode, imageEvidenceType, logAudit, reloadAll, taskId])
 
   const deleteImageEvidenceFact = useCallback(async (fact: RiskFact) => {
     if (!bookId || !Number.isFinite(taskId) || decisionDisabledReason) return
@@ -3540,17 +3691,15 @@ export function NewReviewPage() {
       </div>
 
       <div className="task-summary-bar">
-        <div className="task-summary-main">
-          {[taskStatusLabel, taskTypeLabel, taskSourceLabel, taskCreatedAtLabel, latestActionLabel]
-            .filter(Boolean)
-            .map((item) => (
-              <span key={item} className="task-summary-item">{item}</span>
-            ))}
+        <div className="task-summary-row">
+          <span className="task-summary-item">任务来源：{taskSourceText || '—'}</span>
+          <span className="task-summary-item">任务类型：{taskTypeText || '—'}</span>
+          <span className="task-summary-item">生成时间：{taskCreatedAtText || '—'}</span>
         </div>
-        <div className="task-summary-sub">
-          <span>线索 {leadCount} 条</span>
-          <span>文本证据 {textEvidenceCount} 条</span>
-          <span>图片证据 {imageEvidenceCount} 条</span>
+        <div className="task-summary-row">
+          <span className="task-summary-sub-item">任务状态：{taskStatusText || '—'}</span>
+          <span className="task-summary-sub-item">线索 {leadCount} 条</span>
+          <span className="task-summary-sub-item">证据 {textEvidenceCount + imageEvidenceCount} 条</span>
         </div>
       </div>
 
@@ -3558,9 +3707,6 @@ export function NewReviewPage() {
         <div className="assessment-main">
           <section className="review-section metadata-card" style={{ position: 'relative' }}>
             <div className="metadata-cover" style={{ position: 'relative' }}>
-              <span className="badge" style={{ position: 'absolute', top: 8, left: 8 }}>
-                来源：{task?.source || '—'}
-              </span>
               {coverAsset ? (
                 <button className="cover-thumb" onClick={() => openViewer(coverAsset)}>
                   <SecureImage src={resolveAssetUrl(coverAsset.url)} alt="封面" mode="thumb" />
@@ -3623,7 +3769,6 @@ export function NewReviewPage() {
                   ))}
                 </div>
               )}
-              <div className="small metadata-tip">封面被视为元数据的一部分（role=METADATA,type=COVER）。</div>
             </div>
             <div className="metadata-bottom">
               <TextClampBlock label="内容简介" value={summaryText} />
@@ -3634,20 +3779,7 @@ export function NewReviewPage() {
               <div className="metadata-divider" />
               <TextClampBlock label="其他" value={otherIntroText} />
               <div className="metadata-divider" />
-                <div className="metadata-text-block">
-                  <div className="meta-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span className="meta-label">版本信息</span>
-                  <MetaToggleButton expanded={versionOpen} label="版本信息" onClick={() => setVersionOpen((prev) => !prev)} />
-                  </div>
-                {versionOpen && (
-                  <div className="metadata-grid" style={{ marginTop: 8 }}>
-                    {versionRows.map((row) => (
-                      <div key={row.label}>{renderMetaRow(row.label, row.value)}</div>
-                    ))}
-                    {versionRows.length === 0 && <div className="small muted">暂无版本信息。</div>}
-                  </div>
-                )}
-              </div>
+              <TextClampBlock label="版本信息" value={versionInfoText} />
             </div>
           </section>
 
@@ -3731,6 +3863,7 @@ export function NewReviewPage() {
                         const elementType = getEvidenceElementType(fact)
                         const level = (fact.level as RiskFactLevel) || 'LOW'
                         const dimension = getEvidenceCategory(fact)
+                        const locationField = getEvidenceLocationField(fact)
                         const createdByLabel = resolveCreatedByLabel(fact, currentUser)
                         const leadSnapshot = getLeadSnapshot(fact)
                         const contextShort = leadSnapshot && typeof leadSnapshot.contextShort === 'string' ? leadSnapshot.contextShort : ''
@@ -3739,7 +3872,7 @@ export function NewReviewPage() {
                         const title = isLead ? `来自线索：${fact.termMain || '命中项'}` : fact.termMain || '未命名证据'
                         const sourceLabel = isLead ? '线索导入' : '人工添加'
                         return (
-                          <div key={fact.id} className={`evidence-card ${isLead ? 'is-lead' : ''}`}>
+                          <div key={fact.id} id={`evidence-${fact.id}`} className={`evidence-card ${isLead ? 'is-lead' : ''}`}>
                             {isEditing ? (
                               <div className="evidence-edit">
                                 <div className="evidence-edit-row">
@@ -3837,6 +3970,7 @@ export function NewReviewPage() {
                                 )}
                                 <div className="evidence-card-meta">
                                   <span>来源：{sourceLabel}</span>
+                                  {locationField && <span>命中位置：{locationField}</span>}
                                   <span>添加人：{createdByLabel}</span>
                                 </div>
                                 <div className="evidence-card-actions">
@@ -3870,7 +4004,7 @@ export function NewReviewPage() {
                         const createdByLabel = resolveCreatedByLabel(fact, currentUser)
                         const imageType = getImageEvidenceType(fact)
                         return (
-                          <div key={fact.id} className="image-evidence-card">
+                          <div key={fact.id} id={`evidence-${fact.id}`} className="image-evidence-card">
                             {asset && imageUrl ? (
                               <button className="image-evidence-thumb" onClick={() => openViewer(asset)}>
                                 <SecureImage src={imageUrl} alt={displayName} className="image-evidence-thumb-image" mode="thumb" />
@@ -4084,6 +4218,19 @@ export function NewReviewPage() {
                         ))}
                       </select>
                     </label>
+                    <label className="evidence-field">
+                      <span>命中位置</span>
+                      <select
+                        className="select"
+                        value={manualRiskLocationField}
+                        onChange={(e) => setManualRiskLocationField(e.target.value)}
+                      >
+                        <option value="">请选择</option>
+                        {LEAD_PLACE_OPTIONS.map((option) => (
+                          <option key={option} value={option}>{option}</option>
+                        ))}
+                      </select>
+                    </label>
                   </div>
                   <datalist id="evidence-dimension-options">
                     {DIMENSION_OPTIONS.map((dimension) => (
@@ -4164,9 +4311,6 @@ export function NewReviewPage() {
                       />
                     </label>
                   </div>
-                  {displayAssets.length === 0 && mockContentAssets.length > 0 && (
-                    <div className="alert alert-info">Mock Data：当前环境注入了示例图片资产与标注。</div>
-                  )}
                   {Number.isFinite(taskId) && bookId && (
                     <UploadPanel
                       taskId={taskId}
@@ -4183,9 +4327,6 @@ export function NewReviewPage() {
                       roleLabelOverride="图片证据"
                     />
                   )}
-                  {assetsErr && <div className="small page-error">{assetsErr}</div>}
-                  {loadingAssets && <div className="small">加载中…</div>}
-                  <AssetsPanel assets={displayAssets} mockAssets={mockContentAssets} onOpen={openViewer} />
                 </div>
               )}
             </div>
