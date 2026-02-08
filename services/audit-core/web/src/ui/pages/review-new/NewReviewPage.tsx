@@ -173,6 +173,18 @@ const TYPE_LABEL: Record<BookAssetType, string> = {
 const CONTENT_ROLES: BookAssetRole[] = ['CONTENT', 'EVIDENCE']
 const CONTENT_TYPES: BookAssetType[] = ['ILLUSTRATION', 'TOC', 'COPYRIGHT', 'OTHER']
 
+const IMAGE_EVIDENCE_TYPE_OPTIONS = [
+  '封面',
+  '封底',
+  '扉页',
+  '版权页',
+  '目录',
+  '正文页',
+  '插图',
+  '截图',
+  '其它',
+] as const
+
 const DECISION_TYPE_OPTIONS = [
   { value: 'PASS_ONCE', label: '单次通过' },
   { value: 'PASS_FOREVER', label: '永久通过（免人审）' },
@@ -525,6 +537,13 @@ function getImageEvidenceCategory(fact: RiskFact, asset?: BookAsset | null) {
   return '未分类'
 }
 
+function getImageEvidenceType(fact: RiskFact) {
+  const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
+  const raw = evidence?.imageType
+  if (typeof raw === 'string' && raw.trim()) return raw.trim()
+  return '未填写'
+}
+
 function getImageEvidenceUrl(fact: RiskFact, asset?: BookAsset | null) {
   // Trace fields: asset.url / asset.storageKey + evidenceJson.url / evidenceJson.storageKey
   if (asset?.url) return asset.url
@@ -838,9 +857,22 @@ type UploadPanelProps = {
   disabledReason?: string | null
   existingAssetUrls?: string[]
   onAssetCreated?: (asset: BookAsset) => Promise<void> | void
+  fixedRole?: BookAssetRole
+  hideRoleSelect?: boolean
+  allowCoverUpload?: boolean
 }
 
-function UploadPanel({ taskId, bookId, onUploaded, disabledReason, existingAssetUrls = [], onAssetCreated }: UploadPanelProps) {
+function UploadPanel({
+  taskId,
+  bookId,
+  onUploaded,
+  disabledReason,
+  existingAssetUrls = [],
+  onAssetCreated,
+  fixedRole,
+  hideRoleSelect = false,
+  allowCoverUpload = true,
+}: UploadPanelProps) {
   const [session, setSession] = useState<UploadSessionResp | null>(null)
   const [sessionErr, setSessionErr] = useState<string | null>(null)
   const [role, setRole] = useState<BookAssetRole>('CONTENT')
@@ -866,6 +898,7 @@ function UploadPanel({ taskId, bookId, onUploaded, disabledReason, existingAsset
 
   const handleUpload = useCallback(async (actionType: UploadActionType) => {
     if (isDisabled) return
+    if (actionType === 'cover' && !allowCoverUpload) return
     const file = fileRef.current?.files?.[0]
     if (!file) return
     const currentSession = await ensureSession()
@@ -876,7 +909,8 @@ function UploadPanel({ taskId, bookId, onUploaded, disabledReason, existingAsset
       const form = new FormData()
       form.append('file', file)
       const attachment = await apiUpload<{ url: string }>(`/api/upload-sessions/${currentSession.sessionId}/files-multipart`, form)
-      const payloadRole: BookAssetRole = actionType === 'cover' ? 'METADATA' : role
+      const effectiveRole = fixedRole ?? role
+      const payloadRole: BookAssetRole = actionType === 'cover' ? 'METADATA' : effectiveRole
       const payloadType: BookAssetType = actionType === 'cover' ? 'COVER' : type
       const resp = await apiPost<{ asset: BookAsset }>(`/api/books/${bookId}/assets`, {
         taskId,
@@ -893,7 +927,7 @@ function UploadPanel({ taskId, bookId, onUploaded, disabledReason, existingAsset
     } finally {
       setUploading(false)
     }
-  }, [bookId, ensureSession, isDisabled, onUploaded, role, taskId, type])
+  }, [allowCoverUpload, bookId, ensureSession, fixedRole, isDisabled, onUploaded, role, taskId, type])
 
   const openQrModal = useCallback(async () => {
     if (isDisabled) return
@@ -909,21 +943,25 @@ function UploadPanel({ taskId, bookId, onUploaded, disabledReason, existingAsset
         <button className="btn btn-primary" disabled={uploading || isDisabled} title={disabledReason || ''} onClick={() => handleUpload('content')}>
           {uploading ? '上传中…' : '上传图片'}
         </button>
-        <button className="btn btn-secondary" disabled={uploading || isDisabled} title={disabledReason || ''} onClick={() => handleUpload('cover')}>
-          上传封面
-        </button>
+        {allowCoverUpload && (
+          <button className="btn btn-secondary" disabled={uploading || isDisabled} title={disabledReason || ''} onClick={() => handleUpload('cover')}>
+            上传封面
+          </button>
+        )}
         <button className="btn btn-ghost" disabled={uploading || isDisabled} title={disabledReason || ''} onClick={openQrModal}>
           扫码上传
         </button>
       </div>
       <div className="asset-upload-row">
-        <label className="asset-upload-field">
-          <span>用途</span>
-          <select value={role} disabled={isDisabled} onChange={(e) => setRole(e.target.value as BookAssetRole)}>
-            <option value="CONTENT">内容证据</option>
-            <option value="EVIDENCE">现场证据</option>
-          </select>
-        </label>
+        {!hideRoleSelect && (
+          <label className="asset-upload-field">
+            <span>用途</span>
+            <select value={role} disabled={isDisabled} onChange={(e) => setRole(e.target.value as BookAssetRole)}>
+              <option value="CONTENT">内容证据</option>
+              <option value="EVIDENCE">现场证据</option>
+            </select>
+          </label>
+        )}
         <label className="asset-upload-field">
           <span>类型</span>
           <select value={type} disabled={isDisabled} onChange={(e) => setType(e.target.value as BookAssetType)}>
@@ -941,16 +979,21 @@ function UploadPanel({ taskId, bookId, onUploaded, disabledReason, existingAsset
       {isDisabled && disabledReason && <div className="small" style={{ color: '#b45309' }}>{disabledReason}</div>}
       {sessionErr && <div className="asset-upload-error small">{sessionErr}</div>}
       {qrOpen && session && (
+        (() => {
+          const effectiveRole = fixedRole ?? role
+          return (
         <QrUploadModal
           session={session}
           taskId={taskId}
           bookId={bookId}
-          role={role}
+          role={effectiveRole}
           type={type}
           existingAssetUrls={existingAssetUrls}
           onClose={() => setQrOpen(false)}
           onUploaded={onUploaded}
         />
+          )
+        })()
       )}
     </div>
   )
@@ -2183,6 +2226,7 @@ export function NewReviewPage() {
   const [imageEvidenceDimension, setImageEvidenceDimension] = useState('')
   const [imageEvidenceReasonCode, setImageEvidenceReasonCode] = useState('')
   const [imageEvidenceNote, setImageEvidenceNote] = useState('')
+  const [imageEvidenceType, setImageEvidenceType] = useState<string>('正文页')
   const [manualEvidenceElementType, setManualEvidenceElementType] = useState<EvidenceElementType>('TERM')
   const [manualRiskDimension, setManualRiskDimension] = useState('')
   const [manualRiskReasonCode, setManualRiskReasonCode] = useState('')
@@ -3368,6 +3412,7 @@ export function NewReviewPage() {
           assetId: asset.id,
           url: asset.url || null,
           storageKey: asset.storageKey || null,
+          imageType: imageEvidenceType,
           dimension: imageEvidenceDimension,
           dimensionLv1: imageEvidenceDimension,
           dimensionLv2: imageEvidenceReasonCode || null,
@@ -3381,7 +3426,7 @@ export function NewReviewPage() {
     } catch (error) {
       dispatchToast(error instanceof Error ? error.message : '新增图片证据失败', 'error')
     }
-  }, [bookId, imageEvidenceDimension, imageEvidenceFacts, imageEvidenceNote, imageEvidenceReasonCode, logAudit, reloadRiskFacts, taskId])
+  }, [bookId, imageEvidenceDimension, imageEvidenceFacts, imageEvidenceNote, imageEvidenceReasonCode, imageEvidenceType, logAudit, reloadRiskFacts, taskId])
 
   const deleteImageEvidenceFact = useCallback(async (fact: RiskFact) => {
     if (!bookId || !Number.isFinite(taskId) || decisionDisabledReason) return
@@ -3620,7 +3665,7 @@ export function NewReviewPage() {
                       const elementType = getEvidenceElementType(fact)
                       const level = (fact.level as RiskFactLevel) || 'LOW'
                       const dimension = getEvidenceCategory(fact)
-                      const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : ''
+                      const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : 'UNKNOWN'
                       const displayTime = formatTokyoDateTime(getEvidenceUpdatedAt(fact))
                       const leadSnapshot = getLeadSnapshot(fact)
                       const contextShort = leadSnapshot && typeof leadSnapshot.contextShort === 'string' ? leadSnapshot.contextShort : ''
@@ -3727,7 +3772,7 @@ export function NewReviewPage() {
                               )}
                               <div className="evidence-card-meta">
                                 <span>来源：{sourceLabel}</span>
-                                {createdByLabel && <span>添加人：{createdByLabel}</span>}
+                                <span>添加人：{createdByLabel}</span>
                                 <span>添加时间：{displayTime}</span>
                               </div>
                               <div className="evidence-card-actions">
@@ -3758,7 +3803,8 @@ export function NewReviewPage() {
                       const imageUrl = resolveAssetUrl(getImageEvidenceUrl(fact, asset))
                       const level = (fact.level as RiskFactLevel) || 'LOW'
                       const displayName = asset ? roleTypeText(asset) : fact.termMain || '图片证据'
-                      const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : ''
+                      const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : 'UNKNOWN'
+                      const imageType = getImageEvidenceType(fact)
                       const isProtectedFile = (() => {
                         if (!imageUrl || typeof window === 'undefined') return false
                         const url = new URL(imageUrl, window.location.origin)
@@ -3781,7 +3827,8 @@ export function NewReviewPage() {
                           <div className="image-evidence-meta">
                             <span>{displayName}</span>
                             <span className="small muted" title={`维度：${dimension}`}>维度：{dimension}</span>
-                            {createdByLabel && <span className="small muted">添加人：{createdByLabel}</span>}
+                            <span className="small muted">类型：{imageType}</span>
+                            <span className="small muted">添加人：{createdByLabel}</span>
                             <span className="small muted">{formatTokyoDateTime(getEvidenceUpdatedAt(fact))}</span>
                           </div>
                           <div className="image-evidence-actions">
@@ -4008,6 +4055,18 @@ export function NewReviewPage() {
                     <div className="evidence-form-title">图片证据维度</div>
                     <div className="evidence-form-grid">
                       <label className="evidence-field">
+                        <span>类型（位置特征）</span>
+                        <select
+                          className="select"
+                          value={imageEvidenceType}
+                          onChange={(e) => setImageEvidenceType(e.target.value)}
+                        >
+                          {IMAGE_EVIDENCE_TYPE_OPTIONS.map((option) => (
+                            <option key={option} value={option}>{option}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="evidence-field">
                         <span>一级维度（必填）</span>
                         <select
                           className="select"
@@ -4061,6 +4120,9 @@ export function NewReviewPage() {
                       disabledReason={imageEvidenceDisabledReason}
                       existingAssetUrls={[...taskAssets, ...bookAssets].map((asset) => asset.url)}
                       onAssetCreated={createImageEvidenceRiskFact}
+                      fixedRole="EVIDENCE"
+                      hideRoleSelect
+                      allowCoverUpload={false}
                     />
                   )}
                   {assetsErr && <div className="small page-error">{assetsErr}</div>}
