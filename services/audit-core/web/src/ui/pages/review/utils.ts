@@ -134,8 +134,9 @@ export function resolveAssetUrl(url: string) {
   if (url.startsWith('http') || url.startsWith('data:') || url.startsWith('blob:')) return url
   if (typeof window === 'undefined') return url
   const normalized = url.startsWith('/') ? url.slice(1) : url
-  if (normalized.startsWith('local') || !normalized.includes('/')) {
-    return `${window.location.origin}/api/files/${normalized}`
+  if (normalized.startsWith('local:') || normalized.startsWith('local/') || !normalized.includes('/')) {
+    const localName = normalized.replace(/^local[:/]/, '')
+    return `${window.location.origin}/api/files/${localName}`
   }
   const prefix = url.startsWith('/') ? '' : '/'
   return `${window.location.origin}${prefix}${url}`
