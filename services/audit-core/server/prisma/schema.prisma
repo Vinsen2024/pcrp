@@ -214,6 +214,23 @@ model SensitiveLibraryCooccurrence {
   @@index([tenantId, enabled])
 }
 
+model SensitiveLibraryPending {
+  id          Int      @id @default(autoincrement())
+  tenantId    Int
+  status      String   @default("PENDING")
+  elementType String
+  payloadJson String
+  bindingJson String
+  createdBy   Int?
+  createdAt   DateTime @default(now())
+  reviewedBy  Int?
+  reviewedAt  DateTime?
+  reviewNote  String?
+
+  @@index([tenantId, status])
+  @@index([tenantId, elementType])
+}
+
 model SensitiveLibraryRelease {
   id               Int       @id @default(autoincrement())
   tenantId         Int

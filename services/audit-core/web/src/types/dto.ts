@@ -271,6 +271,22 @@ export type SensitiveThemeSnapshot = {
   level: SensitiveLevel
 }
 
+export type SensitivePendingElementItem = {
+  id: number
+  tenantId: number
+  status: 'PENDING' | 'APPROVED' | 'REJECTED'
+  elementType: 'TERM' | 'COOCCURRENCE' | 'ENTITY' | 'THEME'
+  payload: Record<string, any>
+  binding: Record<string, any>
+  createdBy?: number | null
+  createdByName?: string | null
+  createdAt: string
+  reviewedBy?: number | null
+  reviewedByName?: string | null
+  reviewedAt?: string | null
+  reviewNote?: string | null
+}
+
 export type SensitiveLibraryReleaseItem = {
   id: number
   tenantId?: number

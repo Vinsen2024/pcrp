@@ -26,6 +26,7 @@ import { parsePages } from '../../../utils/parsePages'
 import { type MachineReviewStatusFilter } from './modules/riskProfile'
 import { ASSESSMENT_SCAN_FIELDS } from './modules/assessmentScanFields'
 import { HighlightedText, type HighlightRange } from './modules/hit/HighlightedText'
+import { MetaSelectionEvidence } from './modules/metadata/MetaSelectionEvidence'
 import { DIMENSION_OPTIONS, getReasonOptions } from '../admin-sensitive/riskDimensions'
 import {
   EVIDENCE_ELEMENT_LABELS,
@@ -147,6 +148,40 @@ type EvidenceAuditEntry = {
   createdAt: string
   extra?: string
 }
+
+type MetadataSelectionDraft = {
+  field: string
+  selectionText: string
+  context: {
+    before: string
+    selected: string
+    after: string
+  }
+  mode: 'TERM' | 'COOCCURRENCE'
+  anchor?: string
+  companions?: string[]
+  slop?: number
+}
+
+type MetaCompositeDraft = {
+  anchor: string | null
+  companions: string[]
+  slop: number | null
+  field: string | null
+  contextSnippets: Array<{
+    field: string
+    selectionText: string
+    context: MetadataSelectionDraft['context']
+  }>
+}
+
+type MetadataSelectionInput = {
+  field: string
+  selectionText: string
+  context: MetadataSelectionDraft['context']
+}
+
+type PendingElementType = 'TERM' | 'COOCCURRENCE' | 'ENTITY' | 'THEME'
 
 type SecureImageMode = 'thumb' | 'viewer'
 
@@ -493,6 +528,7 @@ function formatTokyoDateTime(dateStr: string | null | undefined) {
 }
 
 function normalizeEvidenceElementType(value: unknown): EvidenceElementType {
+  if (value === EVIDENCE_ELEMENT_TYPES.COOCCURRENCE) return EVIDENCE_ELEMENT_TYPES.COOCCURRENCE
   if (value === EVIDENCE_ELEMENT_TYPES.PERSON) return EVIDENCE_ELEMENT_TYPES.PERSON
   if (value === EVIDENCE_ELEMENT_TYPES.TOPIC) return EVIDENCE_ELEMENT_TYPES.TOPIC
   return 'TERM'
@@ -677,6 +713,23 @@ function buildManualLocationJson(taskId: number, bookId: string) {
     taskId,
     bookId,
   }
+}
+
+function parseTextList(value: string) {
+  return value
+    .split(/[\n,]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function buildThemeCode(name: string) {
+  const cleaned = name
+    .replace(/\s+/g, '-')
+    .replace(/[^\w-]/g, '')
+    .slice(0, 24)
+    .toUpperCase()
+  if (cleaned) return `META_${cleaned}`
+  return `META_${Date.now()}`
 }
 
 function normalizeEvidenceKey(value: string) {
@@ -2366,6 +2419,46 @@ export function NewReviewPage() {
   const [manualRiskNote, setManualRiskNote] = useState('')
   const [manualRiskLocationField, setManualRiskLocationField] = useState('')
   const [manualRiskLoading, setManualRiskLoading] = useState(false)
+  const [activeMetaSelectionField, setActiveMetaSelectionField] = useState<string | null>(null)
+  const [metadataSelectionDraft, setMetadataSelectionDraft] = useState<MetadataSelectionDraft | null>(null)
+  const [metaCompositeDraft, setMetaCompositeDraft] = useState<MetaCompositeDraft>({
+    anchor: null,
+    companions: [],
+    slop: 60,
+    field: null,
+    contextSnippets: [],
+  })
+  const [pendingSubmitEnabled, setPendingSubmitEnabled] = useState(false)
+  const [pendingElementType, setPendingElementType] = useState<PendingElementType>('TERM')
+  const [pendingTermForm, setPendingTermForm] = useState({
+    term: '',
+    language: 'ZH',
+    dimension: '',
+    reasonCode: '',
+    level: 'MEDIUM' as RiskFactLevel,
+  })
+  const [pendingCooccurrenceForm, setPendingCooccurrenceForm] = useState({
+    anchor: '',
+    companionsText: '',
+    slop: 60,
+    level: 'MEDIUM' as RiskFactLevel,
+  })
+  const [pendingEntityForm, setPendingEntityForm] = useState({
+    name: '',
+    type: 'CONTRIBUTOR',
+    aliasesText: '',
+    dimension: '',
+    reasonCode: '',
+    level: 'MEDIUM' as RiskFactLevel,
+  })
+  const [pendingThemeForm, setPendingThemeForm] = useState({
+    code: '',
+    name: '',
+    description: '',
+    dimension: '',
+    reasonCode: '',
+    level: 'MEDIUM' as RiskFactLevel,
+  })
   const [editingRiskId, setEditingRiskId] = useState<string | null>(null)
   const [editingEvidenceElementType, setEditingEvidenceElementType] = useState<EvidenceElementType>('TERM')
   const [editingEvidenceCategory, setEditingEvidenceCategory] = useState('未分类')
@@ -3364,10 +3457,225 @@ export function NewReviewPage() {
     taskId,
   ])
 
+  const handleAddCompositeDraft = useCallback((selection: MetadataSelectionInput) => {
+    const token = selection.selectionText.trim()
+    if (!token) return
+    setMetaCompositeDraft((prev) => {
+      const nextAnchor = prev.anchor || token
+      const nextCompanions = prev.companions
+        .filter((item) => item !== token && item !== nextAnchor)
+        .concat(prev.anchor ? (token === prev.anchor ? [] : [token]) : [])
+      const nextContextSnippets = prev.contextSnippets.some((item) => item.selectionText === token)
+        ? prev.contextSnippets
+        : [...prev.contextSnippets, { field: selection.field, selectionText: token, context: selection.context }]
+      return {
+        anchor: nextAnchor,
+        companions: Array.from(new Set(nextCompanions)),
+        slop: prev.slop ?? 60,
+        field: prev.field || selection.field,
+        contextSnippets: nextContextSnippets,
+      }
+    })
+  }, [])
+
+  const setCompositeAnchor = useCallback((token: string) => {
+    setMetaCompositeDraft((prev) => {
+      if (token === prev.anchor) return prev
+      const nextCompanions = prev.companions.filter((item) => item !== token)
+      if (prev.anchor && prev.anchor !== token) {
+        nextCompanions.push(prev.anchor)
+      }
+      return {
+        ...prev,
+        anchor: token,
+        companions: Array.from(new Set(nextCompanions)),
+      }
+    })
+  }, [])
+
+  const removeCompositeToken = useCallback((token: string) => {
+    setMetaCompositeDraft((prev) => {
+      if (token === prev.anchor) {
+        return {
+          ...prev,
+          anchor: null,
+        }
+      }
+      return {
+        ...prev,
+        companions: prev.companions.filter((item) => item !== token),
+      }
+    })
+  }, [])
+
+  const clearCompositeDraft = useCallback(() => {
+    setMetaCompositeDraft({
+      anchor: null,
+      companions: [],
+      slop: 60,
+      field: null,
+      contextSnippets: [],
+    })
+  }, [])
+
+  const openMetadataSelectionDrawer = useCallback((selection: MetadataSelectionInput) => {
+    const hasComposite = Boolean(metaCompositeDraft.anchor && metaCompositeDraft.companions.length > 0)
+    const mode = hasComposite ? 'COOCCURRENCE' : 'TERM'
+    const termMain = hasComposite ? (metaCompositeDraft.anchor as string) : selection.selectionText
+    setManualRiskTerm(termMain)
+    setManualEvidenceElementType(mode)
+    setManualRiskLocationField(selection.field)
+    setPendingSubmitEnabled(false)
+    setPendingElementType(hasComposite ? 'COOCCURRENCE' : 'TERM')
+    setPendingTermForm({
+      term: selection.selectionText,
+      language: 'ZH',
+      dimension: manualRiskDimension || '',
+      reasonCode: manualRiskReasonCode || '',
+      level: manualRiskLevel,
+    })
+    setPendingCooccurrenceForm({
+      anchor: hasComposite ? (metaCompositeDraft.anchor as string) : selection.selectionText,
+      companionsText: hasComposite ? metaCompositeDraft.companions.join('\n') : '',
+      slop: metaCompositeDraft.slop ?? 60,
+      level: manualRiskLevel,
+    })
+    setPendingEntityForm({
+      name: selection.selectionText,
+      type: 'CONTRIBUTOR',
+      aliasesText: '',
+      dimension: manualRiskDimension || '',
+      reasonCode: manualRiskReasonCode || '',
+      level: manualRiskLevel,
+    })
+    setPendingThemeForm({
+      code: buildThemeCode(selection.selectionText),
+      name: selection.selectionText,
+      description: '',
+      dimension: manualRiskDimension || '',
+      reasonCode: manualRiskReasonCode || '',
+      level: manualRiskLevel,
+    })
+    setMetadataSelectionDraft({
+      field: selection.field,
+      selectionText: selection.selectionText,
+      context: selection.context,
+      mode,
+      anchor: hasComposite ? metaCompositeDraft.anchor || undefined : undefined,
+      companions: hasComposite ? metaCompositeDraft.companions : undefined,
+      slop: hasComposite ? metaCompositeDraft.slop ?? 60 : undefined,
+    })
+    setEvidenceDrawerMode('TEXT')
+    setEvidenceDrawerOpen(true)
+    setActiveMetaSelectionField(null)
+  }, [
+    manualRiskDimension,
+    manualRiskLevel,
+    manualRiskReasonCode,
+    metaCompositeDraft,
+    setEvidenceDrawerMode,
+  ])
+
+  const validatePendingPayload = useCallback(() => {
+    if (pendingElementType === 'TERM') {
+      const term = pendingTermForm.term.trim()
+      const dimension = pendingTermForm.dimension.trim()
+      if (!term) return { ok: false, message: '请填写待入库的单一词' }
+      if (!dimension) return { ok: false, message: '请选择待入库的风险维度' }
+      return {
+        ok: true,
+        payload: {
+          term,
+          language: pendingTermForm.language || 'ZH',
+          dimension,
+          reasonCode: pendingTermForm.reasonCode || null,
+          level: pendingTermForm.level,
+          enabled: true,
+        },
+      }
+    }
+    if (pendingElementType === 'COOCCURRENCE') {
+      const anchor = pendingCooccurrenceForm.anchor.trim()
+      const companions = parseTextList(pendingCooccurrenceForm.companionsText)
+      if (!anchor) return { ok: false, message: '请填写组合词主词' }
+      if (companions.length === 0) return { ok: false, message: '请填写组合词伴随词' }
+      return {
+        ok: true,
+        payload: {
+          anchor,
+          companions,
+          slop: Number.isFinite(Number(pendingCooccurrenceForm.slop)) ? Number(pendingCooccurrenceForm.slop) : 60,
+          level: pendingCooccurrenceForm.level,
+          enabled: true,
+        },
+      }
+    }
+    if (pendingElementType === 'ENTITY') {
+      const name = pendingEntityForm.name.trim()
+      const dimension = pendingEntityForm.dimension.trim()
+      if (!name) return { ok: false, message: '请填写主体名称' }
+      if (!dimension) return { ok: false, message: '请选择主体风险维度' }
+      return {
+        ok: true,
+        payload: {
+          name,
+          type: pendingEntityForm.type || 'CONTRIBUTOR',
+          aliases: parseTextList(pendingEntityForm.aliasesText),
+          dimension,
+          reasonCode: pendingEntityForm.reasonCode || null,
+          level: pendingEntityForm.level,
+          enabled: true,
+        },
+      }
+    }
+    const code = pendingThemeForm.code.trim()
+    const name = pendingThemeForm.name.trim()
+    const dimension = pendingThemeForm.dimension.trim()
+    if (!code) return { ok: false, message: '请填写主题编码' }
+    if (!name) return { ok: false, message: '请填写主题名称' }
+    if (!dimension) return { ok: false, message: '请选择主题风险维度' }
+    return {
+      ok: true,
+      payload: {
+        code,
+        name,
+        description: pendingThemeForm.description.trim() || null,
+        dimension,
+        reasonCode: pendingThemeForm.reasonCode || null,
+        level: pendingThemeForm.level,
+        enabled: true,
+      },
+    }
+  }, [
+    pendingCooccurrenceForm.anchor,
+    pendingCooccurrenceForm.companionsText,
+    pendingCooccurrenceForm.level,
+    pendingCooccurrenceForm.slop,
+    pendingElementType,
+    pendingEntityForm.aliasesText,
+    pendingEntityForm.dimension,
+    pendingEntityForm.level,
+    pendingEntityForm.name,
+    pendingEntityForm.reasonCode,
+    pendingEntityForm.type,
+    pendingTermForm.dimension,
+    pendingTermForm.language,
+    pendingTermForm.level,
+    pendingTermForm.reasonCode,
+    pendingTermForm.term,
+    pendingThemeForm.code,
+    pendingThemeForm.description,
+    pendingThemeForm.dimension,
+    pendingThemeForm.level,
+    pendingThemeForm.name,
+    pendingThemeForm.reasonCode,
+  ])
+
   const handleAddManualRisk = useCallback(async () => {
     if (!bookId || !Number.isFinite(taskId)) return
     const term = manualRiskTerm.trim()
     const locationField = manualRiskLocationField.trim()
+    const metadataMode = Boolean(metadataSelectionDraft)
     if (!term) {
       window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '请填写敏感要素', variant: 'error' } }))
       return
@@ -3384,7 +3692,7 @@ export function NewReviewPage() {
       termMain: term,
       dimension: manualRiskDimension,
       level: manualRiskLevel,
-      elementType: manualEvidenceElementType,
+      elementType: metadataMode ? (metadataSelectionDraft?.mode || 'TERM') : manualEvidenceElementType,
     })
     const hasDup = evidenceFacts.some((fact) => {
       const elementType = getEvidenceElementType(fact)
@@ -3397,13 +3705,40 @@ export function NewReviewPage() {
       const confirmed = window.confirm('证据池已存在相同要素，仍要新增吗？')
       if (!confirmed) return
     }
-    const locationJson = buildManualLocationJson(taskId, bookId)
+    const pendingPayload = metadataMode && pendingSubmitEnabled ? validatePendingPayload() : null
+    if (pendingPayload && !pendingPayload.ok) {
+      window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: pendingPayload.message, variant: 'error' } }))
+      return
+    }
+    const locationJson = metadataMode
+      ? {
+        source: 'METADATA',
+        field: metadataSelectionDraft?.field,
+        locationField: metadataSelectionDraft?.field,
+        selectionText: metadataSelectionDraft?.selectionText,
+        context: metadataSelectionDraft?.context,
+      }
+      : buildManualLocationJson(taskId, bookId)
     if (!locationJson) {
       window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '缺少位置信息，暂不支持手工新增，请联系开发', variant: 'error' } }))
       return
     }
     setManualRiskLoading(true)
     try {
+      const metadataElementType = metadataSelectionDraft?.mode || 'TERM'
+      const evidenceJson: Record<string, unknown> = {
+        source: metadataMode ? 'METADATA_SELECTION' : 'MANUAL',
+        dimension: manualRiskDimension,
+        reasonCode: manualRiskReasonCode || null,
+        elementType: metadataMode ? metadataElementType : manualEvidenceElementType,
+        note: manualRiskNote.trim() || null,
+        locationField: metadataMode ? metadataSelectionDraft?.field : locationField || null,
+      }
+      if (metadataMode && metadataElementType === 'COOCCURRENCE') {
+        evidenceJson.anchor = metadataSelectionDraft?.anchor
+        evidenceJson.companions = metadataSelectionDraft?.companions || []
+        evidenceJson.slop = metadataSelectionDraft?.slop ?? 60
+      }
       const resp = await apiPost<{ riskFact?: RiskFact; item?: RiskFact; fact?: RiskFact }>(`/api/books/${bookId}/risk-facts`, {
         taskId,
         dimension: manualRiskDimension,
@@ -3412,16 +3747,29 @@ export function NewReviewPage() {
         note: manualRiskNote.trim(),
         type: 'TEXT',
         locationJson,
-        evidenceJson: {
-          source: 'MANUAL',
-          dimension: manualRiskDimension,
-          reasonCode: manualRiskReasonCode || null,
-          elementType: manualEvidenceElementType,
-          note: manualRiskNote.trim() || null,
-          locationField: locationField || null,
-        },
+        evidenceJson,
       })
       const created = resp?.riskFact || resp?.item || resp?.fact
+      if (pendingPayload?.ok && metadataSelectionDraft && created?.id) {
+        try {
+          await apiPost('/api/admin/sensitive/pending-elements', {
+            elementType: pendingElementType,
+            elementPayload: pendingPayload.payload,
+            binding: {
+              taskId,
+              bookId,
+              riskFactId: created.id,
+              field: metadataSelectionDraft.field,
+              selectionText: metadataSelectionDraft.selectionText,
+              context: metadataSelectionDraft.context,
+            },
+          })
+          window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '证据已创建；元素已提交入库（待确认）', variant: 'success' } }))
+        } catch (error) {
+          const message = error instanceof Error ? error.message : '元素入库提交失败（证据已保留）'
+          window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant: 'error' } }))
+        }
+      }
       logAudit('CREATE', 'TEXT', term, `新增证据：${term}`)
       setManualRiskTerm('')
       setManualRiskNote('')
@@ -3429,9 +3777,13 @@ export function NewReviewPage() {
       setManualRiskDimension('')
       setManualRiskReasonCode('')
       setManualRiskLocationField('')
+      setMetadataSelectionDraft(null)
+      setPendingSubmitEnabled(false)
       setEvidenceDrawerOpen(false)
       setEvidenceTab('TEXT')
-      setEvidenceDimensionFilter('全部')
+      if (!metadataMode) {
+        setEvidenceDimensionFilter('全部')
+      }
       setNewlyCreatedEvidence({
         id: created?.id,
         type: 'TEXT',
@@ -3453,14 +3805,18 @@ export function NewReviewPage() {
     evidenceFacts,
     logAudit,
     manualEvidenceElementType,
+    metadataSelectionDraft,
     manualRiskDimension,
     manualRiskLevel,
     manualRiskNote,
     manualRiskLocationField,
     manualRiskReasonCode,
     manualRiskTerm,
+    pendingElementType,
+    pendingSubmitEnabled,
     reloadRiskFacts,
     taskId,
+    validatePendingPayload,
   ])
 
   const startEditManualRisk = useCallback((fact: RiskFact) => {
@@ -3673,6 +4029,8 @@ export function NewReviewPage() {
 
   const closeEvidenceDrawer = useCallback(() => {
     setEvidenceDrawerOpen(false)
+    setMetadataSelectionDraft(null)
+    setPendingSubmitEnabled(false)
   }, [])
 
   return (
@@ -3771,13 +4129,86 @@ export function NewReviewPage() {
               )}
             </div>
             <div className="metadata-bottom">
-              <TextClampBlock label="内容简介" value={summaryText} />
+              <MetaSelectionEvidence
+                label="内容简介"
+                value={summaryText}
+                isActive={activeMetaSelectionField === '内容简介'}
+                onActivate={() => setActiveMetaSelectionField('内容简介')}
+                onCancel={() => setActiveMetaSelectionField(null)}
+                onGenerateEvidence={openMetadataSelectionDrawer}
+                onAddComposite={handleAddCompositeDraft}
+                onSelectionError={(message) => dispatchToast(message, 'error')}
+              />
               <div className="metadata-divider" />
-              <TextClampBlock label="作者简介" value={authorIntroText} />
+              <MetaSelectionEvidence
+                label="作者简介"
+                value={authorIntroText}
+                isActive={activeMetaSelectionField === '作者简介'}
+                onActivate={() => setActiveMetaSelectionField('作者简介')}
+                onCancel={() => setActiveMetaSelectionField(null)}
+                onGenerateEvidence={openMetadataSelectionDrawer}
+                onAddComposite={handleAddCompositeDraft}
+                onSelectionError={(message) => dispatchToast(message, 'error')}
+              />
               <div className="metadata-divider" />
-              <TextClampBlock label="目录/摘要" value={catalogText} />
+              <MetaSelectionEvidence
+                label="目录/摘要"
+                value={catalogText}
+                isActive={activeMetaSelectionField === '目录/摘要'}
+                onActivate={() => setActiveMetaSelectionField('目录/摘要')}
+                onCancel={() => setActiveMetaSelectionField(null)}
+                onGenerateEvidence={openMetadataSelectionDrawer}
+                onAddComposite={handleAddCompositeDraft}
+                onSelectionError={(message) => dispatchToast(message, 'error')}
+              />
               <div className="metadata-divider" />
-              <TextClampBlock label="其他" value={otherIntroText} />
+              <MetaSelectionEvidence
+                label="其他"
+                value={otherIntroText}
+                isActive={activeMetaSelectionField === '其他'}
+                onActivate={() => setActiveMetaSelectionField('其他')}
+                onCancel={() => setActiveMetaSelectionField(null)}
+                onGenerateEvidence={openMetadataSelectionDrawer}
+                onAddComposite={handleAddCompositeDraft}
+                onSelectionError={(message) => dispatchToast(message, 'error')}
+              />
+              <div className="metadata-divider" />
+              <div className="metadata-text-block meta-composite-draft">
+                <div className="meta-row">
+                  <span className="meta-label">组合词暂存</span>
+                  {(metaCompositeDraft.anchor || metaCompositeDraft.companions.length > 0) && (
+                    <button className="btn btn-ghost" type="button" onClick={clearCompositeDraft}>
+                      清空
+                    </button>
+                  )}
+                </div>
+                <div className="meta-composite-body">
+                  {metaCompositeDraft.anchor ? (
+                    <div className="meta-chip-group">
+                      <span className="meta-chip is-anchor">
+                        主词：{metaCompositeDraft.anchor}
+                        <button type="button" onClick={() => removeCompositeToken(metaCompositeDraft.anchor || '')}>×</button>
+                      </span>
+                      {metaCompositeDraft.companions.length > 0 ? (
+                        metaCompositeDraft.companions.map((token) => (
+                          <span key={token} className="meta-chip">
+                            伴随词：{token}
+                            <button type="button" onClick={() => setCompositeAnchor(token)}>设为主词</button>
+                            <button type="button" onClick={() => removeCompositeToken(token)}>×</button>
+                          </span>
+                        ))
+                      ) : (
+                        <span className="small muted">继续选词以添加伴随词。</span>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="small muted">尚未添加组合词。</span>
+                  )}
+                  <div className="small muted" style={{ marginTop: 6 }}>
+                    slop 将按默认值 {metaCompositeDraft.slop ?? 60} 写入组合词证据。
+                  </div>
+                </div>
+              </div>
               <div className="metadata-divider" />
               <TextClampBlock label="版本信息" value={versionInfoText} />
             </div>
@@ -4153,6 +4584,11 @@ export function NewReviewPage() {
             <div className="drawer-body">
               {evidenceDrawerMode === 'TEXT' ? (
                 <div className="evidence-form">
+                  {metadataSelectionDraft && (
+                    <div className="alert alert-info">
+                      元数据选词：{metadataSelectionDraft.field} · {metadataSelectionDraft.selectionText}
+                    </div>
+                  )}
                   <div className="evidence-form-grid">
                     <label className="evidence-field">
                       <span>要素</span>
@@ -4247,6 +4683,288 @@ export function NewReviewPage() {
                       placeholder="可选"
                     />
                   </label>
+                  {metadataSelectionDraft && (
+                    <div className="pending-element-panel">
+                      <label className="row" style={{ gap: 8 }}>
+                        <input
+                          type="checkbox"
+                          checked={pendingSubmitEnabled}
+                          onChange={(e) => setPendingSubmitEnabled(e.target.checked)}
+                        />
+                        <span>同时提交入敏感元素库（待确认）</span>
+                      </label>
+                      {pendingSubmitEnabled && (
+                        <div className="pending-element-form">
+                          <label className="evidence-field">
+                            <span>元素类型</span>
+                            <select
+                              className="select"
+                              value={pendingElementType}
+                              onChange={(e) => setPendingElementType(e.target.value as PendingElementType)}
+                            >
+                              <option value="TERM">单一词</option>
+                              <option value="COOCCURRENCE">组合词</option>
+                              <option value="ENTITY">主体</option>
+                              <option value="THEME">主题</option>
+                            </select>
+                          </label>
+                          {pendingElementType === 'TERM' && (
+                            <div className="evidence-form-grid">
+                              <label className="evidence-field">
+                                <span>term</span>
+                                <input
+                                  className="input"
+                                  value={pendingTermForm.term}
+                                  onChange={(e) => setPendingTermForm((prev) => ({ ...prev, term: e.target.value }))}
+                                />
+                              </label>
+                              <label className="evidence-field">
+                                <span>语言</span>
+                                <select
+                                  className="select"
+                                  value={pendingTermForm.language}
+                                  onChange={(e) => setPendingTermForm((prev) => ({ ...prev, language: e.target.value }))}
+                                >
+                                  <option value="ZH">中文</option>
+                                  <option value="EN">英文</option>
+                                </select>
+                              </label>
+                              <label className="evidence-field">
+                                <span>风险维度</span>
+                                <select
+                                  className="select"
+                                  value={pendingTermForm.dimension}
+                                  onChange={(e) => {
+                                    const next = e.target.value
+                                    setPendingTermForm((prev) => ({ ...prev, dimension: next, reasonCode: '' }))
+                                  }}
+                                >
+                                  <option value="">请选择</option>
+                                  {DIMENSION_OPTIONS.map((dimension) => (
+                                    <option key={dimension} value={dimension}>{dimension}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="evidence-field">
+                                <span>命中原因</span>
+                                <select
+                                  className="select"
+                                  value={pendingTermForm.reasonCode}
+                                  onChange={(e) => setPendingTermForm((prev) => ({ ...prev, reasonCode: e.target.value }))}
+                                  disabled={!pendingTermForm.dimension}
+                                >
+                                  <option value="">请选择</option>
+                                  {pendingTermForm.dimension && getReasonOptions(pendingTermForm.dimension).map((reason) => (
+                                    <option key={reason} value={reason}>{reason}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="evidence-field">
+                                <span>等级</span>
+                                <select
+                                  className="select"
+                                  value={pendingTermForm.level}
+                                  onChange={(e) => setPendingTermForm((prev) => ({ ...prev, level: e.target.value as RiskFactLevel }))}
+                                >
+                                  <option value="HIGH">高</option>
+                                  <option value="MEDIUM">中</option>
+                                  <option value="LOW">低</option>
+                                </select>
+                              </label>
+                            </div>
+                          )}
+                          {pendingElementType === 'COOCCURRENCE' && (
+                            <div className="evidence-form-grid">
+                              <label className="evidence-field">
+                                <span>主词</span>
+                                <input
+                                  className="input"
+                                  value={pendingCooccurrenceForm.anchor}
+                                  onChange={(e) => setPendingCooccurrenceForm((prev) => ({ ...prev, anchor: e.target.value }))}
+                                />
+                              </label>
+                              <label className="evidence-field">
+                                <span>slop</span>
+                                <input
+                                  className="input"
+                                  type="number"
+                                  min={0}
+                                  value={pendingCooccurrenceForm.slop}
+                                  onChange={(e) => setPendingCooccurrenceForm((prev) => ({ ...prev, slop: Number(e.target.value) }))}
+                                />
+                              </label>
+                              <label className="evidence-field">
+                                <span>等级</span>
+                                <select
+                                  className="select"
+                                  value={pendingCooccurrenceForm.level}
+                                  onChange={(e) => setPendingCooccurrenceForm((prev) => ({ ...prev, level: e.target.value as RiskFactLevel }))}
+                                >
+                                  <option value="HIGH">高</option>
+                                  <option value="MEDIUM">中</option>
+                                  <option value="LOW">低</option>
+                                </select>
+                              </label>
+                              <label className="evidence-field" style={{ gridColumn: '1 / -1' }}>
+                                <span>伴随词（换行分隔）</span>
+                                <textarea
+                                  className="textarea"
+                                  rows={2}
+                                  value={pendingCooccurrenceForm.companionsText}
+                                  onChange={(e) => setPendingCooccurrenceForm((prev) => ({ ...prev, companionsText: e.target.value }))}
+                                />
+                              </label>
+                            </div>
+                          )}
+                          {pendingElementType === 'ENTITY' && (
+                            <div className="evidence-form-grid">
+                              <label className="evidence-field">
+                                <span>名称</span>
+                                <input
+                                  className="input"
+                                  value={pendingEntityForm.name}
+                                  onChange={(e) => setPendingEntityForm((prev) => ({ ...prev, name: e.target.value }))}
+                                />
+                              </label>
+                              <label className="evidence-field">
+                                <span>类型</span>
+                                <select
+                                  className="select"
+                                  value={pendingEntityForm.type}
+                                  onChange={(e) => setPendingEntityForm((prev) => ({ ...prev, type: e.target.value }))}
+                                >
+                                  <option value="CONTRIBUTOR">作者/贡献者</option>
+                                  <option value="PUBLISHER">出版社</option>
+                                </select>
+                              </label>
+                              <label className="evidence-field">
+                                <span>风险维度</span>
+                                <select
+                                  className="select"
+                                  value={pendingEntityForm.dimension}
+                                  onChange={(e) => {
+                                    const next = e.target.value
+                                    setPendingEntityForm((prev) => ({ ...prev, dimension: next, reasonCode: '' }))
+                                  }}
+                                >
+                                  <option value="">请选择</option>
+                                  {DIMENSION_OPTIONS.map((dimension) => (
+                                    <option key={dimension} value={dimension}>{dimension}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="evidence-field">
+                                <span>命中原因</span>
+                                <select
+                                  className="select"
+                                  value={pendingEntityForm.reasonCode}
+                                  onChange={(e) => setPendingEntityForm((prev) => ({ ...prev, reasonCode: e.target.value }))}
+                                  disabled={!pendingEntityForm.dimension}
+                                >
+                                  <option value="">请选择</option>
+                                  {pendingEntityForm.dimension && getReasonOptions(pendingEntityForm.dimension).map((reason) => (
+                                    <option key={reason} value={reason}>{reason}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="evidence-field">
+                                <span>等级</span>
+                                <select
+                                  className="select"
+                                  value={pendingEntityForm.level}
+                                  onChange={(e) => setPendingEntityForm((prev) => ({ ...prev, level: e.target.value as RiskFactLevel }))}
+                                >
+                                  <option value="HIGH">高</option>
+                                  <option value="MEDIUM">中</option>
+                                  <option value="LOW">低</option>
+                                </select>
+                              </label>
+                              <label className="evidence-field" style={{ gridColumn: '1 / -1' }}>
+                                <span>别名（换行分隔）</span>
+                                <textarea
+                                  className="textarea"
+                                  rows={2}
+                                  value={pendingEntityForm.aliasesText}
+                                  onChange={(e) => setPendingEntityForm((prev) => ({ ...prev, aliasesText: e.target.value }))}
+                                />
+                              </label>
+                            </div>
+                          )}
+                          {pendingElementType === 'THEME' && (
+                            <div className="evidence-form-grid">
+                              <label className="evidence-field">
+                                <span>编码</span>
+                                <input
+                                  className="input"
+                                  value={pendingThemeForm.code}
+                                  onChange={(e) => setPendingThemeForm((prev) => ({ ...prev, code: e.target.value }))}
+                                />
+                              </label>
+                              <label className="evidence-field">
+                                <span>名称</span>
+                                <input
+                                  className="input"
+                                  value={pendingThemeForm.name}
+                                  onChange={(e) => setPendingThemeForm((prev) => ({ ...prev, name: e.target.value }))}
+                                />
+                              </label>
+                              <label className="evidence-field">
+                                <span>风险维度</span>
+                                <select
+                                  className="select"
+                                  value={pendingThemeForm.dimension}
+                                  onChange={(e) => {
+                                    const next = e.target.value
+                                    setPendingThemeForm((prev) => ({ ...prev, dimension: next, reasonCode: '' }))
+                                  }}
+                                >
+                                  <option value="">请选择</option>
+                                  {DIMENSION_OPTIONS.map((dimension) => (
+                                    <option key={dimension} value={dimension}>{dimension}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="evidence-field">
+                                <span>命中原因</span>
+                                <select
+                                  className="select"
+                                  value={pendingThemeForm.reasonCode}
+                                  onChange={(e) => setPendingThemeForm((prev) => ({ ...prev, reasonCode: e.target.value }))}
+                                  disabled={!pendingThemeForm.dimension}
+                                >
+                                  <option value="">请选择</option>
+                                  {pendingThemeForm.dimension && getReasonOptions(pendingThemeForm.dimension).map((reason) => (
+                                    <option key={reason} value={reason}>{reason}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="evidence-field">
+                                <span>等级</span>
+                                <select
+                                  className="select"
+                                  value={pendingThemeForm.level}
+                                  onChange={(e) => setPendingThemeForm((prev) => ({ ...prev, level: e.target.value as RiskFactLevel }))}
+                                >
+                                  <option value="HIGH">高</option>
+                                  <option value="MEDIUM">中</option>
+                                  <option value="LOW">低</option>
+                                </select>
+                              </label>
+                              <label className="evidence-field" style={{ gridColumn: '1 / -1' }}>
+                                <span>描述</span>
+                                <textarea
+                                  className="textarea"
+                                  rows={2}
+                                  value={pendingThemeForm.description}
+                                  onChange={(e) => setPendingThemeForm((prev) => ({ ...prev, description: e.target.value }))}
+                                />
+                              </label>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <button className="btn btn-primary" type="button" onClick={handleAddManualRisk} disabled={manualRiskLoading}>
                     {manualRiskLoading ? '保存中…' : '新增证据'}
                   </button>

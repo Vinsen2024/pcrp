@@ -27,6 +27,7 @@ import { SensitiveListGroupsPage } from './ui/pages/admin-sensitive/SensitiveLis
 import { SensitiveListItemsPage } from './ui/pages/admin-sensitive/SensitiveListItemsPage'
 import { SensitiveReleasesPage } from './ui/pages/admin-sensitive/SensitiveReleasesPage'
 import { SensitiveEntitiesPage } from './ui/pages/admin-sensitive/SensitiveEntitiesPage'
+import { SensitivePendingPage } from './ui/pages/admin-sensitive/SensitivePendingPage'
 import { SensitiveThemesPage } from './ui/pages/admin-sensitive/SensitiveThemesPage'
 import { SensitiveTermsLibraryPage } from './ui/pages/admin-sensitive/SensitiveTermsLibraryPage'
 import { MachineScanTesterPage } from './ui/pages/admin-sensitive/MachineScanTesterPage'
@@ -130,6 +131,14 @@ export function AppRouter() {
               element={
                 <RequireAdmin>
                   <SensitiveThemesPage />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="admin/sensitive/pending"
+              element={
+                <RequireAdmin>
+                  <SensitivePendingPage />
                 </RequireAdmin>
               }
             />
