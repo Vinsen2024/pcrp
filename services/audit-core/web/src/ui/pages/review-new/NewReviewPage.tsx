@@ -168,8 +168,8 @@ const authImageCache = new Map<string, { objectUrl: string; count: number }>()
 
 const ROLE_LABEL: Record<BookAssetRole, string> = {
   METADATA: '元数据',
-  CONTENT: '图片证据',
-  EVIDENCE: '补充图片',
+  CONTENT: '内容证据',
+  EVIDENCE: '现场证据',
 }
 
 const TYPE_LABEL: Record<BookAssetType, string> = {
@@ -369,10 +369,6 @@ function isDevEnv() {
   return typeof import.meta !== 'undefined' && Boolean(import.meta.env?.DEV)
 }
 
-function roleTypeText(asset: BookAsset) {
-  return `${ROLE_LABEL[asset.role]} / ${TYPE_LABEL[asset.type]}`
-}
-
 function normalizeStringArray(value: Array<string | null | undefined>) {
   const normalized = value.map((item) => String(item || '').trim()).filter(Boolean)
   return Array.from(new Set(normalized))
@@ -555,7 +551,11 @@ function getImageEvidenceType(fact: RiskFact) {
 }
 
 function resolveCreatedByLabel(fact: RiskFact, currentUser: AuthUser | null) {
-  if (fact.createdBy == null) return 'UNKNOWN'
+  const creator = fact.creator
+  if (creator) {
+    return creator.displayName || creator.username
+  }
+  if (fact.createdBy == null) return '未知'
   if (currentUser?.id != null && Number(currentUser.id) === Number(fact.createdBy)) {
     return currentUser.displayName || currentUser.username || `用户#${fact.createdBy}`
   }
@@ -996,8 +996,8 @@ function UploadPanel({
           <label className="asset-upload-field">
             <span>用途</span>
             <select value={role} disabled={isDisabled} onChange={(e) => setRole(e.target.value as BookAssetRole)}>
-              <option value="CONTENT">图片证据</option>
-              <option value="EVIDENCE">补充图片</option>
+              <option value="CONTENT">内容证据</option>
+              <option value="EVIDENCE">现场证据</option>
             </select>
           </label>
         )}
@@ -1033,6 +1033,7 @@ function UploadPanel({
           type={effectiveType}
           roleLabel={titleLabel}
           existingAssetUrls={existingAssetUrls}
+          onAssetCreated={onAssetCreated}
           onClose={() => setQrOpen(false)}
           onUploaded={onUploaded}
         />
@@ -1051,11 +1052,23 @@ type QrUploadModalProps = {
   type: BookAssetType
   roleLabel?: string
   existingAssetUrls?: string[]
+  onAssetCreated?: (asset: BookAsset) => Promise<void> | void
   onClose: () => void
   onUploaded: () => Promise<void> | void
 }
 
-function QrUploadModal({ session, taskId, bookId, role, type, roleLabel, existingAssetUrls = [], onClose, onUploaded }: QrUploadModalProps) {
+function QrUploadModal({
+  session,
+  taskId,
+  bookId,
+  role,
+  type,
+  roleLabel,
+  existingAssetUrls = [],
+  onAssetCreated,
+  onClose,
+  onUploaded,
+}: QrUploadModalProps) {
   const [files, setFiles] = useState<{ id: number; url: string }[]>([])
   const processedIdsRef = useRef<Set<number>>(new Set())
   const existingUrlsRef = useRef<Set<string>>(new Set(existingAssetUrls))
@@ -1101,13 +1114,13 @@ function QrUploadModal({ session, taskId, bookId, role, type, roleLabel, existin
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [bookId, loadFiles, onUploaded, role, taskId, type])
+  }, [bookId, loadFiles, onAssetCreated, onUploaded, role, taskId, type])
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true">
       <div className="modal-card">
         <div className="modal-header">
-          <div className="modal-title">扫码上传（{roleLabel || ROLE_LABEL[role]} / {TYPE_LABEL[type]}）</div>
+          <div className="modal-title">扫码上传（{roleLabel || ROLE_LABEL[role]}）</div>
           <button className="btn btn-ghost" onClick={onClose}>
             关闭
           </button>
@@ -1311,7 +1324,7 @@ function AnnotationCanvas({ asset, annotations, onCreate, disabledReason }: Anno
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
       >
-        <SecureImage className="annotation-image" src={resolveAssetUrl(asset.url)} alt={TYPE_LABEL[asset.type] || asset.type || '图片证据'} mode="viewer" />
+        <SecureImage className="annotation-image" src={resolveAssetUrl(asset.url)} alt="图片证据" mode="viewer" />
         {annotations.map((annotation) => (
           <div
             key={annotation.id}
@@ -1438,7 +1451,7 @@ function AssetViewerModal({ state, onClose, onChanged, disabledReason }: AssetVi
     <div className="modal-backdrop" role="dialog" aria-modal="true">
       <div className="modal-card modal-card-large">
         <div className="modal-header">
-          <div className="modal-title">{TYPE_LABEL[asset.type] || asset.type || '图片证据'}</div>
+          <div className="modal-title">图片证据</div>
           <div className="modal-actions">
             <button className="btn btn-secondary" disabled={Boolean(isMock) || isDisabled} title={effectiveDisabledReason || ''} onClick={() => runRecognition('OCR')}>
               运行 OCR
@@ -1535,6 +1548,20 @@ type TextClampBlockProps = {
   value: string
 }
 
+function MetaToggleButton({ expanded, label, onClick }: { expanded: boolean; label: string; onClick: () => void }) {
+  return (
+    <button
+      className="btn btn-ghost"
+      type="button"
+      aria-label={expanded ? `收起${label}` : `展开${label}`}
+      style={{ padding: '2px 6px', lineHeight: 1 }}
+      onClick={onClick}
+    >
+      {expanded ? '▾' : '▸'}
+    </button>
+  )
+}
+
 function TextClampBlock({ label, value }: TextClampBlockProps) {
   const [expanded, setExpanded] = useState(false)
   const displayValue = value || '—'
@@ -1544,15 +1571,7 @@ function TextClampBlock({ label, value }: TextClampBlockProps) {
       <div className="meta-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <span className="meta-label">{label}</span>
         {hasValue && (
-          <button
-            className="btn btn-ghost"
-            type="button"
-            aria-label={expanded ? `收起${label}` : `展开${label}`}
-            style={{ padding: '2px 6px', lineHeight: 1 }}
-            onClick={() => setExpanded((prev) => !prev)}
-          >
-            {expanded ? '▾' : '▸'}
-          </button>
+          <MetaToggleButton expanded={expanded} label={label} onClick={() => setExpanded((prev) => !prev)} />
         )}
       </div>
       <div
@@ -3445,7 +3464,7 @@ export function NewReviewPage() {
       await apiPost(`/api/books/${bookId}/risk-facts`, {
         taskId,
         type: 'IMAGE',
-        termMain: TYPE_LABEL[asset.type] || '图片证据',
+        termMain: '图片证据',
         dimension: imageEvidenceDimension,
         level: 'LOW',
         assetId: asset.id,
@@ -3464,7 +3483,7 @@ export function NewReviewPage() {
           note: imageEvidenceNote.trim() || null,
         },
       })
-      logAudit('CREATE', 'IMAGE', asset.id, `新增图片证据：${roleTypeText(asset)}`, imageEvidenceDimension)
+      logAudit('CREATE', 'IMAGE', asset.id, `新增图片证据：${imageEvidenceDimension || '未分类'}`, imageEvidenceDimension)
       setImageEvidenceNote('')
       await reloadRiskFacts()
     } catch (error) {
@@ -3544,12 +3563,12 @@ export function NewReviewPage() {
               </span>
               {coverAsset ? (
                 <button className="cover-thumb" onClick={() => openViewer(coverAsset)}>
-                  <img src={resolveAssetUrl(coverAsset.url)} alt="封面" />
+                  <SecureImage src={resolveAssetUrl(coverAsset.url)} alt="封面" mode="thumb" />
                 </button>
               ) : coverUrls.length > 0 ? (
                 <div className="cover-carousel">
                   <button className="cover-thumb" onClick={() => setCoverViewerIndex(coverIndex)}>
-                    <img src={coverUrls[coverIndex]} alt="封面" />
+                    <SecureImage src={resolveAssetUrl(coverUrls[coverIndex])} alt="封面" mode="thumb" />
                   </button>
                   {coverUrls.length > 1 && (
                     <div className="book-metadata-carousel">
@@ -3615,19 +3634,11 @@ export function NewReviewPage() {
               <div className="metadata-divider" />
               <TextClampBlock label="其他" value={otherIntroText} />
               <div className="metadata-divider" />
-              <div className="metadata-text-block">
-                <div className="meta-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span className="meta-label">版本信息</span>
-                  <button
-                    className="btn btn-ghost"
-                    type="button"
-                    aria-label={versionOpen ? '收起版本信息' : '展开版本信息'}
-                    style={{ padding: '2px 6px', lineHeight: 1 }}
-                    onClick={() => setVersionOpen((prev) => !prev)}
-                  >
-                    {versionOpen ? '▾' : '▸'}
-                  </button>
-                </div>
+                <div className="metadata-text-block">
+                  <div className="meta-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span className="meta-label">版本信息</span>
+                  <MetaToggleButton expanded={versionOpen} label="版本信息" onClick={() => setVersionOpen((prev) => !prev)} />
+                  </div>
                 {versionOpen && (
                   <div className="metadata-grid" style={{ marginTop: 8 }}>
                     {versionRows.map((row) => (
@@ -3721,7 +3732,6 @@ export function NewReviewPage() {
                         const level = (fact.level as RiskFactLevel) || 'LOW'
                         const dimension = getEvidenceCategory(fact)
                         const createdByLabel = resolveCreatedByLabel(fact, currentUser)
-                        const displayTime = formatTokyoDateTime(getEvidenceUpdatedAt(fact))
                         const leadSnapshot = getLeadSnapshot(fact)
                         const contextShort = leadSnapshot && typeof leadSnapshot.contextShort === 'string' ? leadSnapshot.contextShort : ''
                         const note = getEvidenceNote(fact)
@@ -3729,7 +3739,7 @@ export function NewReviewPage() {
                         const title = isLead ? `来自线索：${fact.termMain || '命中项'}` : fact.termMain || '未命名证据'
                         const sourceLabel = isLead ? '线索导入' : '人工添加'
                         return (
-                          <div key={fact.id} className={`evidence-card ${isLead ? 'is-lead' : ''}`} title={`更新时间：${displayTime}`}>
+                          <div key={fact.id} className={`evidence-card ${isLead ? 'is-lead' : ''}`}>
                             {isEditing ? (
                               <div className="evidence-edit">
                                 <div className="evidence-edit-row">
@@ -3859,9 +3869,8 @@ export function NewReviewPage() {
                         const displayName = '图片证据'
                         const createdByLabel = resolveCreatedByLabel(fact, currentUser)
                         const imageType = getImageEvidenceType(fact)
-                        const updatedTime = formatTokyoDateTime(getEvidenceUpdatedAt(fact))
                         return (
-                          <div key={fact.id} className="image-evidence-card" title={`更新时间：${updatedTime}`}>
+                          <div key={fact.id} className="image-evidence-card">
                             {asset && imageUrl ? (
                               <button className="image-evidence-thumb" onClick={() => openViewer(asset)}>
                                 <SecureImage src={imageUrl} alt={displayName} className="image-evidence-thumb-image" mode="thumb" />
@@ -4284,7 +4293,12 @@ export function NewReviewPage() {
               <span>封面预览</span>
               <button type="button" className="btn btn-ghost" onClick={() => setCoverViewerIndex(null)}>关闭</button>
             </div>
-            <img className="image-viewer-image" src={coverUrls[coverViewerIndex]} alt={`封面${coverViewerIndex + 1}`} />
+            <SecureImage
+              className="image-viewer-image"
+              src={resolveAssetUrl(coverUrls[coverViewerIndex])}
+              alt={`封面${coverViewerIndex + 1}`}
+              mode="viewer"
+            />
             {coverUrls.length > 1 && (
               <div className="image-viewer-controls">
                 <button

@@ -46,9 +46,40 @@ export async function listRiskFacts({ deps, req }) {
     (fact) => fact.source !== "HUMAN_DELETED" && fact.source !== "HUMAN_UPDATED"
   );
 
+  const creatorIds = Array.from(
+    new Set(
+      visibleRiskFacts
+        .map((fact) => Number(fact.createdBy))
+        .filter((id) => Number.isFinite(id))
+    )
+  );
+  const creators = creatorIds.length
+    ? await deps.userRepo.findMany({
+      where: { id: { in: creatorIds }, tenantId },
+      select: { id: true, username: true, displayName: true }
+    })
+    : [];
+  // Email is not exposed in user records here; keep creator.email as null.
+  const creatorMap = new Map(
+    creators.map((user) => [
+      user.id,
+      {
+        id: user.id,
+        username: user.username,
+        displayName: user.displayName ?? null,
+        email: null
+      }
+    ])
+  );
+
   return {
     ok: true,
-    riskFacts: visibleRiskFacts.map(parseRiskFact),
+    riskFacts: visibleRiskFacts.map((fact) =>
+      parseRiskFact({
+        ...fact,
+        creator: fact.createdBy ? creatorMap.get(fact.createdBy) || null : null
+      })
+    ),
   };
 }
 

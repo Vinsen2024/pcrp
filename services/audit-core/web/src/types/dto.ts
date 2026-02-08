@@ -482,6 +482,12 @@ export type RiskFact = {
   evidenceJson?: any
   explainJson?: any
   createdBy?: number | null
+  creator?: {
+    id: number
+    username: string
+    displayName?: string | null
+    email?: string | null
+  } | null
   createdAt: string
 }
 
