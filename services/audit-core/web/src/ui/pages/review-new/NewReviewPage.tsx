@@ -168,8 +168,8 @@ const authImageCache = new Map<string, { objectUrl: string; count: number }>()
 
 const ROLE_LABEL: Record<BookAssetRole, string> = {
   METADATA: '元数据',
-  CONTENT: '图片证据',
-  EVIDENCE: '补充图片',
+  CONTENT: '内容证据',
+  EVIDENCE: '现场证据',
 }
 
 const TYPE_LABEL: Record<BookAssetType, string> = {
@@ -1003,8 +1003,8 @@ function UploadPanel({
           <label className="asset-upload-field">
             <span>用途</span>
             <select value={role} disabled={isDisabled} onChange={(e) => setRole(e.target.value as BookAssetRole)}>
-              <option value="CONTENT">图片证据</option>
-              <option value="EVIDENCE">补充图片</option>
+              <option value="CONTENT">内容证据</option>
+              <option value="EVIDENCE">现场证据</option>
             </select>
           </label>
         )}
@@ -1331,7 +1331,7 @@ function AnnotationCanvas({ asset, annotations, onCreate, disabledReason }: Anno
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
       >
-        <SecureImage className="annotation-image" src={resolveAssetUrl(asset.url)} alt={TYPE_LABEL[asset.type] || asset.type || '图片证据'} mode="viewer" />
+        <SecureImage className="annotation-image" src={resolveAssetUrl(asset.url)} alt="图片证据" mode="viewer" />
         {annotations.map((annotation) => (
           <div
             key={annotation.id}
@@ -1458,7 +1458,7 @@ function AssetViewerModal({ state, onClose, onChanged, disabledReason }: AssetVi
     <div className="modal-backdrop" role="dialog" aria-modal="true">
       <div className="modal-card modal-card-large">
         <div className="modal-header">
-          <div className="modal-title">{asset.role === 'METADATA' && asset.type === 'COVER' ? '封面' : '图片证据'}</div>
+          <div className="modal-title">图片证据</div>
           <div className="modal-actions">
             <button className="btn btn-secondary" disabled={Boolean(isMock) || isDisabled} title={effectiveDisabledReason || ''} onClick={() => runRecognition('OCR')}>
               运行 OCR
