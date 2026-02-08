@@ -73,7 +73,7 @@ export function MachineReviewCard({
   const visibleFindings = useMemo(() => {
     return machineFindings.filter((finding) => {
       if (isMatrixLikeFindingContext(finding.context)) return false
-      if (selectedDimension && finding.category !== selectedDimension) return false
+      if (selectedDimension && finding.dimension !== selectedDimension) return false
       if (statusFilter === 'ALL') return true
       const status = getFindingStatus(finding)
       return status === statusFilter
@@ -124,7 +124,7 @@ export function MachineReviewCard({
               return (
                 <div key={finding.id} className="softPanel" style={{ marginTop: 8 }}>
                   <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                    <span className="badge">{finding.category}</span>
+                    <span className="badge">{finding.dimension}</span>
                     <span className="pill">{finding?.term ?? '-'}</span>
                     {finding.variant && <span className="small">变体：{finding.variant}</span>}
                     <span className="small">状态：{status === 'UNHANDLED' ? '未处理' : status === 'CONFIRMED' ? '已确认' : '误报'}</span>

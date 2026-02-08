@@ -25,10 +25,18 @@ import type { RedactRow } from '../review/types'
 import { parsePages } from '../../../utils/parsePages'
 import { type MachineReviewStatusFilter } from './modules/riskProfile'
 import { ASSESSMENT_SCAN_FIELDS } from './modules/assessmentScanFields'
-import { HitEvidencePanel } from './modules/hit/HitEvidencePanel'
-import { HitCard, type HitCardLockConfig } from './modules/hit/HitCard'
+import { HitCard } from './modules/hit/HitCard'
 import { HighlightedText, type HighlightRange } from './modules/hit/HighlightedText'
 import { DIMENSION_OPTIONS, getReasonOptions } from '../admin-sensitive/riskDimensions'
+import {
+  EVIDENCE_ELEMENT_LABELS,
+  EVIDENCE_ELEMENT_OPTIONS,
+  EVIDENCE_ELEMENT_TYPES,
+  EVIDENCE_SOURCE_LABELS,
+  HIT_KIND,
+  RULE_PREFIXES,
+  type EvidenceElementType,
+} from './modules/reviewConstants'
 
 type ScanHit = MachineReviewScanHit
 
@@ -64,22 +72,6 @@ type ScanResponse = {
 type MachineReviewTab = 'SELF' | 'PLATFORM'
 
 const RISK_DIMENSIONS = ['领导人', '主权', '政治', '历史', '宗教', '暴恐', '色情', '低俗', '性别'] as const
-const EVIDENCE_DIMENSION_OPTIONS = DIMENSION_OPTIONS.flatMap((dimension) =>
-  getReasonOptions(dimension).map((reason) => `${dimension} / ${reason}`),
-)
-
-const LOCKED_UI = {
-  showCopyEvidence: false,
-  showRuleParams: false,
-  showCoordinatesDetail: false,
-  showRuleMetaExtra: false,
-  showDebugInfo: false,
-  showLegacyDetailPanel: false,
-  showStatusFilters: false,
-  showReasonFilters: false,
-  showLegacyList: false,
-} as const
-
 type RuleMetaStatus = 'ACTIVE' | 'DEPRECATED'
 
 type RuleMetaItem = {
@@ -397,7 +389,7 @@ function computeReviewSummary(
 
   contentHits.forEach(({ hit, ruleId, ruleMeta }) => {
     total += 1
-    const hitKey = toAssessmentHitIdentityKey(hit)
+    const hitKey = toAssessmentHitKey(hit)
     const mappedStatus = assessmentHitStatusMap[hitKey]
     const status: 'CONFIRMED' | 'FALSE_POSITIVE' | 'UNHANDLED' = mappedStatus ? mappedStatus : 'UNHANDLED'
     if (status === 'CONFIRMED') confirmed += 1
@@ -419,12 +411,6 @@ function computeReviewSummary(
       : 'LOW'
 
   return { total, confirmed, unhandled, falsePositive, riskCounts, overallRisk, deprecatedCount }
-}
-
-function getMatchedValue(hit: ScanHit) {
-  const locationValue = hit.location?.value
-  if (typeof locationValue === 'string' && locationValue.trim()) return locationValue.trim()
-  return hit.termMain || hit.term || '命中项'
 }
 
 function buildMetadataTooltip(hits: ScanHit[]) {
@@ -475,18 +461,14 @@ function formatRuleStatus(status: RuleMetaStatus | undefined) {
   return status === 'DEPRECATED' ? '已停用' : '生效中'
 }
 
-type EvidenceElementType = 'TERM' | 'ENTITY' | 'TOPIC'
-
 function normalizeEvidenceElementType(value: unknown): EvidenceElementType {
-  if (value === 'ENTITY') return 'ENTITY'
-  if (value === 'TOPIC') return 'TOPIC'
+  if (value === EVIDENCE_ELEMENT_TYPES.PERSON) return EVIDENCE_ELEMENT_TYPES.PERSON
+  if (value === EVIDENCE_ELEMENT_TYPES.TOPIC) return EVIDENCE_ELEMENT_TYPES.TOPIC
   return 'TERM'
 }
 
 function formatEvidenceElementType(value: EvidenceElementType) {
-  if (value === 'ENTITY') return '主体'
-  if (value === 'TOPIC') return '主题'
-  return '敏感词'
+  return EVIDENCE_ELEMENT_LABELS[value]
 }
 
 function formatRiskLevel(level: RiskFactLevel | string | null | undefined) {
@@ -498,7 +480,7 @@ function formatRiskLevel(level: RiskFactLevel | string | null | undefined) {
 
 function getEvidenceCategory(fact: RiskFact) {
   const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
-  const raw = evidence?.category ?? (fact as Record<string, unknown>).category
+  const raw = evidence?.dimension ?? (fact as Record<string, unknown>).dimension
   if (typeof raw === 'string' && raw.trim()) return raw.trim()
   return '未分类'
 }
@@ -542,18 +524,18 @@ function normalizeEvidenceKey(value: string) {
 
 function buildEvidenceDedupKey({
   termMain,
-  category,
+  dimension,
   level,
   elementType,
 }: {
   termMain: string
-  category: string
+  dimension: string
   level: RiskFactLevel
   elementType: EvidenceElementType
 }) {
   return [
     normalizeEvidenceKey(termMain),
-    normalizeEvidenceKey(category),
+    normalizeEvidenceKey(dimension),
     level,
     elementType,
   ].join('::')
@@ -612,7 +594,7 @@ function getHitReasonCode(hit: ScanHit) {
 function getHitDimension(hit: ScanHit) {
   const raw = hit.explain?.evidence?.dimension
   if (typeof raw === 'string' && raw.trim()) return raw.trim()
-  return hit.category || '未分类'
+  return '未分类'
 }
 
 function getHitTerm(hit: ScanHit) {
@@ -668,12 +650,12 @@ function getLocationMetaValue(location: ScanHit['location'], key: 'chapter' | 'p
   return typeof value === 'string' ? value : undefined
 }
 
-function toAssessmentHitIdentityKey(hit: ScanHit) {
+function toAssessmentHitKey(hit: ScanHit) {
   const chapter = hit.chapter ?? getLocationMetaValue(hit.location, 'chapter') ?? ''
   const page = hit.page ?? getLocationMetaValue(hit.location, 'page') ?? ''
   const paragraph = hit.paragraph ?? getLocationMetaValue(hit.location, 'paragraph') ?? ''
   return [
-    normalizeKeyPart(hit.category),
+    normalizeKeyPart(getHitDimension(hit)),
     normalizeKeyPart(hit.termMain || hit.term),
     normalizeKeyPart(hit.field || hit.location?.field),
     normalizeKeyPart(hit.span?.start),
@@ -684,9 +666,9 @@ function toAssessmentHitIdentityKey(hit: ScanHit) {
   ].join('::')
 }
 
-function toPersistedFindingIdentityKey(finding: MachineReviewFinding) {
+function toPersistedFindingKey(finding: MachineReviewFinding) {
   return [
-    normalizeKeyPart(finding.category),
+    normalizeKeyPart(finding.dimension),
     normalizeKeyPart(finding.term),
     normalizeKeyPart(finding.field),
     normalizeKeyPart(finding.offsetStart),
@@ -717,11 +699,11 @@ function normalizeFeedbackFromResponse(
 }
 
 function isEntityHit(hit: ScanHit) {
-  return hit.type === 'ENTITY'
+  return hit.type === HIT_KIND.PERSON
 }
 
 function isThemeHit(hit: ScanHit) {
-  return hit.type === 'THEME'
+  return hit.type === HIT_KIND.SUBJECT
 }
 
 function isMetadataHit(hit: ScanHit) {
@@ -1602,11 +1584,11 @@ function DecisionDock({ taskId, task, onTaskChanged, evidenceFacts }: DecisionDo
     const lines = top.map((fact, index) => {
       const elementType = formatEvidenceElementType(getEvidenceElementType(fact))
       const level = formatRiskLevel(fact.level || null)
-      const category = getEvidenceCategory(fact)
+      const dimension = getEvidenceCategory(fact)
       const note = getEvidenceNote(fact)
       const snapshot = getLeadSnapshot(fact)
       const contextShort = snapshot && typeof snapshot.contextShort === 'string' ? snapshot.contextShort : ''
-      return `${index + 1}. ${fact.termMain || '未命名'}｜${elementType}｜${level}｜${category}${note ? `｜备注:${note}` : ''}${contextShort ? `｜上下文:${contextShort}` : ''}`
+      return `${index + 1}. ${fact.termMain || '未命名'}｜${elementType}｜${level}｜${dimension}${note ? `｜备注:${note}` : ''}${contextShort ? `｜上下文:${contextShort}` : ''}`
     })
     return `${summaryStart}\n证据池摘要（Top${top.length}）\n${lines.join('\n')}\n${summaryEnd}`
   }, [sortedEvidenceFacts])
@@ -1956,9 +1938,7 @@ export function NewReviewPage() {
   const [platformScanLoading, setPlatformScanLoading] = useState(false)
   const [machineReviewTab, setMachineReviewTab] = useState<MachineReviewTab>('SELF')
   const [selectedRiskDimension, setSelectedRiskDimension] = useState<string | null>(null)
-  const [selectedReasonCode, setSelectedReasonCode] = useState<string | null>(null)
   const [selectedHitKey, setSelectedHitKey] = useState<string | null>(null)
-  const [assessmentStatusFilter, setAssessmentStatusFilter] = useState<MachineReviewStatusFilter>('UNHANDLED')
   const [assessmentHitStatusMap, setAssessmentHitStatusMap] = useState<Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'>>({})
   const [assessmentHitFindingIdMap, setAssessmentHitFindingIdMap] = useState<Record<string, number>>({})
   const [assessmentHitPendingMap, setAssessmentHitPendingMap] = useState<Record<string, boolean>>({})
@@ -2103,7 +2083,7 @@ export function NewReviewPage() {
         const idMap: Record<string, number> = {}
         const statusMap: Record<string, 'CONFIRMED' | 'FALSE_POSITIVE'> = {}
         ;(resp.items || []).forEach((finding) => {
-          const key = toPersistedFindingIdentityKey(finding)
+          const key = toPersistedFindingKey(finding)
           if (!(key in idMap)) idMap[key] = Number(finding.id)
           if (finding.feedback?.status) {
             statusMap[key] = finding.feedback.status === 'FALSE_POSITIVE' ? 'FALSE_POSITIVE' : 'CONFIRMED'
@@ -2191,14 +2171,14 @@ export function NewReviewPage() {
 
   const scanRuleIds = useMemo(() => normalizeStringArray(scanHits.map((hit) => getHitRuleId(hit))), [scanHits])
   const scanRuleVersions = useMemo(() => normalizeStringArray([scanConfigVersion]), [scanConfigVersion])
-  const listRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith('LIST_GROUP_')), [scanRuleIds])
-  const entityRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith('ENTITY_')), [scanRuleIds])
-  const themeRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith('THEME_')), [scanRuleIds])
+  const listRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith(RULE_PREFIXES.LIST_GROUP)), [scanRuleIds])
+  const personRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith(RULE_PREFIXES.PERSON)), [scanRuleIds])
+  const subjectRuleIds = useMemo(() => scanRuleIds.filter((ruleId) => ruleId.startsWith(RULE_PREFIXES.SUBJECT)), [scanRuleIds])
   const otherRuleIds = useMemo(
     () =>
       scanRuleIds.filter(
         (ruleId) =>
-          !ruleId.startsWith('LIST_GROUP_') && !ruleId.startsWith('ENTITY_') && !ruleId.startsWith('THEME_'),
+          !ruleId.startsWith(RULE_PREFIXES.LIST_GROUP) && !ruleId.startsWith(RULE_PREFIXES.PERSON) && !ruleId.startsWith(RULE_PREFIXES.SUBJECT),
       ),
     [scanRuleIds],
   )
@@ -2221,11 +2201,11 @@ export function NewReviewPage() {
         if (listRuleIds.length > 0) {
           requests.push(apiGet<RuleMetaResponse>(buildMetaQuery(listRuleIds, scanRuleVersions, 'LIST')))
         }
-        if (entityRuleIds.length > 0) {
-          requests.push(apiGet<RuleMetaResponse>(buildMetaQuery(entityRuleIds, scanRuleVersions, 'ENTITY')))
+        if (personRuleIds.length > 0) {
+          requests.push(apiGet<RuleMetaResponse>(buildMetaQuery(personRuleIds, scanRuleVersions, HIT_KIND.PERSON)))
         }
-        if (themeRuleIds.length > 0) {
-          requests.push(apiGet<RuleMetaResponse>(buildMetaQuery(themeRuleIds, scanRuleVersions, 'THEME')))
+        if (subjectRuleIds.length > 0) {
+          requests.push(apiGet<RuleMetaResponse>(buildMetaQuery(subjectRuleIds, scanRuleVersions, HIT_KIND.SUBJECT)))
         }
         const responses = requests.length > 0 ? await Promise.all(requests) : []
         if (cancelled) return
@@ -2249,7 +2229,7 @@ export function NewReviewPage() {
     return () => {
       cancelled = true
     }
-  }, [entityRuleIds, listRuleIds, otherRuleIds, scanRuleIds.length, scanRuleVersions, themeRuleIds])
+  }, [personRuleIds, listRuleIds, otherRuleIds, scanRuleIds.length, scanRuleVersions, subjectRuleIds])
 
   const scanHitsWithMeta = useMemo(
     () =>
@@ -2269,11 +2249,6 @@ export function NewReviewPage() {
     () => textHitsWithMeta.filter(({ hit }) => !isSignalLikeHit(hit)),
     [textHitsWithMeta],
   )
-  const signalHitsWithMeta = useMemo(
-    () => textHitsWithMeta.filter(({ hit }) => isSignalLikeHit(hit)),
-    [textHitsWithMeta],
-  )
-
   const reviewSummary = useMemo(
     () => computeReviewSummary(contentHitsWithMeta, assessmentHitStatusMap, ruleMetaMap, riskLevelOfHit),
     [assessmentHitStatusMap, contentHitsWithMeta, ruleMetaMap],
@@ -2293,11 +2268,11 @@ export function NewReviewPage() {
     const unhandledMap = new Map<string, number>()
     contentHitsWithMeta.forEach((item) => {
       const rawDimension = item.hit.explain?.evidence?.dimension
-      const dimension = typeof rawDimension === 'string' && rawDimension.trim() ? rawDimension.trim() : item.hit.category || '未分类'
+      const dimension = typeof rawDimension === 'string' && rawDimension.trim() ? rawDimension.trim() : '未分类'
       const next = map.get(dimension) || []
       next.push(item)
       map.set(dimension, next)
-      const hitKey = toAssessmentHitIdentityKey(item.hit)
+      const hitKey = toAssessmentHitKey(item.hit)
       const status = assessmentHitStatusMap[hitKey] ? assessmentHitStatusMap[hitKey] : 'UNHANDLED'
       if (status === 'UNHANDLED') {
         unhandledMap.set(dimension, (unhandledMap.get(dimension) || 0) + 1)
@@ -2316,7 +2291,7 @@ export function NewReviewPage() {
     const counts = new Map<string, number>()
     contentHitGroups.forEach((group) => {
       group.hits.forEach(({ hit }) => {
-        const hitKey = toAssessmentHitIdentityKey(hit)
+        const hitKey = toAssessmentHitKey(hit)
         counts.set(hitKey, (counts.get(hitKey) || 0) + 1)
       })
     })
@@ -2324,7 +2299,7 @@ export function NewReviewPage() {
     const groups = contentHitGroups.map((group) => ({
       ...group,
       items: group.hits.map((item) => {
-        const hitKey = toAssessmentHitIdentityKey(item.hit)
+        const hitKey = toAssessmentHitKey(item.hit)
         const seen = (usage.get(hitKey) || 0) + 1
         usage.set(hitKey, seen)
         const hasDup = (counts.get(hitKey) || 0) > 1
@@ -2360,7 +2335,7 @@ export function NewReviewPage() {
     hit: ScanHit,
     status: 'CONFIRMED' | 'FALSE_POSITIVE'
   ) => {
-    const key = toAssessmentHitIdentityKey(hit)
+    const key = toAssessmentHitKey(hit)
     const findingId = assessmentHitFindingIdMap[key]
     if (!findingId) {
       setAssessmentFeedbackErr('该命中暂无可回写的落库记录，请先执行正式机审后再反馈')
@@ -2435,7 +2410,7 @@ export function NewReviewPage() {
       if (!dimension) return
       const row = rowMap.get(dimension as (typeof RISK_DIMENSIONS)[number])
       if (!row) return
-      const status = getAssessmentHitStatus(toAssessmentHitIdentityKey(hit), assessmentHitStatusMap)
+      const status = getAssessmentHitStatus(toAssessmentHitKey(hit), assessmentHitStatusMap)
       row.total += 1
       if (status === 'UNHANDLED') row.unhandled += 1
       if (status === 'CONFIRMED') row.confirmed += 1
@@ -2444,53 +2419,6 @@ export function NewReviewPage() {
     return rows
   }, [assessmentHitStatusMap, contentHitsWithMeta])
 
-  const reasonCodeOptions = useMemo(() => {
-    const countMap = new Map<string, number>()
-    contentHitsWithMeta.forEach(({ hit }) => {
-      const rawDimension = hit.explain?.evidence?.dimension
-      const dimension = typeof rawDimension === 'string' ? rawDimension.trim() : ''
-      if (selectedRiskDimension && selectedRiskDimension !== dimension) return
-      const rawReasonCode = hit.explain?.evidence?.reasonCode
-      if (typeof rawReasonCode !== 'string') return
-      const reasonCode = rawReasonCode.trim()
-      if (!reasonCode) return
-      countMap.set(reasonCode, (countMap.get(reasonCode) || 0) + 1)
-    })
-    return Array.from(countMap.entries())
-      .sort((a, b) => b[1] - a[1])
-      .map(([value, count]) => ({ value, count }))
-  }, [contentHitsWithMeta, selectedRiskDimension])
-
-  const signalHitGroups = useMemo(() => {
-    const map = new Map<string, Array<{ hit: ScanHit; ruleId: string | null; ruleMeta: RuleMetaItem | null }>>()
-    signalHitsWithMeta.forEach((item) => {
-      const rawDimension = item.hit.explain?.evidence?.dimension
-      const dimension = typeof rawDimension === 'string' ? rawDimension.trim() : ''
-      const label = dimension || item.hit.category || item.hit.type || '未分类'
-      const next = map.get(label) || []
-      next.push(item)
-      map.set(label, next)
-    })
-    return Array.from(map.entries())
-      .map(([label, hits]) => ({ label, hits }))
-      .sort((a, b) => b.hits.length - a.hits.length)
-  }, [signalHitsWithMeta])
-
-  const signalGroupSummary = useMemo(
-    () => (signalHitGroups.length > 0 ? signalHitGroups.map((group) => `${group.label} ${group.hits.length}`).join(' · ') : '—'),
-    [signalHitGroups],
-  )
-
-  const selectedHitItem = useMemo(
-    () => contentHitsWithMeta.find(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey) || null,
-    [contentHitsWithMeta, selectedHitKey],
-  )
-  const selectedHit = selectedHitItem?.hit || null
-  const selectedHitKeyValue = selectedHit ? toAssessmentHitIdentityKey(selectedHit) : null
-  const selectedHitStatus = selectedHitKeyValue
-    ? getAssessmentHitStatus(selectedHitKeyValue, assessmentHitStatusMap)
-    : 'UNHANDLED'
-  const selectedHitPending = selectedHitKeyValue ? assessmentHitPendingMap[selectedHitKeyValue] === true : false
   const leadContext = useMemo(
     () => (leadEvidenceHit ? resolveContextText(leadEvidenceHit) : { text: '', canHighlight: false, reason: '暂无上下文' }),
     [leadEvidenceHit],
@@ -2502,21 +2430,17 @@ export function NewReviewPage() {
   const leadShowHighlight = Boolean(leadContext.text && leadHighlightRanges.length > 0 && leadContext.canHighlight)
 
   useEffect(() => {
-    setSelectedReasonCode(null)
-  }, [selectedRiskDimension])
-
-  useEffect(() => {
     if (contentHitsWithMeta.length === 0) {
       setSelectedHitKey(null)
       return
     }
     if (!selectedHitKey) {
-      setSelectedHitKey(toAssessmentHitIdentityKey(contentHitsWithMeta[0].hit))
+      setSelectedHitKey(toAssessmentHitKey(contentHitsWithMeta[0].hit))
       return
     }
-    const exists = contentHitsWithMeta.some(({ hit }) => toAssessmentHitIdentityKey(hit) === selectedHitKey)
+    const exists = contentHitsWithMeta.some(({ hit }) => toAssessmentHitKey(hit) === selectedHitKey)
     if (!exists) {
-      setSelectedHitKey(toAssessmentHitIdentityKey(contentHitsWithMeta[0].hit))
+      setSelectedHitKey(toAssessmentHitKey(contentHitsWithMeta[0].hit))
     }
   }, [contentHitsWithMeta, selectedHitKey])
 
@@ -2561,7 +2485,7 @@ export function NewReviewPage() {
   const translatorText = useMemo(() => getBookValue(bookRecord, ['translator', 'translation']), [bookRecord])
   const languageText = useMemo(() => getBookValue(bookRecord, ['language', 'lang']), [bookRecord])
   const publishCountryText = useMemo(() => getBookValue(bookRecord, ['publishCountry', 'country', 'region']), [bookRecord])
-  const categoryText = useMemo(() => getBookValue(bookRecord, ['category', 'classification']), [bookRecord])
+  const categoryText = useMemo(() => getBookValue(bookRecord, ['dimension']), [bookRecord])
   const subjectText = useMemo(() => getBookValue(bookRecord, ['keywords', 'subject', 'topic']), [bookRecord])
   const audienceText = useMemo(() => getBookValue(bookRecord, ['targetAudience', 'ageRange', 'audience']), [bookRecord])
   const summaryText = useMemo(() => getBookValue(bookRecord, ['summary', 'contentSummary', 'contentIntro']), [bookRecord])
@@ -2578,7 +2502,6 @@ export function NewReviewPage() {
   const weightText = useMemo(() => getBookValue(bookRecord, ['weight']), [bookRecord])
   const priceText = useMemo(() => getBookValue(bookRecord, ['price', 'pricing', 'listPrice']), [bookRecord])
 
-  const imageFacts = useMemo(() => riskFacts.filter((fact) => fact.type === 'IMAGE'), [riskFacts])
   const evidenceFacts = useMemo(() => riskFacts, [riskFacts])
   const leadEvidenceKeys = useMemo(() => {
     const keys = new Set<string>(optimisticLeadKeys)
@@ -2592,7 +2515,6 @@ export function NewReviewPage() {
     return keys
   }, [evidenceFacts, optimisticLeadKeys, taskId])
   const metadataHits = useMemo(() => scanHits.filter((hit) => isMetadataHit(hit)), [scanHits])
-  const textHits = useMemo(() => scanHits.filter((hit) => !isListSignal(hit) && !isMetadataHit(hit)), [scanHits])
   const sortedEvidenceFacts = useMemo(
     () =>
       [...evidenceFacts].sort((a, b) => {
@@ -2605,37 +2527,6 @@ export function NewReviewPage() {
       }),
     [evidenceFacts],
   )
-
-  type MetadataRiskFact = {
-    id: string
-    type: 'ENTITY' | 'THEME'
-    level: string | null | undefined
-    termMain: string
-    field: string | null | undefined
-    matchedValue: string
-    matchedBy: string | null
-  }
-
-  const metadataRiskFacts = useMemo<MetadataRiskFact[]>(
-    () =>
-      metadataHits.map((hit, index) => ({
-        id: `meta-${hit.type || 'META'}-${index}`,
-        type: (hit.type === 'THEME' ? 'THEME' : 'ENTITY') as 'ENTITY' | 'THEME',
-        level: hit.level,
-        termMain: hit.termMain || hit.term || '命中项',
-        field: hit.field,
-        matchedValue: getMatchedValue(hit),
-        matchedBy: (() => {
-          const explainRecord = hit.explain as Record<string, unknown> | null | undefined
-          const matchedByRaw = explainRecord?.matchedBy
-          return typeof matchedByRaw === 'string' ? matchedByRaw : null
-        })(),
-      })),
-    [metadataHits],
-  )
-
-  const entityRiskFacts = useMemo(() => metadataRiskFacts.filter((fact) => fact.type === 'ENTITY'), [metadataRiskFacts])
-  const themeRiskFacts = useMemo(() => metadataRiskFacts.filter((fact) => fact.type === 'THEME'), [metadataRiskFacts])
 
   const metadataHitsByField = useMemo(() => {
     const map = new Map<string, ScanHit[]>()
@@ -2674,19 +2565,6 @@ export function NewReviewPage() {
     )
   }
 
-  const decisionGroups = decision?.list?.groupsSummary ?? []
-  const decisionListType = decision?.list?.listType ?? null
-  const decisionCardTone = decision?.action === 'AUTO_PASS'
-    ? { border: '#34d399', background: '#ecfdf5', color: '#065f46' }
-    : decision?.action === 'AUTO_BLOCK'
-      ? { border: '#f87171', background: '#fef2f2', color: '#991b1b' }
-      : null
-  const decisionHint = listDecisionWithOther
-    ? decision?.action === 'AUTO_BLOCK'
-      ? '已命中黑名单，以下风险点仅供参考'
-      : '已命中白名单，以下风险点仅供参考'
-    : decision?.reason || ''
-
   const openViewer = useCallback((asset: BookAsset, isMock?: boolean) => {
     setViewer({ asset, isMock })
   }, [])
@@ -2704,12 +2582,6 @@ export function NewReviewPage() {
     await reloadAll()
   }, [reloadAll])
 
-  const statusPills = [
-    { key: 'UNHANDLED' as const, label: '未处理', count: riskDimensionRows.reduce((sum, row) => sum + row.unhandled, 0) },
-    { key: 'CONFIRMED' as const, label: '已确认', count: riskDimensionRows.reduce((sum, row) => sum + row.confirmed, 0) },
-    { key: 'FALSE_POSITIVE' as const, label: '误报', count: riskDimensionRows.reduce((sum, row) => sum + row.falsePositive, 0) },
-    { key: 'ALL' as const, label: '全部', count: riskDimensionRows.reduce((sum, row) => sum + row.total, 0) },
-  ]
   const overallRiskLabel = reviewSummary.overallRisk === 'HIGH'
     ? '高'
     : reviewSummary.overallRisk === 'MEDIUM'
@@ -2718,18 +2590,13 @@ export function NewReviewPage() {
         ? '低'
         : '—'
   const latestScanAt: string | null = null
-  const lockedUiKeys = useMemo(
-    () => Object.entries(LOCKED_UI).filter(([, value]) => !value).map(([key]) => key).join(','),
-    [],
-  )
-
   const renderRiskSections = () => (
     <>
-      <section className="review-section" data-locked-ui={lockedUiKeys}>
+      <section className="review-section">
         <div className="section-title">
           风险评估（正文命中）
           <span
-            title={'正文命中：可定位到文本落点，支持确认/误判。\n策略信号：来自名单/矩阵等策略判定，辅助审读，不参与正文命中统计。'}
+            title={'正文命中：可定位到文本落点，支持确认/误判。\n名单/矩阵信号：辅助审读，不参与正文命中统计。'}
             style={{ marginLeft: 6, cursor: 'help', color: '#6b7280', fontSize: 14 }}
             aria-label="content-signal-tip"
           >
@@ -2744,7 +2611,7 @@ export function NewReviewPage() {
               <div className="summary-main">未确认 {reviewSummary.unhandled} / 共 {reviewSummary.total} 条</div>
               <div className="summary-sub">已确认 {reviewSummary.confirmed} · 误报 {reviewSummary.falsePositive}</div>
               <div className="summary-risk">风险等级分布：高 {reviewSummary.riskCounts.HIGH} · 中 {reviewSummary.riskCounts.MEDIUM} · 低 {reviewSummary.riskCounts.LOW}</div>
-              <div className="summary-note">统计口径：正文命中（不含策略信号）</div>
+              <div className="summary-note">统计口径：正文命中（不含名单/矩阵信号）</div>
               {reviewHint && <div className="small muted">{reviewHint}</div>}
             </div>
           <div className="assessment-summary-meta">
@@ -2770,7 +2637,7 @@ export function NewReviewPage() {
         )}
         {isListAutoDecisionOnly && (
           <div className="assessment-meta-tip" style={{ marginBottom: 8 }}>
-            当前仅命中策略信号（名单/矩阵），正文命中为空。
+            当前仅命中名单/矩阵信号，正文命中为空。
           </div>
         )}
 
@@ -2813,45 +2680,6 @@ export function NewReviewPage() {
           </div>
 
           <div style={{ flex: '2 1 560px', minWidth: 320 }}>
-            {/* LOCKED: statusFilters 暂不展示，待 UI 成熟后统一清理 */}
-            {LOCKED_UI.showStatusFilters && (
-              <div className="row" style={{ gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
-                {statusPills.map((pill) => {
-                  const active = assessmentStatusFilter === pill.key
-                  return (
-                    <button
-                      key={pill.key}
-                      className={`pill ${active ? 'active' : ''}`}
-                      style={{ background: active ? '#dbeafe' : undefined, borderColor: active ? '#2563eb' : undefined }}
-                      onClick={() => setAssessmentStatusFilter(pill.key)}
-                    >
-                      {pill.label} {pill.count}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-            {/* LOCKED: reasonFilters 暂不展示，待 UI 成熟后统一清理 */}
-            {LOCKED_UI.showReasonFilters && selectedRiskDimension && (
-              <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 8 }}>
-                <div className="small">
-                  命中原因
-                  <span
-                    title="命中原因：规则/模型给出的原因标签（代码）。"
-                    style={{ marginLeft: 4, cursor: 'help', color: '#6b7280' }}
-                    aria-label="reason-code-tip"
-                  >
-                    ℹ️
-                  </span>
-                </div>
-                <select value={selectedReasonCode || ''} onChange={(event) => setSelectedReasonCode(event.target.value || null)}>
-                  <option value="">全部命中原因</option>
-                  {reasonCodeOptions.map((option) => (
-                    <option key={option.value} value={option.value}>{option.value} ({option.count})</option>
-                  ))}
-                </select>
-              </div>
-            )}
             {assessmentFeedbackErr && <div className="small page-error">{assessmentFeedbackErr}</div>}
             <div className="section-title" style={{ marginBottom: 8 }}>命中卡片列表</div>
             {contentHitsWithMeta.length === 0 ? (
@@ -2907,7 +2735,6 @@ export function NewReviewPage() {
                               onSelect={() => setSelectedHitKey(hitKey)}
                               onConfirm={() => submitFindingFeedback(hit, 'CONFIRMED')}
                               onFalsePositive={() => submitFindingFeedback(hit, 'FALSE_POSITIVE')}
-                              lockedUi={LOCKED_UI as HitCardLockConfig}
                             />
                           )
                         })}
@@ -2918,209 +2745,182 @@ export function NewReviewPage() {
               </div>
             )}
 
-            {/* LOCKED: legacyDetailPanel 暂不展示，待 UI 成熟后统一清理 */}
-            {LOCKED_UI.showLegacyDetailPanel && selectedHit && (() => {
-              const selectedVariant = Array.isArray(selectedHit.termCompanions) && selectedHit.termCompanions.length > 0
-                ? selectedHit.termCompanions[0]
-                : ''
-              const selectedLocation = selectedHit.location || {}
-              const rawReasonCode = selectedHit.explain?.evidence?.reasonCode
-              const hitReasonCode = typeof rawReasonCode === 'string' ? rawReasonCode.trim() : ''
-              const rawDimension = selectedHit.explain?.evidence?.dimension
-              const hitDimension = typeof rawDimension === 'string' && rawDimension.trim()
-                ? rawDimension.trim()
-                : selectedHit.category || ''
-              const chapter = getLocationMetaValue(selectedHit.location, 'chapter')
-              const page = getLocationMetaValue(selectedHit.location, 'page')
-              const paragraph = getLocationMetaValue(selectedHit.location, 'paragraph')
-              const locationText = [chapter && `章节 ${chapter}`, page && `页码 ${page}`, paragraph && `段落 ${paragraph}`].filter(Boolean).join(' / ') || '—'
-              const selectedRuleId = selectedHitItem?.ruleId || '—'
-              const selectedRuleVersion = selectedHitItem?.ruleMeta?.configVersion || '—'
-              const selectedRuleStatus = selectedHitItem?.ruleMeta?.status ? formatRuleStatus(selectedHitItem?.ruleMeta?.status) : '—'
-              return (
-                <div className="card" style={{ marginTop: 10 }}>
-                  <div className="section-title">命中详情</div>
-                  <div className="small" style={{ marginTop: 6 }}>维度：{selectedHit.category || '—'}</div>
-                  <div className="small" style={{ marginTop: 4 }}>
-                    命中项：{selectedHit.termMain || selectedHit.term || '—'}{selectedVariant ? ` · 变体：${selectedVariant}` : ''}
-                  </div>
-                  <div className="small" style={{ marginTop: 4 }}>
-                    来源：{selectedLocation.source || '—'} · 字段：{selectedHit.field || selectedLocation.field || '—'}
-                  </div>
-                  <div className="small" style={{ marginTop: 4 }}>
-                    位置：{locationText}
-                  </div>
-                  <div className="small" style={{ marginTop: 4 }}>等级：{selectedHit.level || '—'}</div>
-                  <div className="small" style={{ marginTop: 4 }}>
-                    命中原因：{hitReasonCode || '未标注'}
-                    <span
-                      title="命中原因：规则/模型给出的原因标签（代码）。"
-                      style={{ marginLeft: 4, cursor: 'help', color: '#6b7280' }}
-                      aria-label="reason-code-tip-detail"
-                    >
-                      ℹ️
-                    </span>
-                  </div>
-                  {hitDimension && <div className="small" style={{ marginTop: 4 }}>证据维度：{hitDimension}</div>}
-                  <div className="small" style={{ marginTop: 4 }}>状态：{selectedHitStatus === 'UNHANDLED' ? '未处理' : selectedHitStatus === 'CONFIRMED' ? '已确认' : '误报'}</div>
-                  {/* LOCKED: copyEvidence 暂不展示，待 UI 成熟后统一清理 */}
-                  {LOCKED_UI.showCopyEvidence && (
-                    <HitEvidencePanel
-                      hit={selectedHit}
-                      locationText={locationText}
-                      fieldText={selectedHit.field || selectedLocation.field || '—'}
-                      ruleInfo={{ ruleId: selectedRuleId, ruleVersion: selectedRuleVersion, ruleStatus: selectedRuleStatus }}
-                    />
-                  )}
-                  <div className="row" style={{ marginTop: 8, gap: 8 }}>
-                    <button
-                      disabled={selectedHitPending || selectedHitStatus === 'CONFIRMED'}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        submitFindingFeedback(selectedHit, 'CONFIRMED')
-                      }}
-                    >{selectedHitPending ? '提交中…' : selectedHitStatus === 'FALSE_POSITIVE' ? '改回确认' : '确认'}</button>
-                    <button
-                      disabled={selectedHitPending || selectedHitStatus === 'FALSE_POSITIVE'}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        submitFindingFeedback(selectedHit, 'FALSE_POSITIVE')
-                      }}
-                    >{selectedHitPending ? '提交中…' : selectedHitStatus === 'CONFIRMED' ? '改回误报' : '误报'}</button>
-                  </div>
-                </div>
-              )
-            })()}
           </div>
         </div>
       </section>
 
-      <section className="review-section">
-        <div className="section-title">策略信号（辅助判断）</div>
-        <div className="small muted" style={{ marginBottom: 6 }}>
-          来自矩阵/名单等策略判定，不参与正文命中统计
+      <section className="review-section evidence-pool">
+        <div className="section-title">证据池（Evidence）</div>
+        <div className="small muted">
+          证据池 {evidenceFacts.length} 条（手工新增 + 线索转入）；用于留痕/溯源，不参与正文命中统计
         </div>
-        <div className="small muted" style={{ marginBottom: 10 }}>
-          总数 {signalHitsWithMeta.length} · 类型分布 {signalGroupSummary}
+        <div className="small muted">
+          证据以添加时间为准；可能与机审时间/规则版本不一致
         </div>
-        <div className="small muted" style={{ marginBottom: 10 }}>
-          类型分布口径：优先使用 evidence.dimension，其次 category/type。
-        </div>
-        {signalHitsWithMeta.length === 0 ? (
-          <div className="small">暂无策略信号。</div>
-        ) : (
-          <div style={{ display: 'grid', gap: 10 }}>
-            {signalHitGroups.map((group) => (
-              <div key={group.label} className="softPanel" style={{ padding: 12 }}>
-                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-                  <div className="small">{group.label}</div>
-                  <div className="small muted">{group.hits.length}</div>
-                </div>
-                <div className="scan-hit-list" style={{ maxHeight: 220, overflow: 'auto' }}>
-                  {group.hits.map(({ hit }, index) => {
-                    const rawReasonCode = hit.explain?.evidence?.reasonCode
-                    const hitReasonCode = typeof rawReasonCode === 'string' ? rawReasonCode.trim() : ''
-                    const rawDimension = hit.explain?.evidence?.dimension
-                    const hitDimension = typeof rawDimension === 'string' && rawDimension.trim()
-                      ? rawDimension.trim()
-                      : hit.category || ''
-                    const term = hit.termMain || hit.term || ''
-                    const field = hit.field || hit.location?.field || ''
-                    const contextText = typeof hit.segmentText === 'string' && hit.segmentText.trim()
-                      ? hit.segmentText
-                      : hit.snippet || ''
-                    const summaryParts = [
-                      hitDimension ? `类型：${hitDimension}` : '',
-                      term ? `命中项：${term}` : '',
-                      hitReasonCode ? `命中原因：${hitReasonCode}` : '',
-                      field ? `字段：${field}` : '',
-                    ].filter(Boolean)
-                    const summaryText = summaryParts.length > 0 ? summaryParts.join(' · ') : '—'
-                    return (
-                      <div key={`${group.label}-${index}`} className="scan-hit-item" style={{ cursor: 'default' }}>
-                        <div className="scan-hit-header">
-                          <div className="scan-hit-title">
-                            <span>{hitDimension || hit.category || hit.type || '未分类'}</span>
-                            {hit.level && <span className={`scan-hit-level level-${String(hit.level).toLowerCase()}`}>{hit.level}</span>}
-                          </div>
-                          <div className="small muted">{summaryText}</div>
-                        </div>
-                        {contextText ? (
-                          <div className="scan-hit-snippet">{contextText}</div>
+
+        <div className="evidence-list">
+          {riskErr && <div className="small page-error">{riskErr}</div>}
+          {sortedEvidenceFacts.length === 0 && <div className="small muted">暂无证据。</div>}
+          {sortedEvidenceFacts.map((fact) => {
+            const source = getEvidenceSource(fact)
+            const isLead = source === 'MACHINE_LEAD'
+            const isEditing = editingRiskId === fact.id
+            const note = getEvidenceNote(fact)
+            const elementType = getEvidenceElementType(fact)
+            const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : '—'
+            const updatedAtRaw = (fact as Record<string, unknown>).updatedAt
+            const updatedAt = typeof updatedAtRaw === 'string' ? updatedAtRaw : null
+            const updatedByRaw = (fact as Record<string, unknown>).updatedBy
+            const updatedBy = typeof updatedByRaw === 'number' || typeof updatedByRaw === 'string' ? String(updatedByRaw) : null
+            const displayTime = updatedAt ? formatDateTime(updatedAt) : formatDateTime(fact.createdAt)
+            const location = (fact as Record<string, unknown>).locationJson as Record<string, unknown> | null | undefined
+            const chapter = typeof location?.chapter === 'string' ? location.chapter : null
+            const page = typeof location?.page === 'string' ? location.page : null
+            const paragraph = typeof location?.paragraph === 'string' ? location.paragraph : null
+            const locationText = [chapter && `章节 ${chapter}`, page && `页码 ${page}`, paragraph && `段落 ${paragraph}`]
+              .filter(Boolean)
+              .join(' / ') || '—'
+            const leadSnapshot = getLeadSnapshot(fact)
+            return (
+              <div key={fact.id} className={`evidence-item ${isLead ? 'is-lead' : ''}`}>
+                {isEditing ? (
+                  <div className="evidence-edit">
+                    <div className="evidence-edit-row">
+                      <div className="evidence-edit-label">
+                        <span>来源：</span>
+                        <span className={`evidence-tag ${isLead ? 'tag-lead' : 'tag-manual'}`}>
+                          {isLead ? EVIDENCE_SOURCE_LABELS.MACHINE_LEAD : EVIDENCE_SOURCE_LABELS.MANUAL}
+                        </span>
+                      </div>
+                      {isLead && <div className="small muted">来源于机审线索（溯源只读）</div>}
+                      <div className="evidence-edit-label">
+                        <span>要素：</span>
+                        {isLead ? (
+                          <span className="small">{fact.termMain || '未命名'}</span>
                         ) : (
-                          <div className="small muted">无正文落点（信号类）</div>
+                          <input
+                            className="input"
+                            value={editingRiskTerm}
+                            onChange={(e) => setEditingRiskTerm(e.target.value)}
+                            placeholder="要素"
+                          />
                         )}
                       </div>
-                    )
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="review-section">
-        <div className="section-title">敏感主体（ENTITY）</div>
-        <div className="profile-list">
-          {entityRiskFacts.map((fact) => (
-            <div key={fact.id} className="profile-item is-machine">
-              <div className="profile-item-title">{fact.termMain}</div>
-              <div className="small">
-                字段：{fact.field || 'unknown'} · 等级：{fact.level || 'MEDIUM'} · 来源：元数据
-              </div>
-              {fact.matchedBy && <div className="small muted">matchedBy：{fact.matchedBy}</div>}
-            </div>
-          ))}
-          {entityRiskFacts.length === 0 && <div className="small">暂无敏感主体命中。</div>}
-        </div>
-      </section>
-
-      <section className="review-section">
-        <div className="section-title">敏感主题（THEME）</div>
-        <div className="profile-list">
-          {themeRiskFacts.map((fact) => (
-            <div key={fact.id} className="profile-item is-machine">
-              <div className="profile-item-title">{fact.termMain}</div>
-              <div className="small">
-                字段：{fact.field || 'unknown'} · 等级：{fact.level || 'MEDIUM'} · 来源：元数据
-              </div>
-              {fact.matchedBy && <div className="small muted">matchedBy：{fact.matchedBy}</div>}
-            </div>
-          ))}
-          {themeRiskFacts.length === 0 && <div className="small">暂无敏感主题命中。</div>}
-        </div>
-      </section>
-
-      <section className="review-section">
-        <div className="section-title">已确认风险点（Profile Preview）</div>
-        {riskErr && <div className="small page-error">{riskErr}</div>}
-        {isListAutoDecisionOnly && (
-          <div className="assessment-meta-tip" style={{ marginBottom: 8 }}>
-            名单自动裁决时为只读模式。
-          </div>
-        )}
-        <div className="profile-list">
-          {imageFacts.map((fact) => (
-            <div key={fact.id} className="profile-item">
-              <div className="profile-item-title">IMAGE · {fact.termMain || '未命名风险点'}</div>
-              <div className="small">等级：{fact.level || '未标注'}</div>
-            </div>
-          ))}
-          {textHits.slice(0, 5).map((hit, index) => {
-            const displayTerm = hit.term || hit.termMain || '机审命中'
-            return (
-              <div key={`scan-${index}`} className="profile-item is-machine">
-                <div className="profile-item-title">{isListSignal(hit) ? 'LIST' : 'TEXT'} · {displayTerm}</div>
-                <div className="small">来源：machine-review/scan</div>
+                    </div>
+                    <div className="evidence-edit-grid">
+                      <label>
+                        <span>元素类别</span>
+                        <select
+                          className="select"
+                          value={editingEvidenceElementType}
+                          onChange={(e) => setEditingEvidenceElementType(e.target.value as EvidenceElementType)}
+                        >
+                          {EVIDENCE_ELEMENT_OPTIONS.map((option) => (
+                            <option key={option} value={option}>{EVIDENCE_ELEMENT_LABELS[option]}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        <span>证据等级</span>
+                        <select
+                          className="select"
+                          value={editingRiskLevel}
+                          onChange={(e) => setEditingRiskLevel(e.target.value as RiskFactLevel)}
+                        >
+                          <option value="HIGH">高</option>
+                          <option value="MEDIUM">中</option>
+                          <option value="LOW">低</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>证据维度</span>
+                        <input
+                          className="input"
+                          value={editingEvidenceCategory}
+                          onChange={(e) => setEditingEvidenceCategory(e.target.value)}
+                          list="evidence-dimension-options"
+                          placeholder="例如：政治/历史"
+                        />
+                      </label>
+                    </div>
+                    <label style={{ marginTop: 8 }}>
+                      <span>备注</span>
+                      <textarea
+                        className="textarea"
+                        rows={2}
+                        value={editingRiskNote}
+                        onChange={(e) => setEditingRiskNote(e.target.value)}
+                        placeholder="可选"
+                      />
+                    </label>
+                    <div className="row" style={{ gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
+                      <button className="btn btn-secondary" type="button" onClick={cancelEditManualRisk}>取消</button>
+                      <button className="btn btn-primary" type="button" onClick={saveEditManualRisk} disabled={manualRiskLoading}>
+                        保存
+                      </button>
+                    </div>
+                    {isLead && leadSnapshot && (
+                      <details className="evidence-source" style={{ marginTop: 8 }}>
+                        <summary>查看来源（溯源）</summary>
+                        <div className="small">机审维度：{String(leadSnapshot.machineCategory || '—')}</div>
+                        <div className="small">机审等级：{String(leadSnapshot.machineLevel || '—')}</div>
+                        <div className="small">命中原因：{String(leadSnapshot.machineReasonCode || '—')}</div>
+                        <div className="small">规则：{String(leadSnapshot.ruleId || '—')} · {String(leadSnapshot.ruleVersion || '—')}</div>
+                        <div className="small">上下文：{String(leadSnapshot.contextShort || '—')}</div>
+                      </details>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <div className="evidence-item-header">
+                      <div className="evidence-item-title">{fact.termMain || '未命名证据'}</div>
+                      <span className={`evidence-tag ${isLead ? 'tag-lead' : 'tag-manual'}`}>
+                        {isLead ? EVIDENCE_SOURCE_LABELS.MACHINE_LEAD : EVIDENCE_SOURCE_LABELS.MANUAL}
+                      </span>
+                    </div>
+                    <div className="small">
+                      关联：{locationText} · 时间：{displayTime}
+                    </div>
+                    <details className="evidence-source" style={{ marginTop: 8 }}>
+                      <summary>查看详情</summary>
+                      <div className="small">类型：{formatEvidenceElementType(elementType)}</div>
+                      <div className="small">备注：{note || '—'}</div>
+                      {/* TODO: 仅当 evidence API 返回 evidence 自身维度/等级字段时再展示；禁止从命中解释字段回填避免重复。 */}
+                      <div className="small muted">
+                        添加人：{createdByLabel}
+                        {updatedAt && (
+                          <> · 更新：{formatDateTime(updatedAt)}{updatedBy ? `（${updatedBy}）` : ''}</>
+                        )}
+                        {!updatedAt && (
+                          <>
+                            {/* TODO: RiskFact 未暴露 updatedAt/updatedBy 时统一显示占位 */}
+                            <span> · 更新：—</span>
+                          </>
+                        )}
+                      </div>
+                      <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+                        <button className="btn btn-ghost" type="button" onClick={() => startEditManualRisk(fact)}>编辑</button>
+                        <button className="btn btn-ghost" type="button" onClick={() => deleteManualRisk(fact)}>删除</button>
+                      </div>
+                      {isLead && leadSnapshot && (
+                        <details className="evidence-source" style={{ marginTop: 8 }}>
+                          <summary>查看来源（溯源）</summary>
+                          <div className="small">机审维度：{String(leadSnapshot.machineCategory || '—')}</div>
+                          <div className="small">机审等级：{String(leadSnapshot.machineLevel || '—')}</div>
+                          <div className="small">命中原因：{String(leadSnapshot.machineReasonCode || '—')}</div>
+                          <div className="small">规则：{String(leadSnapshot.ruleId || '—')} · {String(leadSnapshot.ruleVersion || '—')}</div>
+                          <div className="small">上下文：{String(leadSnapshot.contextShort || '—')}</div>
+                        </details>
+                      )}
+                    </details>
+                  </>
+                )}
               </div>
             )
           })}
-          {imageFacts.length === 0 && textHits.length === 0 && metadataRiskFacts.length === 0 && (
-            <div className="small">暂无风险点。</div>
-          )}
         </div>
       </section>
+
     </>
   )
 
@@ -3177,59 +2977,7 @@ export function NewReviewPage() {
           </button>
         </div>
       )}
-      {machineReviewTab === 'PLATFORM' && platformEnabled ? renderPlatformScanSections() : (
-        <>
-          {isAutoDecision && decisionCardTone && decisionListType && (
-            <section
-              className="review-section"
-              style={{
-                borderColor: decisionCardTone.border,
-                background: decisionCardTone.background,
-                color: decisionCardTone.color,
-              }}
-            >
-              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-                <div>
-                  <div className="section-title" style={{ marginBottom: 6 }}>
-                    名单自动裁决 · {formatDecisionAction(decision?.action)}
-                  </div>
-                  <div className="small" style={{ marginBottom: 6 }}>命中类型：{decisionListType === 'WHITE' ? '白名单' : '黑名单'}</div>
-                  {decisionHint && <div className="small" style={{ marginBottom: 6 }}>{decisionHint}</div>}
-                </div>
-                <button className="ghostButton" disabled={!bookId} onClick={toggleDecisionEvents} title={bookId ? '查看最近名单裁决历史' : ''}>
-                  🕘 历史
-                </button>
-              </div>
-              <div className="row" style={{ gap: 16, flexWrap: 'wrap', marginTop: 8 }}>
-                <div className="small">ISBN：{bookId || '—'}</div>
-                <div className="small">配置版本：{decision?.configVersion || scanConfigVersion || '—'}</div>
-                <div className="small">命中分组：{decisionGroups.map((group) => group.groupName).join('、') || '—'}</div>
-              </div>
-              {decisionEventsOpen && (
-                <div className="card" style={{ marginTop: 12 }}>
-                  <div className="section-title" style={{ marginBottom: 6 }}>最近 5 条运行时事件</div>
-                  {decisionEventsLoading && <div className="small">加载中…</div>}
-                  {decisionEventsErr && <div className="small page-error">{decisionEventsErr}</div>}
-                  {!decisionEventsLoading && decisionEvents.length === 0 && <div className="small">暂无历史事件</div>}
-                  {decisionEvents.map((event) => (
-                    <div key={event.id} className="small" style={{ marginBottom: 4 }}>
-                      {formatDecisionEventLine(event)}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-          {listDecisionWithOther ? (
-            <details className="review-section" style={{ borderStyle: 'dashed' }}>
-              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>名单命中 + 其它风险点（默认折叠，点击展开）</summary>
-              <div style={{ marginTop: 12 }}>{renderRiskSections()}</div>
-            </details>
-          ) : (
-            renderRiskSections()
-          )}
-        </>
-      )}
+      {machineReviewTab === 'PLATFORM' && platformEnabled ? renderPlatformScanSections() : renderRiskSections()}
     </section>
   )
 
@@ -3264,7 +3012,11 @@ export function NewReviewPage() {
   const openLeadEvidenceDrawer = useCallback((hit: ScanHit, ruleId: string | null, ruleMeta: RuleMetaItem | null, hitKey: string) => {
     const machineCategory = getHitDimension(hit)
     const machineLevel = riskLevelOfHit(hit, ruleMeta)
-    const elementType = hit.type === 'ENTITY' ? 'ENTITY' : hit.type === 'THEME' ? 'TOPIC' : 'TERM'
+    const elementType = hit.type === HIT_KIND.PERSON
+      ? EVIDENCE_ELEMENT_TYPES.PERSON
+      : hit.type === HIT_KIND.SUBJECT
+        ? EVIDENCE_ELEMENT_TYPES.TOPIC
+        : EVIDENCE_ELEMENT_TYPES.TERM
     setLeadEvidenceHit(hit)
     setLeadEvidenceRuleId(ruleId)
     setLeadEvidenceRuleVersion(ruleMeta?.configVersion || null)
@@ -3297,14 +3049,14 @@ export function NewReviewPage() {
     try {
       await apiPost(`/api/books/${bookId}/risk-facts`, {
         taskId,
-        category: leadEvidenceCategory.trim() || machineCategory || '未分类',
+        dimension: leadEvidenceCategory.trim() || machineCategory || '未分类',
         termMain,
         level: leadEvidenceLevel,
         type: 'TEXT',
         note: leadEvidenceNote.trim(),
         evidenceJson: {
           source: 'MACHINE_LEAD',
-          category: leadEvidenceCategory.trim() || machineCategory || '未分类',
+          dimension: leadEvidenceCategory.trim() || machineCategory || '未分类',
           reasonCode: machineReasonCode || null,
           elementType: leadEvidenceElementType,
           note: leadEvidenceNote.trim() || null,
@@ -3365,16 +3117,16 @@ export function NewReviewPage() {
     }
     const dedupKey = buildEvidenceDedupKey({
       termMain: term,
-      category: manualRiskDimension,
+      dimension: manualRiskDimension,
       level: manualRiskLevel,
       elementType: manualEvidenceElementType,
     })
     const hasDup = evidenceFacts.some((fact) => {
       const elementType = getEvidenceElementType(fact)
-      const category = getEvidenceCategory(fact)
+      const dimension = getEvidenceCategory(fact)
       const level = (fact.level as RiskFactLevel) || manualRiskLevel
       const termMain = fact.termMain || ''
-      return buildEvidenceDedupKey({ termMain, category, level, elementType }) === dedupKey
+      return buildEvidenceDedupKey({ termMain, dimension, level, elementType }) === dedupKey
     })
     if (hasDup) {
       const confirmed = window.confirm('证据池已存在相同要素，仍要新增吗？')
@@ -3389,7 +3141,7 @@ export function NewReviewPage() {
     try {
       await apiPost(`/api/books/${bookId}/risk-facts`, {
         taskId,
-        category: manualRiskDimension,
+        dimension: manualRiskDimension,
         termMain: term,
         level: manualRiskLevel,
         note: manualRiskNote.trim(),
@@ -3397,7 +3149,7 @@ export function NewReviewPage() {
         locationJson,
         evidenceJson: {
           source: 'MANUAL',
-          category: manualRiskDimension,
+          dimension: manualRiskDimension,
           reasonCode: manualRiskReasonCode || null,
           elementType: manualEvidenceElementType,
           note: manualRiskNote.trim() || null,
@@ -3471,7 +3223,7 @@ export function NewReviewPage() {
     try {
       const evidenceJson: Record<string, unknown> = {
         source: editingEvidenceSource,
-        category: editingEvidenceCategory.trim() || '未分类',
+        dimension: editingEvidenceCategory.trim() || '未分类',
         reasonCode: editingEvidenceReasonCode || null,
         elementType: editingEvidenceElementType,
         note: editingRiskNote.trim() || null,
@@ -3482,7 +3234,7 @@ export function NewReviewPage() {
       }
       await apiPatch(`/api/books/${bookId}/risk-facts/${editingRiskId}`, {
         taskId,
-        category: editingEvidenceCategory.trim() || '未分类',
+        dimension: editingEvidenceCategory.trim() || '未分类',
         termMain: term,
         level: editingRiskLevel,
         note: editingRiskNote.trim(),
@@ -3700,9 +3452,9 @@ export function NewReviewPage() {
                     value={manualEvidenceElementType}
                     onChange={(e) => setManualEvidenceElementType(e.target.value as EvidenceElementType)}
                   >
-                    <option value="TERM">敏感词</option>
-                    <option value="ENTITY">主体</option>
-                    <option value="TOPIC">主题</option>
+                    {EVIDENCE_ELEMENT_OPTIONS.map((option) => (
+                      <option key={option} value={option}>{EVIDENCE_ELEMENT_LABELS[option]}</option>
+                    ))}
                   </select>
                 </label>
                 <label className="evidence-field">
@@ -3842,9 +3594,9 @@ export function NewReviewPage() {
                       value={leadEvidenceElementType}
                       onChange={(e) => setLeadEvidenceElementType(e.target.value as EvidenceElementType)}
                     >
-                      <option value="TERM">敏感词</option>
-                      <option value="ENTITY">主体</option>
-                      <option value="TOPIC">主题</option>
+                      {EVIDENCE_ELEMENT_OPTIONS.map((option) => (
+                        <option key={option} value={option}>{EVIDENCE_ELEMENT_LABELS[option]}</option>
+                      ))}
                     </select>
                   </label>
                   <label>

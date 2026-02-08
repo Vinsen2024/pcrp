@@ -129,7 +129,7 @@ export function HumanReviewPanel({
       try {
         const params = new URLSearchParams({
           query: termQuery.trim(),
-          category: '敏感词',
+          dimension: '敏感词',
           enabled: 'true',
           pageSize: '8',
         })
@@ -155,7 +155,7 @@ export function HumanReviewPanel({
       try {
         const params = new URLSearchParams({
           query: entityQuery.trim(),
-          category: '敏感实体',
+          dimension: '敏感实体',
           enabled: 'true',
           pageSize: '8',
         })
@@ -181,7 +181,7 @@ export function HumanReviewPanel({
       try {
         const params = new URLSearchParams({
           query: topicQuery.trim(),
-          category: '敏感主题',
+          dimension: '敏感主题',
           enabled: 'true',
           pageSize: '8',
         })

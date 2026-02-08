@@ -152,19 +152,19 @@ export function toRiskLevel(code: string): MachineRiskLevel {
 export function toMachineRiskCategories(findings: MachineReviewFinding[]) {
   const categories = new Set<string>()
   findings.forEach((finding) => {
-    const mapped = mapCategoryToRiskType(finding.category)
+    const mapped = mapCategoryToRiskType(finding.dimension)
     if (mapped) categories.add(mapped)
   })
   return Array.from(categories)
 }
 
-export function mapCategoryToRiskType(category: string) {
-  if (!category) return ''
-  if (category.includes('政治')) return '政治'
-  if (category.includes('宗教')) return '宗教'
-  if (category.includes('暴力')) return '暴力'
-  if (category.includes('色情')) return '色情'
-  if (category.includes('低俗')) return '低俗'
+export function mapCategoryToRiskType(dimension: string) {
+  if (!dimension) return ''
+  if (dimension.includes('政治')) return '政治'
+  if (dimension.includes('宗教')) return '宗教'
+  if (dimension.includes('暴力')) return '暴力'
+  if (dimension.includes('色情')) return '色情'
+  if (dimension.includes('低俗')) return '低俗'
   return '其它'
 }
 
@@ -215,7 +215,7 @@ export function getPlatformFields(info: PlatformBookResponse | null): PlatformFi
     { label: '页数', keys: ['pages', 'pageCount', 'page_count'] },
     { label: '内容简介', keys: ['summary', 'contentSummary', 'contentIntro'] },
     { label: '作者简介', keys: ['authorIntro', 'authorSummary'] },
-    { label: '分类', keys: ['category', 'classification'] },
+    { label: '分类', keys: ['dimension', 'dimension'] },
     { label: '语种', keys: ['language'] },
     { label: '丛书', keys: ['series'] },
     { label: '版次', keys: ['edition'] },

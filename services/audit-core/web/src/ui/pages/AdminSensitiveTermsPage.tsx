@@ -4,7 +4,7 @@ import type { Paged, SensitiveTermItem } from '../../types/dto'
 
 const emptyForm = {
   term: '',
-  category: '',
+  dimension: '',
   version: '',
   enabled: true,
 }
@@ -17,7 +17,7 @@ export function AdminSensitiveTermsPage() {
 
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
-  const [category, setCategory] = useState('')
+  const [dimension, setCategory] = useState('')
   const [enabled, setEnabled] = useState('')
 
   const [form, setForm] = useState(emptyForm)
@@ -39,7 +39,7 @@ export function AdminSensitiveTermsPage() {
       params.set('page', String(page))
       params.set('pageSize', '20')
       if (query) params.set('query', query)
-      if (category) params.set('category', category)
+      if (dimension) params.set('dimension', dimension)
       if (enabled) params.set('enabled', enabled)
       const resp = await apiGet<Paged<SensitiveTermItem>>(`/api/sensitive-terms?${params.toString()}`)
       setData(resp)
@@ -59,7 +59,7 @@ export function AdminSensitiveTermsPage() {
     setEditingId(item.id)
     setForm({
       term: item?.term ?? '',
-      category: item?.category ?? '',
+      dimension: item?.dimension ?? '',
       version: item?.version || '',
       enabled: item?.enabled ?? true,
     })
@@ -71,7 +71,7 @@ export function AdminSensitiveTermsPage() {
   }
 
   async function save() {
-    if (!form.term.trim() || !form.category.trim()) {
+    if (!form.term.trim() || !form.dimension.trim()) {
       setErr('请填写敏感词与类别')
       return
     }
@@ -82,7 +82,7 @@ export function AdminSensitiveTermsPage() {
       if (editingId) {
         await apiPut(`/api/sensitive-terms/${editingId}`, {
           term: form.term,
-          category: form.category,
+          dimension: form.dimension,
           version: form.version || null,
           enabled: form.enabled,
         })
@@ -90,7 +90,7 @@ export function AdminSensitiveTermsPage() {
       } else {
         await apiPost('/api/sensitive-terms', {
           term: form.term,
-          category: form.category,
+          dimension: form.dimension,
           version: form.version || null,
           enabled: form.enabled,
         })
@@ -132,7 +132,7 @@ export function AdminSensitiveTermsPage() {
     setOk('')
     try {
       const resp = await apiPost<{ count: number }>('/api/sensitive-terms/import', {
-        category: importCategory,
+        dimension: importCategory,
         version: importVersion || null,
         text: importText,
       })
@@ -177,7 +177,7 @@ export function AdminSensitiveTermsPage() {
       <div className="card">
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <input placeholder="搜索敏感词" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <input placeholder="类别" value={category} onChange={(e) => setCategory(e.target.value)} />
+          <input placeholder="类别" value={dimension} onChange={(e) => setCategory(e.target.value)} />
           <select value={enabled} onChange={(e) => setEnabled(e.target.value)}>
             <option value="">全部状态</option>
             <option value="true">启用</option>
@@ -200,8 +200,8 @@ export function AdminSensitiveTermsPage() {
           <input
             style={{ width: 140 }}
             placeholder="类别"
-            value={form.category}
-            onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value }))}
+            value={form.dimension}
+            onChange={(e) => setForm((prev) => ({ ...prev, dimension: e.target.value }))}
           />
           <input
             style={{ width: 140 }}
@@ -269,7 +269,7 @@ export function AdminSensitiveTermsPage() {
               <tbody>
                 {data.items.map((item) => (
                   <tr key={item.id}>
-                    <td>{item.category}</td>
+                    <td>{item.dimension}</td>
                     <td>{item?.term ?? '-'}</td>
                     <td>{item.version || '-'}</td>
                     <td>{item.enabled ? '启用' : '停用'}</td>

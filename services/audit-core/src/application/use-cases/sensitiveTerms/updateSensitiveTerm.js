@@ -1,6 +1,6 @@
 export async function updateSensitiveTerm({ deps, req }) {
   const id = Number(req.params.id);
-  const { term, category, version, enabled } = req.body || {};
+  const { term, dimension, version, enabled } = req.body || {};
 
   const item = await deps.sensitiveTermRepo.findUniqueById({ id });
   if (!item) return { status: 404, error: "term not found" };
@@ -9,7 +9,7 @@ export async function updateSensitiveTerm({ deps, req }) {
     id,
     data: {
       term: term !== undefined ? String(term).trim() : item.term,
-      category: category !== undefined ? String(category).trim() : item.category,
+      dimension: dimension !== undefined ? String(dimension).trim() : item.dimension,
       version: version !== undefined ? (version ? String(version).trim() : null) : item.version,
       enabled: enabled !== undefined ? Boolean(enabled) : item.enabled,
     },

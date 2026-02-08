@@ -29,10 +29,10 @@ type PlatformMachineReviewPanelProps = {
 
 function formatSignal(signal: RiskSignal) {
   const evidence = typeof signal.evidence === 'object' && signal.evidence ? signal.evidence as Record<string, unknown> : {}
-  const category = typeof evidence.category === 'string' ? evidence.category : ''
+  const dimension = typeof evidence.dimension === 'string' ? evidence.dimension : ''
   const term = typeof evidence.term === 'string' ? evidence.term : ''
   const contextTerm = typeof evidence.contextTerm === 'string' ? evidence.contextTerm : ''
-  const summary = [category, term, contextTerm].filter(Boolean).join(' / ')
+  const summary = [dimension, term, contextTerm].filter(Boolean).join(' / ')
   return summary || signal.dimension
 }
 
@@ -64,7 +64,7 @@ export function PlatformMachineReviewPanel({
   const findingRows = useMemo(() => (
     findings.map((finding) => {
       const context = parseMachineContext(finding.context)
-      const ruleName = context?.ruleName || finding.category
+      const ruleName = context?.ruleName || finding.dimension
       return {
         id: finding.id,
         ruleName,

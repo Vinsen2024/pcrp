@@ -10,12 +10,10 @@ const LANGUAGE_OPTIONS = [
   { value: 'ZH', label: '中文' },
   { value: 'EN', label: '英文' },
 ]
-const CATEGORY_OPTIONS = ['政治', '暴力', '色情', '低俗', '其他']
 
 const emptyForm = {
   term: '',
   language: 'EN',
-  category: '',
   dimension: '',
   reasonCode: '',
   level: 'MEDIUM' as SensitiveLevel,
@@ -99,7 +97,6 @@ function TermsPanel() {
     setForm({
       term: item.term,
       language: item.language || 'EN',
-      category: item.category,
       dimension: item.dimension || '',
       reasonCode: item.reasonCode || '',
       level: item.level,
@@ -118,14 +115,13 @@ function TermsPanel() {
     const payload = {
       term: form.term.trim(),
       language: form.language,
-      category: form.category,
       dimension: form.dimension,
       reasonCode: form.reasonCode || null,
       level: form.level,
       enabled: form.enabled,
     }
-    if (!payload.term || !payload.category) {
-      setErr('请填写 term 与 category')
+    if (!payload.term || !payload.dimension) {
+      setErr('请填写 term 与 dimension')
       return
     }
     if (!payload.dimension) {
@@ -238,15 +234,6 @@ function TermsPanel() {
             ))}
           </select>
           <select
-            value={form.category}
-            onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value }))}
-          >
-            <option value="">请选择分类</option>
-            {CATEGORY_OPTIONS.map((option) => (
-              <option key={option} value={option}>{option}</option>
-            ))}
-          </select>
-          <select
             value={form.dimension}
             onChange={(e) => setForm((prev) => ({ ...prev, dimension: e.target.value, reasonCode: '' }))}
           >
@@ -295,7 +282,6 @@ function TermsPanel() {
               <th style={{ width: 80 }}>ID</th>
               <th>单一词</th>
               <th style={{ width: 100 }}>语言</th>
-              <th style={{ width: 160 }}>分类</th>
               <th style={{ width: 160 }}>风险维度</th>
               <th style={{ width: 160 }}>解释维度</th>
               <th style={{ width: 120 }}>等级</th>
@@ -310,7 +296,6 @@ function TermsPanel() {
                 <td>{item.id}</td>
                 <td style={{ fontWeight: 700 }}>{item.term}</td>
                 <td>{getLanguageLabel(item.language)}</td>
-                <td>{item.category}</td>
                 <td>{item.dimension || '-'}</td>
                 <td>{item.reasonCode || '-'}</td>
                 <td><span className="badge">{item.level}</span></td>
@@ -328,7 +313,7 @@ function TermsPanel() {
             ))}
             {!loading && data && data.items.length === 0 && (
               <tr>
-                <td colSpan={10} style={{ padding: 16 }}>
+                <td colSpan={9} style={{ padding: 16 }}>
                   <div className="small">暂无数据。</div>
                 </td>
               </tr>

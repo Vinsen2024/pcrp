@@ -76,18 +76,18 @@ export async function updateManualRiskFact({ deps, req }) {
     return buildError("TERM_REQUIRED", "termMain is required", { field: "termMain" });
   }
 
-  const category = normalizeText(req.body?.category) || "TERM";
+  const dimension = normalizeText(req.body?.dimension) || "TERM";
   const level = normalizeText(req.body?.level) || null;
   const note = normalizeText(req.body?.note) || null;
 
   const evidenceJson = parseJsonField(
-    JSON.stringify({ category, note }),
+    JSON.stringify({ dimension, note }),
     { field: "evidenceJson", required: true }
   );
   if (evidenceJson.error) return evidenceJson.error;
 
   const locationJson = parseJsonField(
-    JSON.stringify({ source: "HUMAN", field: category }),
+    JSON.stringify({ source: "HUMAN", field: dimension }),
     { field: "locationJson", required: true }
   );
   if (locationJson.error) return locationJson.error;

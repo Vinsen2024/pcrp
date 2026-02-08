@@ -10,9 +10,9 @@ function parseTerms(text) {
 }
 
 export async function importSensitiveTerms({ deps, req }) {
-  const { category, version, text } = req.body || {};
-  if (!category || !text) {
-    return { status: 400, error: "category and text are required" };
+  const { dimension, version, text } = req.body || {};
+  if (!dimension || !text) {
+    return { status: 400, error: "dimension and text are required" };
   }
 
   const terms = parseTerms(text);
@@ -22,7 +22,7 @@ export async function importSensitiveTerms({ deps, req }) {
 
   const data = terms.map((term) => ({
     term,
-    category: String(category).trim(),
+    dimension: String(dimension).trim(),
     version: version ? String(version).trim() : null,
     enabled: true,
   }));

@@ -26,7 +26,7 @@ function createHit({ theme, field, matchedBy, matchedValue, configVersion }) {
     type: "THEME",
     field,
     level: theme.level,
-    category: "THEME",
+    dimension: "THEME",
     termMain: theme.name,
     termCompanions: [],
     location: {

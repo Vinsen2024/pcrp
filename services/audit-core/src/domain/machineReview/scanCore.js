@@ -108,7 +108,7 @@ function scanSingleTerms({ result, segments, terms }) {
   if (!terms.length) return;
   const compiledTerms = terms.map((t) => ({
     term: t.term,
-    category: t.category,
+    dimension: t.dimension,
     dimension: t.dimension || null,
     reasonCode: t.reasonCode || null,
     level: t.level || null,
@@ -128,7 +128,7 @@ function scanSingleTerms({ result, segments, terms }) {
         const explain = {
           evidence: {
             kind: "VARIANT_REGEX",
-            category: item.category,
+            dimension: item.dimension,
             dimension: item.dimension || null,
             reasonCode: item.reasonCode || null,
             matchedText: matchText,

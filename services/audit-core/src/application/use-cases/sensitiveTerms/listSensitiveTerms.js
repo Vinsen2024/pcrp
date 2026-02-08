@@ -1,7 +1,7 @@
 import { toInt } from "../../../shared/http/params.js";
 
 export async function listSensitiveTerms({ deps, req }) {
-  const category = (req.query.category || "").toString();
+  const dimension = (req.query.dimension || "").toString();
   const query = (req.query.query || "").toString();
   const enabled = req.query.enabled;
   const page = Math.max(1, toInt(req.query.page, 1));
@@ -9,7 +9,7 @@ export async function listSensitiveTerms({ deps, req }) {
 
   const where = {
     AND: [
-      category ? { category } : {},
+      dimension ? { dimension } : {},
       query ? { term: { contains: query } } : {},
       enabled === "true" ? { enabled: true } : {},
       enabled === "false" ? { enabled: false } : {},
@@ -19,7 +19,7 @@ export async function listSensitiveTerms({ deps, req }) {
   const total = await deps.sensitiveTermRepo.count({ where });
   const items = await deps.sensitiveTermRepo.findMany({
     where,
-    orderBy: [{ category: "asc" }, { term: "asc" }],
+    orderBy: [{ dimension: "asc" }, { term: "asc" }],
     skip: (page - 1) * pageSize,
     take: pageSize,
   });

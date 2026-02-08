@@ -22,7 +22,7 @@ export async function listMachineReviewFindings({ deps, req }) {
       taskId: f.taskId,
       source: f.source,
       field: f.field,
-      category: f.category,
+      dimension: f.dimension,
       term: f.term,
       variant: f.variant,
       context: f.context,

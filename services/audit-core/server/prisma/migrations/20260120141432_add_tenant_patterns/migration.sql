@@ -93,7 +93,7 @@ CREATE TABLE "RiskSignal" (
 CREATE TABLE "SensitiveTerm" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "term" TEXT NOT NULL,
-    "category" TEXT NOT NULL,
+    "dimension" TEXT NOT NULL,
     "version" TEXT,
     "enabled" BOOLEAN NOT NULL DEFAULT true,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -264,7 +264,7 @@ CREATE TABLE "MachineReviewFinding" (
     "jobId" INTEGER NOT NULL,
     "taskId" INTEGER NOT NULL,
     "source" TEXT NOT NULL,
-    "category" TEXT NOT NULL,
+    "dimension" TEXT NOT NULL,
     "term" TEXT NOT NULL,
     "variant" TEXT,
     "context" TEXT,
@@ -461,7 +461,7 @@ CREATE INDEX "ReviewDecision_isbn_createdAt_idx" ON "ReviewDecision"("isbn", "cr
 CREATE INDEX "RiskSignal_isbn_createdAt_idx" ON "RiskSignal"("isbn", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "SensitiveTerm_category_idx" ON "SensitiveTerm"("category");
+CREATE INDEX "SensitiveTerm_category_idx" ON "SensitiveTerm"("dimension");
 
 -- CreateIndex
 CREATE INDEX "SensitiveTerm_term_idx" ON "SensitiveTerm"("term");

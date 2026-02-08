@@ -50,7 +50,7 @@ function createHit({ entity, field, matchedBy, matchedValue, configVersion }) {
     type: "ENTITY",
     field,
     level: entity.level,
-    category: entity.type,
+    dimension: entity.type,
     termMain: entity.name,
     termCompanions: [],
     location: {

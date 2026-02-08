@@ -77,7 +77,7 @@ function buildMatrixFindings({ groups, segments }) {
 
               findings.push({
                 source: segment.source,
-                category: group.name,
+                dimension: group.name,
                 term: anchorHit.term,
                 variant: contextHit.term,
                 context: JSON.stringify(evidence),
@@ -108,7 +108,7 @@ function buildSignals({ findings, isbn }) {
     evidence: {
       origin: "PLATFORM",
       term: finding.term,
-      category: finding.category,
+      dimension: finding.dimension,
       contextTerm: finding.variant,
       context: finding.context,
       chapter: finding.chapter,

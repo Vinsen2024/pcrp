@@ -34,7 +34,7 @@ function truncateText(text: string, limit = 1000) {
 function getHitDimension(hit: MachineReviewScanHit) {
   const raw = hit.explain?.evidence?.dimension
   if (typeof raw === 'string' && raw.trim()) return raw.trim()
-  return hit.category || ''
+  return '未分类'
 }
 
 function getHitReasonCode(hit: MachineReviewScanHit) {

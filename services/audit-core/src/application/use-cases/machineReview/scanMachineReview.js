@@ -120,16 +120,16 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix }) {
 
   const companions = Array.isArray(hit?.termCompanions) ? hit.termCompanions : [];
   const variant = companions.length > 0 ? String(companions[0]) : null;
-  const categoryFromExplain = useMatrix
+  const dimensionFromExplain = useMatrix
     ? hit?.explain?.ruleName
-    : hit?.explain?.evidence?.dimension ?? hit?.explain?.evidence?.category;
+    : hit?.explain?.evidence?.dimension;
 
   return {
     jobId,
     taskId,
     source,
     field,
-    category: String(categoryFromExplain || "SENSITIVE"),
+    dimension: String(dimensionFromExplain || "SENSITIVE"),
     term: String(hit?.termMain || ""),
     variant,
     context,
@@ -144,8 +144,8 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix }) {
 function buildCategorySummary(findings) {
   const categories = {};
   findings.forEach((finding) => {
-    const category = String(finding.category || "UNKNOWN");
-    categories[category] = (categories[category] || 0) + 1;
+    const dimension = String(finding.dimension || "UNKNOWN");
+    categories[dimension] = (categories[dimension] || 0) + 1;
   });
   return categories;
 }
@@ -270,7 +270,7 @@ function buildListSignalHits({ listHit, configVersion }) {
   return matchedGroups.map((group) => ({
     type: "LIST_SIGNAL",
     level: listLevel,
-    category: "LIST",
+    dimension: "LIST",
     field: "isbn",
     termMain: listHit.isbn,
     termCompanions: [],
@@ -756,7 +756,7 @@ export async function scanMachineReview({ deps, req }) {
         dimension: useMatrix ? "SENSITIVE_MATRIX" : "SENSITIVE_TERM",
         evidence: {
           term: f.term,
-          category: f.category,
+          dimension: f.dimension,
           contextTerm: f.variant,
           context: f.context,
           chapter: f.chapter,

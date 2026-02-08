@@ -5,7 +5,7 @@ ALTER TABLE "Book" ADD COLUMN "editor" TEXT;
 ALTER TABLE "Book" ADD COLUMN "translator" TEXT;
 ALTER TABLE "Book" ADD COLUMN "language" TEXT;
 ALTER TABLE "Book" ADD COLUMN "publishCountry" TEXT;
-ALTER TABLE "Book" ADD COLUMN "category" TEXT;
+ALTER TABLE "Book" ADD COLUMN "dimension" TEXT;
 ALTER TABLE "Book" ADD COLUMN "subject" TEXT;
 ALTER TABLE "Book" ADD COLUMN "audience" TEXT;
 ALTER TABLE "Book" ADD COLUMN "summary" TEXT;

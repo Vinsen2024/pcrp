@@ -2,14 +2,6 @@ import React, { useMemo } from 'react'
 import type { MachineReviewScanHit } from '../../../../../types/dto'
 import { HighlightedText, type HighlightRange } from './HighlightedText'
 
-export type HitCardLockConfig = {
-  showCopyEvidence: boolean
-  showRuleParams: boolean
-  showCoordinatesDetail: boolean
-  showRuleMetaExtra: boolean
-  showDebugInfo: boolean
-}
-
 type HitCardProps = {
   hit: MachineReviewScanHit
   ruleMetaStatus?: string | null
@@ -25,7 +17,6 @@ type HitCardProps = {
   onSelect: () => void
   onConfirm: () => void
   onFalsePositive: () => void
-  lockedUi: HitCardLockConfig
 }
 
 type ContextResult = {
@@ -86,7 +77,7 @@ function getHitReasonCode(hit: MachineReviewScanHit) {
 function getHitDimension(hit: MachineReviewScanHit) {
   const raw = hit.explain?.evidence?.dimension
   if (typeof raw === 'string' && raw.trim()) return raw.trim()
-  return hit.category || '—'
+  return '未分类'
 }
 
 function getHitField(hit: MachineReviewScanHit) {
@@ -127,7 +118,6 @@ export const HitCard = React.forwardRef<HTMLDivElement, HitCardProps>(({
   onSelect,
   onConfirm,
   onFalsePositive,
-  lockedUi,
 }, ref) => {
   const context = useMemo(() => resolveContextText(hit), [hit])
   const highlightRanges = useMemo(() => extractHighlightRanges(hit), [hit])
@@ -218,30 +208,6 @@ export const HitCard = React.forwardRef<HTMLDivElement, HitCardProps>(({
         </div>
       )}
 
-      {/* LOCKED: ruleMetaExtra 暂不展示，待 UI 成熟后统一清理 */}
-      {lockedUi.showRuleMetaExtra && (
-        <div className="hit-card-locked">规则元信息预留</div>
-      )}
-
-      {/* LOCKED: debugInfo 暂不展示，待 UI 成熟后统一清理 */}
-      {lockedUi.showDebugInfo && (
-        <div className="hit-card-locked">调试信息预留</div>
-      )}
-
-      {/* LOCKED: coordinatesDetail 暂不展示，待 UI 成熟后统一清理 */}
-      {lockedUi.showCoordinatesDetail && (
-        <div className="hit-card-locked">坐标明细预留</div>
-      )}
-
-      {/* LOCKED: copyEvidence 暂不展示，待 UI 成熟后统一清理 */}
-      {lockedUi.showCopyEvidence && (
-        <div className="hit-card-locked">复制证据按钮预留</div>
-      )}
-
-      {/* LOCKED: ruleParams 暂不展示，待 UI 成熟后统一清理 */}
-      {lockedUi.showRuleParams && (
-        <div className="hit-card-locked">规则参数预留</div>
-      )}
     </div>
   )
 })
