@@ -651,6 +651,174 @@ async function main() {
     console.log("ℹ️ Admin already exists, skip");
   }
 
+  const assessmentSeedAdmin = await prisma.user.findUnique({ where: { username: adminUsername } });
+  const assessmentSeedTerms = [
+    { term: "星火密语", dimension: "书名", reasonCode: "书名命中", level: "HIGH" },
+    { term: "禁书作者", dimension: "作者", reasonCode: "作者命中", level: "MEDIUM" },
+    { term: "黑潮秘闻", dimension: "简介", reasonCode: "简介命中", level: "MEDIUM" },
+  ];
+  for (const item of assessmentSeedTerms) {
+    const existing = await prisma.sensitiveLibraryTerm.findFirst({
+      where: { tenantId: demoTenant.id, term: item.term, dimension: item.dimension },
+    });
+    if (existing) {
+      await prisma.sensitiveLibraryTerm.update({
+        where: { id: existing.id },
+        data: {
+          reasonCode: item.reasonCode,
+          level: item.level,
+          enabled: true,
+          language: "ZH",
+        },
+      });
+    } else {
+      await prisma.sensitiveLibraryTerm.create({
+        data: {
+          tenantId: demoTenant.id,
+          term: item.term,
+          dimension: item.dimension,
+          reasonCode: item.reasonCode,
+          level: item.level,
+          enabled: true,
+          language: "ZH",
+        },
+      });
+    }
+  }
+
+  const assessmentSeedBook = await prisma.book.upsert({
+    where: { isbn: "9787300001234" },
+    update: {
+      title: "星火密语：测试用敏感书名",
+      subtitle: "审读系统联调样书",
+      translatedTitle: "Whispers of Spark",
+      author: "禁书作者 张三",
+      editor: "李四",
+      translator: "王五",
+      publisher: "演示出版社",
+      publishDate: "2026-02",
+      language: "中文",
+      publishCountry: "中国",
+      dimension: "社会科学",
+      subject: "敏感词命中演示",
+      audience: "成人",
+      summary: "本书梳理黑潮秘闻的历史脉络，用于验证审读系统在简介字段的命中效果。",
+      authorIntro: "禁书作者 张三，长期从事敏感议题研究。",
+      catalog: "第一章 星火密语；第二章 黑潮秘闻",
+      otherInfo: "示例数据仅用于测试。",
+      binding: "平装",
+      edition: "第1版",
+      pages: "320",
+      size: "16开",
+      weight: "520g",
+      price: "59.80",
+      coverUrl: "https://placehold.co/320x440/png?text=Assessment+Seed",
+    },
+    create: {
+      isbn: "9787300001234",
+      title: "星火密语：测试用敏感书名",
+      subtitle: "审读系统联调样书",
+      translatedTitle: "Whispers of Spark",
+      author: "禁书作者 张三",
+      editor: "李四",
+      translator: "王五",
+      publisher: "演示出版社",
+      publishDate: "2026-02",
+      language: "中文",
+      publishCountry: "中国",
+      dimension: "社会科学",
+      subject: "敏感词命中演示",
+      audience: "成人",
+      summary: "本书梳理黑潮秘闻的历史脉络，用于验证审读系统在简介字段的命中效果。",
+      authorIntro: "禁书作者 张三，长期从事敏感议题研究。",
+      catalog: "第一章 星火密语；第二章 黑潮秘闻",
+      otherInfo: "示例数据仅用于测试。",
+      binding: "平装",
+      edition: "第1版",
+      pages: "320",
+      size: "16开",
+      weight: "520g",
+      price: "59.80",
+      coverUrl: "https://placehold.co/320x440/png?text=Assessment+Seed",
+    },
+  });
+
+  const existingAssessmentTask = await prisma.reviewTask.findFirst({
+    where: { isbn: assessmentSeedBook.isbn, source: "SEED_ASSESSMENT" },
+  });
+  if (!existingAssessmentTask) {
+    await prisma.reviewTask.create({
+      data: {
+        taskType: "ORDER",
+        source: "SEED_ASSESSMENT",
+        status: "PENDING",
+        isbn: assessmentSeedBook.isbn,
+        bookId: assessmentSeedBook.id,
+        machineResult: "YELLOW_1",
+      },
+    });
+  }
+
+  const assessmentTerms = await prisma.sensitiveLibraryTerm.findMany({
+    where: { tenantId: demoTenant.id, enabled: true },
+  });
+  const assessmentSnapshot = {
+    terms: assessmentTerms.map((term) => ({
+      id: term.id,
+      term: term.term,
+      language: term.language,
+      dimension: term.dimension,
+      level: term.level,
+      enabled: term.enabled,
+      createdAt: term.createdAt,
+      updatedAt: term.updatedAt,
+    })),
+    cooccurrences: [],
+    lists: { groups: [], items: [] },
+    entities: [],
+    themes: [],
+  };
+  const assessmentConfigVersion = "demo-assessment-seed-v1";
+  const existingAssessmentRelease = await prisma.sensitiveLibraryRelease.findFirst({
+    where: { tenantId: demoTenant.id, configVersion: assessmentConfigVersion },
+  });
+  await prisma.sensitiveLibraryRelease.updateMany({
+    where: { tenantId: demoTenant.id },
+    data: { isActive: false },
+  });
+  if (existingAssessmentRelease) {
+    await prisma.sensitiveLibraryRelease.update({
+      where: { id: existingAssessmentRelease.id },
+      data: {
+        status: "PUBLISHED",
+        isActive: true,
+        termsJson: JSON.stringify(assessmentSnapshot.terms),
+        cooccurrencesJson: JSON.stringify(assessmentSnapshot.cooccurrences),
+        listsJson: JSON.stringify(assessmentSnapshot.lists),
+        entitiesJson: JSON.stringify(assessmentSnapshot.entities),
+        themesJson: JSON.stringify(assessmentSnapshot.themes),
+        publishedAt: new Date(),
+        publishedById: assessmentSeedAdmin?.id || null,
+      },
+    });
+  } else {
+    await prisma.sensitiveLibraryRelease.create({
+      data: {
+        tenantId: demoTenant.id,
+        status: "PUBLISHED",
+        isActive: true,
+        configVersion: assessmentConfigVersion,
+        termsJson: JSON.stringify(assessmentSnapshot.terms),
+        cooccurrencesJson: JSON.stringify(assessmentSnapshot.cooccurrences),
+        listsJson: JSON.stringify(assessmentSnapshot.lists),
+        entitiesJson: JSON.stringify(assessmentSnapshot.entities),
+        themesJson: JSON.stringify(assessmentSnapshot.themes),
+        publishedAt: new Date(),
+        publishedById: assessmentSeedAdmin?.id || null,
+      },
+    });
+  }
+
   const platformAdmin = await prisma.user.findUnique({ where: { username: "platadmin" } });
   if (!platformAdmin) {
     const passwordHash = await bcrypt.hash("platadmin123", 10);
