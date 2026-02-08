@@ -3610,251 +3610,255 @@ export function NewReviewPage() {
               <div className="summary-note">更新时间：{latestEvidenceTime ? formatTokyoDateTime(latestEvidenceTime) : '—'}</div>
             </div>
 
-            <div className="evidence-toolbar">
-              <div className="tabs">
-                <button className={`tab ${evidenceTab === 'TEXT' ? 'active' : ''}`} onClick={() => setEvidenceTab('TEXT')}>
-                  文本证据（{textEvidenceCount}）
-                </button>
-                <button className={`tab ${evidenceTab === 'IMAGE' ? 'active' : ''}`} onClick={() => setEvidenceTab('IMAGE')}>
-                  图片证据（{imageEvidenceCount}）
-                </button>
-              </div>
-              <div className="evidence-actions">
-                <details className="evidence-add-menu">
-                  <summary className="btn btn-primary">+ 新增证据</summary>
-                  <div className="evidence-add-menu-list">
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        openEvidenceDrawer('TEXT')
-                        event.currentTarget.closest('details')?.removeAttribute('open')
-                      }}
-                    >
-                      新增文本证据
+            <div className="evidence-scroll">
+              <div className="evidence-scroll-header">
+                <div className="evidence-toolbar">
+                  <div className="tabs">
+                    <button className={`tab ${evidenceTab === 'TEXT' ? 'active' : ''}`} onClick={() => setEvidenceTab('TEXT')}>
+                      文本证据（{textEvidenceCount}）
                     </button>
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        openEvidenceDrawer('IMAGE')
-                        event.currentTarget.closest('details')?.removeAttribute('open')
-                      }}
-                    >
-                      新增图片证据
+                    <button className={`tab ${evidenceTab === 'IMAGE' ? 'active' : ''}`} onClick={() => setEvidenceTab('IMAGE')}>
+                      图片证据（{imageEvidenceCount}）
                     </button>
                   </div>
-                </details>
-                <button className="btn btn-ghost" type="button" onClick={() => setAuditOpen(true)}>
-                  查看操作记录
-                </button>
+                  <div className="evidence-actions">
+                    <details className="evidence-add-menu">
+                      <summary className="btn btn-primary">+ 新增证据</summary>
+                      <div className="evidence-add-menu-list">
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            openEvidenceDrawer('TEXT')
+                            event.currentTarget.closest('details')?.removeAttribute('open')
+                          }}
+                        >
+                          新增文本证据
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            openEvidenceDrawer('IMAGE')
+                            event.currentTarget.closest('details')?.removeAttribute('open')
+                          }}
+                        >
+                          新增图片证据
+                        </button>
+                      </div>
+                    </details>
+                    <button className="btn btn-ghost" type="button" onClick={() => setAuditOpen(true)}>
+                      查看操作记录
+                    </button>
+                  </div>
+                </div>
+
+                <div className="pill-list">
+                  {evidenceDimensions.map((dimension) => (
+                    <button
+                      key={dimension}
+                      className={`pill ${evidenceDimensionFilter === dimension ? 'active' : ''}`}
+                      onClick={() => setEvidenceDimensionFilter(dimension)}
+                    >
+                      {dimension}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
 
-            <div className="pill-list">
-              {evidenceDimensions.map((dimension) => (
-                <button
-                  key={dimension}
-                  className={`pill ${evidenceDimensionFilter === dimension ? 'active' : ''}`}
-                  onClick={() => setEvidenceDimensionFilter(dimension)}
-                >
-                  {dimension}
-                </button>
-              ))}
-            </div>
-
-            {evidenceTab === 'TEXT' ? (
-              <>
-                {riskErr && <div className="small page-error">{riskErr}</div>}
-                {filteredTextEvidence.length === 0 ? (
-                  <div className="small muted">暂无文本证据。</div>
-                ) : (
-                  <div className="evidence-card-list">
-                    {filteredTextEvidence.map((fact) => {
-                      const source = getEvidenceSource(fact)
-                      const isLead = source === 'MACHINE_LEAD'
-                      const isEditing = editingRiskId === fact.id
-                      const elementType = getEvidenceElementType(fact)
-                      const level = (fact.level as RiskFactLevel) || 'LOW'
-                      const dimension = getEvidenceCategory(fact)
-                      const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : 'UNKNOWN'
-                      const displayTime = formatTokyoDateTime(getEvidenceUpdatedAt(fact))
-                      const leadSnapshot = getLeadSnapshot(fact)
-                      const contextShort = leadSnapshot && typeof leadSnapshot.contextShort === 'string' ? leadSnapshot.contextShort : ''
-                      const note = getEvidenceNote(fact)
-                      const excerpt = contextShort || note
-                      const title = isLead ? `来自线索：${fact.termMain || '命中项'}` : fact.termMain || '未命名证据'
-                      const sourceLabel = isLead ? '线索导入' : '人工添加'
-                      return (
-                        <div key={fact.id} className={`evidence-card ${isLead ? 'is-lead' : ''}`}>
-                          {isEditing ? (
-                            <div className="evidence-edit">
-                              <div className="evidence-edit-row">
-                                <div className="evidence-edit-label">
-                                  <span>来源：</span>
-                                  <span className={`evidence-tag ${isLead ? 'tag-lead' : 'tag-manual'}`}>
-                                    {isLead ? EVIDENCE_SOURCE_LABELS.MACHINE_LEAD : EVIDENCE_SOURCE_LABELS.MANUAL}
-                                  </span>
-                                </div>
-                                {isLead && <div className="small muted">来源于机审线索（溯源只读）</div>}
-                                <div className="evidence-edit-label">
-                                  <span>要素：</span>
-                                  {isLead ? (
-                                    <span className="small">{fact.termMain || '未命名'}</span>
-                                  ) : (
-                                    <input
-                                      className="input"
-                                      value={editingRiskTerm}
-                                      onChange={(e) => setEditingRiskTerm(e.target.value)}
-                                      placeholder="要素"
-                                    />
-                                  )}
-                                </div>
-                              </div>
-                              <div className="evidence-edit-grid">
-                                <label>
-                                  <span>元素类别</span>
-                                  <select
-                                    className="select"
-                                    value={editingEvidenceElementType}
-                                    onChange={(e) => setEditingEvidenceElementType(e.target.value as EvidenceElementType)}
-                                  >
-                                    {EVIDENCE_ELEMENT_OPTIONS.map((option) => (
-                                      <option key={option} value={option}>{EVIDENCE_ELEMENT_LABELS[option]}</option>
-                                    ))}
-                                  </select>
-                                </label>
-                                <label>
-                                  <span>证据等级</span>
-                                  <select
-                                    className="select"
-                                    value={editingRiskLevel}
-                                    onChange={(e) => setEditingRiskLevel(e.target.value as RiskFactLevel)}
-                                  >
-                                    <option value="HIGH">高</option>
-                                    <option value="MEDIUM">中</option>
-                                    <option value="LOW">低</option>
-                                  </select>
-                                </label>
-                                <label>
-                                  <span>证据维度</span>
-                                  <input
-                                    className="input"
-                                    value={editingEvidenceCategory}
-                                    onChange={(e) => setEditingEvidenceCategory(e.target.value)}
-                                    list="evidence-dimension-options"
-                                    placeholder="例如：政治/历史"
-                                  />
-                                </label>
-                              </div>
-                              <label style={{ marginTop: 8 }}>
-                                <span>备注</span>
-                                <textarea
-                                  className="textarea"
-                                  rows={2}
-                                  value={editingRiskNote}
-                                  onChange={(e) => setEditingRiskNote(e.target.value)}
-                                  placeholder="可选"
-                                />
-                              </label>
-                              <div className="row" style={{ gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
-                                <button className="btn btn-secondary" type="button" onClick={cancelEditManualRisk}>取消</button>
-                                <button className="btn btn-primary" type="button" onClick={saveEditManualRisk} disabled={manualRiskLoading}>
-                                  保存
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <>
-                              <div className="evidence-card-header">
-                                <div>
-                                  <div className="evidence-card-title">{title}</div>
-                                  <div className="evidence-card-tags">
-                                    <span className="pill muted">{dimension}</span>
-                                    <span className="pill muted">{formatEvidenceElementType(elementType)}</span>
+              {evidenceTab === 'TEXT' ? (
+                <>
+                  {riskErr && <div className="small page-error">{riskErr}</div>}
+                  {filteredTextEvidence.length === 0 ? (
+                    <div className="small muted">暂无文本证据。</div>
+                  ) : (
+                    <div className="evidence-card-list">
+                      {filteredTextEvidence.map((fact) => {
+                        const source = getEvidenceSource(fact)
+                        const isLead = source === 'MACHINE_LEAD'
+                        const isEditing = editingRiskId === fact.id
+                        const elementType = getEvidenceElementType(fact)
+                        const level = (fact.level as RiskFactLevel) || 'LOW'
+                        const dimension = getEvidenceCategory(fact)
+                        const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : 'UNKNOWN'
+                        const displayTime = formatTokyoDateTime(getEvidenceUpdatedAt(fact))
+                        const leadSnapshot = getLeadSnapshot(fact)
+                        const contextShort = leadSnapshot && typeof leadSnapshot.contextShort === 'string' ? leadSnapshot.contextShort : ''
+                        const note = getEvidenceNote(fact)
+                        const excerpt = contextShort || note
+                        const title = isLead ? `来自线索：${fact.termMain || '命中项'}` : fact.termMain || '未命名证据'
+                        const sourceLabel = isLead ? '线索导入' : '人工添加'
+                        return (
+                          <div key={fact.id} className={`evidence-card ${isLead ? 'is-lead' : ''}`}>
+                            {isEditing ? (
+                              <div className="evidence-edit">
+                                <div className="evidence-edit-row">
+                                  <div className="evidence-edit-label">
+                                    <span>来源：</span>
+                                    <span className={`evidence-tag ${isLead ? 'tag-lead' : 'tag-manual'}`}>
+                                      {isLead ? EVIDENCE_SOURCE_LABELS.MACHINE_LEAD : EVIDENCE_SOURCE_LABELS.MANUAL}
+                                    </span>
+                                  </div>
+                                  {isLead && <div className="small muted">来源于机审线索（溯源只读）</div>}
+                                  <div className="evidence-edit-label">
+                                    <span>要素：</span>
+                                    {isLead ? (
+                                      <span className="small">{fact.termMain || '未命名'}</span>
+                                    ) : (
+                                      <input
+                                        className="input"
+                                        value={editingRiskTerm}
+                                        onChange={(e) => setEditingRiskTerm(e.target.value)}
+                                        placeholder="要素"
+                                      />
+                                    )}
                                   </div>
                                 </div>
-                                <span className={`badge level-${String(level).toLowerCase()}`}>{formatRiskLevel(level)}</span>
+                                <div className="evidence-edit-grid">
+                                  <label>
+                                    <span>元素类别</span>
+                                    <select
+                                      className="select"
+                                      value={editingEvidenceElementType}
+                                      onChange={(e) => setEditingEvidenceElementType(e.target.value as EvidenceElementType)}
+                                    >
+                                      {EVIDENCE_ELEMENT_OPTIONS.map((option) => (
+                                        <option key={option} value={option}>{EVIDENCE_ELEMENT_LABELS[option]}</option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                  <label>
+                                    <span>证据等级</span>
+                                    <select
+                                      className="select"
+                                      value={editingRiskLevel}
+                                      onChange={(e) => setEditingRiskLevel(e.target.value as RiskFactLevel)}
+                                    >
+                                      <option value="HIGH">高</option>
+                                      <option value="MEDIUM">中</option>
+                                      <option value="LOW">低</option>
+                                    </select>
+                                  </label>
+                                  <label>
+                                    <span>证据维度</span>
+                                    <input
+                                      className="input"
+                                      value={editingEvidenceCategory}
+                                      onChange={(e) => setEditingEvidenceCategory(e.target.value)}
+                                      list="evidence-dimension-options"
+                                      placeholder="例如：政治/历史"
+                                    />
+                                  </label>
+                                </div>
+                                <label style={{ marginTop: 8 }}>
+                                  <span>备注</span>
+                                  <textarea
+                                    className="textarea"
+                                    rows={2}
+                                    value={editingRiskNote}
+                                    onChange={(e) => setEditingRiskNote(e.target.value)}
+                                    placeholder="可选"
+                                  />
+                                </label>
+                                <div className="row" style={{ gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
+                                  <button className="btn btn-secondary" type="button" onClick={cancelEditManualRisk}>取消</button>
+                                  <button className="btn btn-primary" type="button" onClick={saveEditManualRisk} disabled={manualRiskLoading}>
+                                    保存
+                                  </button>
+                                </div>
                               </div>
-                              {excerpt && (
-                                <details className="evidence-card-excerpt">
-                                  <summary>查看证据正文</summary>
-                                  <div className="small">{excerpt}</div>
-                                </details>
-                              )}
-                              <div className="evidence-card-meta">
-                                <span>来源：{sourceLabel}</span>
-                                <span>添加人：{createdByLabel}</span>
-                                <span>添加时间：{displayTime}</span>
-                              </div>
-                              <div className="evidence-card-actions">
-                                <button className="btn btn-ghost" type="button" onClick={() => startEditManualRisk(fact)}>
-                                  编辑
-                                </button>
-                                <button className="btn btn-ghost" type="button" onClick={() => deleteManualRisk(fact)}>
-                                  删除
-                                </button>
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                {assetsErr && <div className="small page-error">{assetsErr}</div>}
-                {loadingAssets && <div className="small">加载中…</div>}
-                {filteredImageEvidenceItems.length === 0 ? (
-                  <div className="small muted">暂无图片证据。</div>
-                ) : (
-                  <div className="image-evidence-grid">
-                    {filteredImageEvidenceItems.map(({ fact, asset, dimension }) => {
-                      const imageUrl = resolveAssetUrl(getImageEvidenceUrl(fact, asset))
-                      const level = (fact.level as RiskFactLevel) || 'LOW'
-                      const displayName = asset ? roleTypeText(asset) : fact.termMain || '图片证据'
-                      const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : 'UNKNOWN'
-                      const imageType = getImageEvidenceType(fact)
-                      const assetTypeLabel = asset?.type ? (TYPE_LABEL[asset.type] || asset.type) : ''
-                      const isProtectedFile = (() => {
-                        if (!imageUrl || typeof window === 'undefined') return false
-                        const url = new URL(imageUrl, window.location.origin)
-                        return url.pathname.startsWith('/api/files/')
-                      })()
-                      return (
-                        <div key={fact.id} className="image-evidence-card">
-                          {asset && imageUrl ? (
-                            <button className="image-evidence-thumb" onClick={() => openViewer(asset)}>
-                              {isProtectedFile ? (
-                                <AuthenticatedImage src={imageUrl} alt={displayName} />
-                              ) : (
-                                <img src={imageUrl} alt={displayName} loading="lazy" />
-                              )}
-                            </button>
-                          ) : (
-                            <div className="image-evidence-thumb small muted">图片资源缺失</div>
-                          )}
-                          <span className={`badge level-${String(level).toLowerCase()} image-evidence-badge`}>{formatRiskLevel(level)}</span>
-                          <div className="image-evidence-meta">
-                            <span>{displayName}</span>
-                            <span className="small muted" title={`维度：${dimension}`}>维度：{dimension}</span>
-                            <span className="small muted">位置特征：{imageType}</span>
-                            {assetTypeLabel && <span className="small muted">资产类型：{assetTypeLabel}</span>}
-                            <span className="small muted">添加人：{createdByLabel}</span>
-                            <span className="small muted">{formatTokyoDateTime(getEvidenceUpdatedAt(fact))}</span>
+                            ) : (
+                              <>
+                                <div className="evidence-card-header">
+                                  <div>
+                                    <div className="evidence-card-title">{title}</div>
+                                    <div className="evidence-card-tags">
+                                      <span className="pill muted">{dimension}</span>
+                                      <span className="pill muted">{formatEvidenceElementType(elementType)}</span>
+                                    </div>
+                                  </div>
+                                  <span className={`badge level-${String(level).toLowerCase()}`}>{formatRiskLevel(level)}</span>
+                                </div>
+                                {excerpt && (
+                                  <details className="evidence-card-excerpt">
+                                    <summary>查看证据正文</summary>
+                                    <div className="small">{excerpt}</div>
+                                  </details>
+                                )}
+                                <div className="evidence-card-meta">
+                                  <span>来源：{sourceLabel}</span>
+                                  <span>添加人：{createdByLabel}</span>
+                                  <span>添加时间：{displayTime}</span>
+                                </div>
+                                <div className="evidence-card-actions">
+                                  <button className="btn btn-ghost" type="button" onClick={() => startEditManualRisk(fact)}>
+                                    编辑
+                                  </button>
+                                  <button className="btn btn-ghost" type="button" onClick={() => deleteManualRisk(fact)}>
+                                    删除
+                                  </button>
+                                </div>
+                              </>
+                            )}
                           </div>
-                          <div className="image-evidence-actions">
-                            <button className="btn btn-ghost" type="button" disabled={Boolean(decisionDisabledReason)} onClick={() => deleteImageEvidenceFact(fact)}>
-                              删除
-                            </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  {assetsErr && <div className="small page-error">{assetsErr}</div>}
+                  {loadingAssets && <div className="small">加载中…</div>}
+                  {filteredImageEvidenceItems.length === 0 ? (
+                    <div className="small muted">暂无图片证据。</div>
+                  ) : (
+                    <div className="image-evidence-grid">
+                      {filteredImageEvidenceItems.map(({ fact, asset, dimension }) => {
+                        const imageUrl = resolveAssetUrl(getImageEvidenceUrl(fact, asset))
+                        const level = (fact.level as RiskFactLevel) || 'LOW'
+                        const displayName = asset ? roleTypeText(asset) : fact.termMain || '图片证据'
+                        const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : 'UNKNOWN'
+                        const imageType = getImageEvidenceType(fact)
+                        const assetTypeLabel = asset?.type ? (TYPE_LABEL[asset.type] || asset.type) : ''
+                        const isProtectedFile = (() => {
+                          if (!imageUrl || typeof window === 'undefined') return false
+                          const url = new URL(imageUrl, window.location.origin)
+                          return url.pathname.startsWith('/api/files/')
+                        })()
+                        return (
+                          <div key={fact.id} className="image-evidence-card">
+                            {asset && imageUrl ? (
+                              <button className="image-evidence-thumb" onClick={() => openViewer(asset)}>
+                                {isProtectedFile ? (
+                                  <AuthenticatedImage src={imageUrl} alt={displayName} />
+                                ) : (
+                                  <img src={imageUrl} alt={displayName} loading="lazy" />
+                                )}
+                              </button>
+                            ) : (
+                              <div className="image-evidence-thumb small muted">图片资源缺失</div>
+                            )}
+                            <span className={`badge level-${String(level).toLowerCase()} image-evidence-badge`}>{formatRiskLevel(level)}</span>
+                            <div className="image-evidence-meta">
+                              <span>{displayName}</span>
+                              <span className="small muted" title={`维度：${dimension}`}>维度：{dimension}</span>
+                              <span className="small muted">位置特征：{imageType}</span>
+                              {assetTypeLabel && <span className="small muted">资产类型：{assetTypeLabel}</span>}
+                              <span className="small muted">添加人：{createdByLabel}</span>
+                              <span className="small muted">{formatTokyoDateTime(getEvidenceUpdatedAt(fact))}</span>
+                            </div>
+                            <div className="image-evidence-actions">
+                              <button className="btn btn-ghost" type="button" disabled={Boolean(decisionDisabledReason)} onClick={() => deleteImageEvidenceFact(fact)}>
+                                删除
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </>
-            )}
+                        )
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </section>
         </div>
 

@@ -240,6 +240,9 @@ tr:hover td{background:#F7F8FA}
 .assessment-main{display:flex;flex-direction:column;gap:16px}
 .assessment-decision{position:sticky;top:20px;align-self:flex-start}
 @media (max-width: 1200px){.assessment-grid{grid-template-columns:1fr}.assessment-decision{position:static}}
+.evidence-scroll{max-height:calc(100vh - 260px);overflow:auto} /* 260px accounts for summary + spacing; adjust if layout changes */
+.evidence-scroll-header{position:sticky;top:0;z-index:1;background:#fff;padding-top:4px}
+@media (max-width: 1200px){.evidence-scroll{max-height:none;overflow:visible}.evidence-scroll-header{position:static}}
 .leads-summary{display:flex;flex-direction:column;gap:6px}
 .leads-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center;margin-bottom:8px}
 .pill-list{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
