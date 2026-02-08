@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode.react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { apiDelete, apiGet, apiGetBlob, apiPatch, apiPost, apiPut, apiUpload } from '../../../api/client'
+import { getStoredUser, type AuthUser } from '../../../utils/auth'
 import { useEntitlements } from '../../../hooks/useEntitlements'
 import type {
   AssetAnnotation,
@@ -147,6 +148,15 @@ type EvidenceAuditEntry = {
   extra?: string
 }
 
+type SecureImageMode = 'thumb' | 'viewer'
+
+type SecureImageProps = {
+  src: string
+  alt: string
+  className?: string
+  mode?: SecureImageMode
+}
+
 type AuthenticatedImageProps = {
   src: string
   alt: string
@@ -158,8 +168,8 @@ const authImageCache = new Map<string, { objectUrl: string; count: number }>()
 
 const ROLE_LABEL: Record<BookAssetRole, string> = {
   METADATA: '元数据',
-  CONTENT: '内容证据',
-  EVIDENCE: '现场证据',
+  CONTENT: '图片证据',
+  EVIDENCE: '补充图片',
 }
 
 const TYPE_LABEL: Record<BookAssetType, string> = {
@@ -544,6 +554,14 @@ function getImageEvidenceType(fact: RiskFact) {
   return '未填写'
 }
 
+function resolveCreatedByLabel(fact: RiskFact, currentUser: AuthUser | null) {
+  if (fact.createdBy == null) return 'UNKNOWN'
+  if (currentUser?.id != null && Number(currentUser.id) === Number(fact.createdBy)) {
+    return currentUser.displayName || currentUser.username || `用户#${fact.createdBy}`
+  }
+  return `用户#${fact.createdBy}`
+}
+
 function getImageEvidenceUrl(fact: RiskFact, asset?: BookAsset | null) {
   // Trace fields: asset.url / asset.storageKey + evidenceJson.url / evidenceJson.storageKey
   if (asset?.url) return asset.url
@@ -551,6 +569,20 @@ function getImageEvidenceUrl(fact: RiskFact, asset?: BookAsset | null) {
   const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
   const raw = evidence?.url ?? evidence?.storageKey
   return typeof raw === 'string' ? raw : ''
+}
+
+function isProtectedFileUrl(url: string) {
+  if (!url || typeof window === 'undefined') return false
+  const parsed = new URL(url, window.location.origin)
+  return parsed.pathname.startsWith('/api/files/')
+}
+
+function SecureImage({ src, alt, className, mode = 'thumb' }: SecureImageProps) {
+  const targetClass = className || (mode === 'thumb' ? 'secure-image-thumb' : 'secure-image-viewer')
+  if (isProtectedFileUrl(src)) {
+    return <AuthenticatedImage src={src} alt={alt} className={targetClass} />
+  }
+  return <img className={targetClass} src={src} alt={alt} loading="lazy" />
 }
 
 function AuthenticatedImage({ src, alt, className, onError }: AuthenticatedImageProps) {
@@ -610,11 +642,11 @@ function AuthenticatedImage({ src, alt, className, onError }: AuthenticatedImage
   }, [onError, src])
 
   if (error) {
-    return <div className={`image-evidence-thumb small muted ${className || ''}`.trim()}>{error}</div>
+    return <div className={`secure-image-placeholder small muted ${className || ''}`.trim()}>{error}</div>
   }
 
   if (!objectUrl) {
-    return <div className={`image-evidence-thumb small muted ${className || ''}`.trim()}>加载中…</div>
+    return <div className={`secure-image-placeholder small muted ${className || ''}`.trim()}>加载中…</div>
   }
 
   return <img className={className} src={objectUrl} alt={alt} loading="lazy" />
@@ -860,6 +892,9 @@ type UploadPanelProps = {
   fixedRole?: BookAssetRole
   hideRoleSelect?: boolean
   allowCoverUpload?: boolean
+  fixedType?: BookAssetType
+  hideTypeSelect?: boolean
+  roleLabelOverride?: string
 }
 
 function UploadPanel({
@@ -872,6 +907,9 @@ function UploadPanel({
   fixedRole,
   hideRoleSelect = false,
   allowCoverUpload = true,
+  fixedType,
+  hideTypeSelect = false,
+  roleLabelOverride,
 }: UploadPanelProps) {
   const [session, setSession] = useState<UploadSessionResp | null>(null)
   const [sessionErr, setSessionErr] = useState<string | null>(null)
@@ -911,7 +949,8 @@ function UploadPanel({
       const attachment = await apiUpload<{ url: string }>(`/api/upload-sessions/${currentSession.sessionId}/files-multipart`, form)
       const effectiveRole = fixedRole ?? role
       const payloadRole: BookAssetRole = actionType === 'cover' ? 'METADATA' : effectiveRole
-      const payloadType: BookAssetType = actionType === 'cover' ? 'COVER' : type
+      const effectiveType = fixedType ?? type
+      const payloadType: BookAssetType = actionType === 'cover' ? 'COVER' : effectiveType
       const resp = await apiPost<{ asset: BookAsset }>(`/api/books/${bookId}/assets`, {
         taskId,
         role: payloadRole,
@@ -927,7 +966,7 @@ function UploadPanel({
     } finally {
       setUploading(false)
     }
-  }, [allowCoverUpload, bookId, ensureSession, fixedRole, isDisabled, onUploaded, role, taskId, type])
+  }, [allowCoverUpload, bookId, ensureSession, fixedRole, fixedType, isDisabled, onUploaded, role, taskId, type])
 
   const openQrModal = useCallback(async () => {
     if (isDisabled) return
@@ -957,21 +996,23 @@ function UploadPanel({
           <label className="asset-upload-field">
             <span>用途</span>
             <select value={role} disabled={isDisabled} onChange={(e) => setRole(e.target.value as BookAssetRole)}>
-              <option value="CONTENT">内容证据</option>
-              <option value="EVIDENCE">现场证据</option>
+              <option value="CONTENT">图片证据</option>
+              <option value="EVIDENCE">补充图片</option>
             </select>
           </label>
         )}
-        <label className="asset-upload-field">
-          <span>类型</span>
-          <select value={type} disabled={isDisabled} onChange={(e) => setType(e.target.value as BookAssetType)}>
-            {CONTENT_TYPES.map((option) => (
-              <option key={option} value={option}>
-                {TYPE_LABEL[option]}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!hideTypeSelect && (
+          <label className="asset-upload-field">
+            <span>类型</span>
+            <select value={type} disabled={isDisabled} onChange={(e) => setType(e.target.value as BookAssetType)}>
+              {CONTENT_TYPES.map((option) => (
+                <option key={option} value={option}>
+                  {TYPE_LABEL[option]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {session && (
           <div className="asset-upload-session small">会话有效期至：{new Date(session.expireAt).toLocaleString()}</div>
         )}
@@ -981,13 +1022,16 @@ function UploadPanel({
       {qrOpen && session && (
         (() => {
           const effectiveRole = fixedRole ?? role
+          const effectiveType = fixedType ?? type
+          const titleLabel = roleLabelOverride || ROLE_LABEL[effectiveRole]
           return (
         <QrUploadModal
           session={session}
           taskId={taskId}
           bookId={bookId}
           role={effectiveRole}
-          type={type}
+          type={effectiveType}
+          roleLabel={titleLabel}
           existingAssetUrls={existingAssetUrls}
           onClose={() => setQrOpen(false)}
           onUploaded={onUploaded}
@@ -1005,12 +1049,13 @@ type QrUploadModalProps = {
   bookId: string
   role: BookAssetRole
   type: BookAssetType
+  roleLabel?: string
   existingAssetUrls?: string[]
   onClose: () => void
   onUploaded: () => Promise<void> | void
 }
 
-function QrUploadModal({ session, taskId, bookId, role, type, existingAssetUrls = [], onClose, onUploaded }: QrUploadModalProps) {
+function QrUploadModal({ session, taskId, bookId, role, type, roleLabel, existingAssetUrls = [], onClose, onUploaded }: QrUploadModalProps) {
   const [files, setFiles] = useState<{ id: number; url: string }[]>([])
   const processedIdsRef = useRef<Set<number>>(new Set())
   const existingUrlsRef = useRef<Set<string>>(new Set(existingAssetUrls))
@@ -1062,7 +1107,7 @@ function QrUploadModal({ session, taskId, bookId, role, type, existingAssetUrls 
     <div className="modal-backdrop" role="dialog" aria-modal="true">
       <div className="modal-card">
         <div className="modal-header">
-          <div className="modal-title">扫码上传（{ROLE_LABEL[role]} / {TYPE_LABEL[type]}）</div>
+          <div className="modal-title">扫码上传（{roleLabel || ROLE_LABEL[role]} / {TYPE_LABEL[type]}）</div>
           <button className="btn btn-ghost" onClick={onClose}>
             关闭
           </button>
@@ -1076,7 +1121,7 @@ function QrUploadModal({ session, taskId, bookId, role, type, existingAssetUrls 
             <div className="small">已收到 {files.length} 张图片，系统会自动入库。</div>
             <div className="qr-file-list">
               {files.map((file) => (
-                <img key={file.id} src={resolveAssetUrl(file.url)} alt="扫码上传" />
+                <SecureImage key={file.id} src={resolveAssetUrl(file.url)} alt="扫码上传" className="qr-file-thumb" mode="thumb" />
               ))}
             </div>
           </div>
@@ -1106,14 +1151,15 @@ type AssetCardProps = {
 
 function AssetCard({ asset, isMock, onOpen }: AssetCardProps) {
   const annotationCount = asset.annotations?.length ?? 0
+  const assetTitle = '图片证据'
   return (
     <button className={`asset-card ${isMock ? 'is-mock' : ''}`} onClick={() => onOpen(asset, isMock)}>
       <div className="asset-card-thumb">
-        <img src={resolveAssetUrl(asset.url)} alt={roleTypeText(asset)} />
+        <SecureImage src={resolveAssetUrl(asset.url)} alt={assetTitle} className="asset-card-thumb-image" mode="thumb" />
       </div>
       <div className="asset-card-meta">
         <div className="asset-card-title">
-          <span>{roleTypeText(asset)}</span>
+          <span>{assetTitle}</span>
           {isMock && <span className="badge badge-muted">Mock Data</span>}
         </div>
         <div className="asset-card-sub">
@@ -1143,31 +1189,21 @@ function AssetsPanel({ assets, mockAssets, onOpen }: AssetsPanelProps) {
     })
     return map
   }, [assets])
+  const combinedAssets = useMemo(() => [...grouped.CONTENT, ...grouped.EVIDENCE], [grouped])
 
   return (
     <div className="assets-panel">
       <div className="assets-panel-section">
-        <div className="assets-panel-title">内容证据</div>
+        <div className="assets-panel-title">图片证据</div>
         <div className="assets-panel-grid">
-          {grouped.CONTENT.map((asset) => (
+          {combinedAssets.map((asset) => (
             <AssetCard key={asset.id} asset={asset} onOpen={onOpen} />
           ))}
-          {grouped.CONTENT.length === 0 && mockAssets.map((asset) => (
+          {combinedAssets.length === 0 && mockAssets.map((asset) => (
             <AssetCard key={asset.id} asset={asset} isMock onOpen={onOpen} />
           ))}
-        </div>
-      </div>
-      <div className="assets-panel-section">
-        <div className="assets-panel-title">现场证据</div>
-        <div className="assets-panel-grid">
-          {grouped.EVIDENCE.map((asset) => (
-            <AssetCard key={asset.id} asset={asset} onOpen={onOpen} />
-          ))}
-          {grouped.EVIDENCE.length === 0 && mockAssets.map((asset) => (
-            <AssetCard key={`mock-${asset.id}`} asset={asset} isMock onOpen={onOpen} />
-          ))}
-          {grouped.EVIDENCE.length === 0 && mockAssets.length === 0 && assets.length === 0 && (
-            <div className="small">暂无现场证据</div>
+          {combinedAssets.length === 0 && mockAssets.length === 0 && assets.length === 0 && (
+            <div className="small">暂无图片证据</div>
           )}
         </div>
       </div>
@@ -1275,7 +1311,7 @@ function AnnotationCanvas({ asset, annotations, onCreate, disabledReason }: Anno
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
       >
-        <img className="annotation-image" src={resolveAssetUrl(asset.url)} alt={roleTypeText(asset)} />
+        <SecureImage className="annotation-image" src={resolveAssetUrl(asset.url)} alt={TYPE_LABEL[asset.type] || asset.type || '图片证据'} mode="viewer" />
         {annotations.map((annotation) => (
           <div
             key={annotation.id}
@@ -1402,7 +1438,7 @@ function AssetViewerModal({ state, onClose, onChanged, disabledReason }: AssetVi
     <div className="modal-backdrop" role="dialog" aria-modal="true">
       <div className="modal-card modal-card-large">
         <div className="modal-header">
-          <div className="modal-title">{roleTypeText(asset)}</div>
+          <div className="modal-title">{TYPE_LABEL[asset.type] || asset.type || '图片证据'}</div>
           <div className="modal-actions">
             <button className="btn btn-secondary" disabled={Boolean(isMock) || isDisabled} title={effectiveDisabledReason || ''} onClick={() => runRecognition('OCR')}>
               运行 OCR
@@ -1502,9 +1538,23 @@ type TextClampBlockProps = {
 function TextClampBlock({ label, value }: TextClampBlockProps) {
   const [expanded, setExpanded] = useState(false)
   const displayValue = value || '—'
+  const hasValue = Boolean(value)
   return (
     <div className="metadata-text-block">
-      <div className="meta-label">{label}</div>
+      <div className="meta-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <span className="meta-label">{label}</span>
+        {hasValue && (
+          <button
+            className="btn btn-ghost"
+            type="button"
+            aria-label={expanded ? `收起${label}` : `展开${label}`}
+            style={{ padding: '2px 6px', lineHeight: 1 }}
+            onClick={() => setExpanded((prev) => !prev)}
+          >
+            {expanded ? '▾' : '▸'}
+          </button>
+        )}
+      </div>
       <div
         className="meta-value"
         style={{
@@ -1517,16 +1567,6 @@ function TextClampBlock({ label, value }: TextClampBlockProps) {
       >
         {displayValue}
       </div>
-      {value && (
-        <button
-          className="btn btn-ghost"
-          type="button"
-          style={{ paddingLeft: 0 }}
-          onClick={() => setExpanded((prev) => !prev)}
-        >
-          {expanded ? '收起' : '展开'}
-        </button>
-      )}
     </div>
   )
 }
@@ -2185,6 +2225,7 @@ export function NewReviewPage() {
   const taskId = Number(rawTaskId)
   const entitlements = useEntitlements()
   const [task, setTask] = useState<TaskItem | null>(null)
+  const currentUser = useMemo(() => getStoredUser(), [])
   const [taskErr, setTaskErr] = useState<string | null>(null)
   const [scanHits, setScanHits] = useState<ScanHit[]>([])
   const [scanConfigVersion, setScanConfigVersion] = useState<string | null>(null)
@@ -2319,8 +2360,7 @@ export function NewReviewPage() {
 
   const logAudit = useCallback(
     (action: EvidenceAuditEntry['action'], scope: EvidenceAuditEntry['scope'], targetId: string, summary: string, extra?: string) => {
-      // TODO(audit): replace UNKNOWN_USER with authenticated user info from auth context.
-      const actor = 'UNKNOWN_USER'
+      const actor = currentUser?.displayName || currentUser?.username || (currentUser?.id ? `用户#${currentUser.id}` : 'UNKNOWN_USER')
       const entry: EvidenceAuditEntry = {
         id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
         action,
@@ -2333,7 +2373,7 @@ export function NewReviewPage() {
       }
       setAuditTrail((prev) => [entry, ...prev])
     },
-    [task?.lockedBy],
+    [currentUser],
   )
 
   useEffect(() => {
@@ -3405,7 +3445,7 @@ export function NewReviewPage() {
       await apiPost(`/api/books/${bookId}/risk-facts`, {
         taskId,
         type: 'IMAGE',
-        termMain: roleTypeText(asset),
+        termMain: TYPE_LABEL[asset.type] || '图片证据',
         dimension: imageEvidenceDimension,
         level: 'LOW',
         assetId: asset.id,
@@ -3605,9 +3645,11 @@ export function NewReviewPage() {
           <section className="review-section evidence-section">
             <div className="section-title">证据</div>
             <div className="evidence-summary softPanel">
-              <div className="summary-main">共 {textEvidenceCount + imageEvidenceCount} 条</div>
+              <div className="evidence-summary-row">
+                <div className="summary-main">共 {textEvidenceCount + imageEvidenceCount} 条</div>
+                <div className="summary-time">更新时间：{latestEvidenceTime ? formatTokyoDateTime(latestEvidenceTime) : '—'}</div>
+              </div>
               <div className="summary-sub">证据风险等级分布：高 {evidenceRiskStats.HIGH} · 中 {evidenceRiskStats.MEDIUM} · 低 {evidenceRiskStats.LOW}</div>
-              <div className="summary-note">更新时间：{latestEvidenceTime ? formatTokyoDateTime(latestEvidenceTime) : '—'}</div>
             </div>
 
             <div className="evidence-scroll">
@@ -3678,7 +3720,7 @@ export function NewReviewPage() {
                         const elementType = getEvidenceElementType(fact)
                         const level = (fact.level as RiskFactLevel) || 'LOW'
                         const dimension = getEvidenceCategory(fact)
-                        const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : 'UNKNOWN'
+                        const createdByLabel = resolveCreatedByLabel(fact, currentUser)
                         const displayTime = formatTokyoDateTime(getEvidenceUpdatedAt(fact))
                         const leadSnapshot = getLeadSnapshot(fact)
                         const contextShort = leadSnapshot && typeof leadSnapshot.contextShort === 'string' ? leadSnapshot.contextShort : ''
@@ -3687,7 +3729,7 @@ export function NewReviewPage() {
                         const title = isLead ? `来自线索：${fact.termMain || '命中项'}` : fact.termMain || '未命名证据'
                         const sourceLabel = isLead ? '线索导入' : '人工添加'
                         return (
-                          <div key={fact.id} className={`evidence-card ${isLead ? 'is-lead' : ''}`}>
+                          <div key={fact.id} className={`evidence-card ${isLead ? 'is-lead' : ''}`} title={`更新时间：${displayTime}`}>
                             {isEditing ? (
                               <div className="evidence-edit">
                                 <div className="evidence-edit-row">
@@ -3786,7 +3828,6 @@ export function NewReviewPage() {
                                 <div className="evidence-card-meta">
                                   <span>来源：{sourceLabel}</span>
                                   <span>添加人：{createdByLabel}</span>
-                                  <span>添加时间：{displayTime}</span>
                                 </div>
                                 <div className="evidence-card-actions">
                                   <button className="btn btn-ghost" type="button" onClick={() => startEditManualRisk(fact)}>
@@ -3815,24 +3856,15 @@ export function NewReviewPage() {
                       {filteredImageEvidenceItems.map(({ fact, asset, dimension }) => {
                         const imageUrl = resolveAssetUrl(getImageEvidenceUrl(fact, asset))
                         const level = (fact.level as RiskFactLevel) || 'LOW'
-                        const displayName = asset ? roleTypeText(asset) : fact.termMain || '图片证据'
-                        const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : 'UNKNOWN'
+                        const displayName = '图片证据'
+                        const createdByLabel = resolveCreatedByLabel(fact, currentUser)
                         const imageType = getImageEvidenceType(fact)
-                        const assetTypeLabel = asset?.type ? (TYPE_LABEL[asset.type] || asset.type) : ''
-                        const isProtectedFile = (() => {
-                          if (!imageUrl || typeof window === 'undefined') return false
-                          const url = new URL(imageUrl, window.location.origin)
-                          return url.pathname.startsWith('/api/files/')
-                        })()
+                        const updatedTime = formatTokyoDateTime(getEvidenceUpdatedAt(fact))
                         return (
-                          <div key={fact.id} className="image-evidence-card">
+                          <div key={fact.id} className="image-evidence-card" title={`更新时间：${updatedTime}`}>
                             {asset && imageUrl ? (
                               <button className="image-evidence-thumb" onClick={() => openViewer(asset)}>
-                                {isProtectedFile ? (
-                                  <AuthenticatedImage src={imageUrl} alt={displayName} />
-                                ) : (
-                                  <img src={imageUrl} alt={displayName} loading="lazy" />
-                                )}
+                                <SecureImage src={imageUrl} alt={displayName} className="image-evidence-thumb-image" mode="thumb" />
                               </button>
                             ) : (
                               <div className="image-evidence-thumb small muted">图片资源缺失</div>
@@ -3842,9 +3874,7 @@ export function NewReviewPage() {
                               <span>{displayName}</span>
                               <span className="small muted" title={`维度：${dimension}`}>维度：{dimension}</span>
                               <span className="small muted">位置特征：{imageType}</span>
-                              {assetTypeLabel && <span className="small muted">资产类型：{assetTypeLabel}</span>}
                               <span className="small muted">添加人：{createdByLabel}</span>
-                              <span className="small muted">{formatTokyoDateTime(getEvidenceUpdatedAt(fact))}</span>
                             </div>
                             <div className="image-evidence-actions">
                               <button className="btn btn-ghost" type="button" disabled={Boolean(decisionDisabledReason)} onClick={() => deleteImageEvidenceFact(fact)}>
@@ -4139,6 +4169,9 @@ export function NewReviewPage() {
                       fixedRole="EVIDENCE"
                       hideRoleSelect
                       allowCoverUpload={false}
+                      fixedType="OTHER"
+                      hideTypeSelect
+                      roleLabelOverride="图片证据"
                     />
                   )}
                   {assetsErr && <div className="small page-error">{assetsErr}</div>}
