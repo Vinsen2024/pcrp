@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "nodemon src/index.js",
-    "start": "node src/index.js",
+    "start": "./prisma/init-db.sh && node src/index.js",
     "build": "echo \"server is JS (no build step)\"",
     "postinstall": "npx prisma@5.22.0 generate --schema ./prisma/schema.prisma",
     "prisma:generate": "npx prisma@5.22.0 generate --schema ./prisma/schema.prisma",
