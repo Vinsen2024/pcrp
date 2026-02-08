@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode.react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiUpload } from '../../../api/client'
+import { apiDelete, apiGet, apiGetBlob, apiPatch, apiPost, apiPut, apiUpload } from '../../../api/client'
 import { useEntitlements } from '../../../hooks/useEntitlements'
 import type {
   AssetAnnotation,
@@ -146,6 +146,15 @@ type EvidenceAuditEntry = {
   createdAt: string
   extra?: string
 }
+
+type AuthenticatedImageProps = {
+  src: string
+  alt: string
+  className?: string
+  onError?: () => void
+}
+
+const authImageCache = new Map<string, { objectUrl: string; count: number }>()
 
 const ROLE_LABEL: Record<BookAssetRole, string> = {
   METADATA: '元数据',
@@ -523,6 +532,64 @@ function getImageEvidenceUrl(fact: RiskFact, asset?: BookAsset | null) {
   const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
   const raw = evidence?.url ?? evidence?.storageKey
   return typeof raw === 'string' ? raw : ''
+}
+
+function AuthenticatedImage({ src, alt, className, onError }: AuthenticatedImageProps) {
+  const [objectUrl, setObjectUrl] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!src) return undefined
+    setError(null)
+    const cached = authImageCache.get(src)
+    if (cached) {
+      cached.count += 1
+      setObjectUrl(cached.objectUrl)
+      return () => {
+        cached.count -= 1
+        if (cached.count <= 0) {
+          URL.revokeObjectURL(cached.objectUrl)
+          authImageCache.delete(src)
+        }
+      }
+    }
+
+    let active = true
+    apiGetBlob(src)
+      .then((blob) => {
+        if (!active) return
+        const nextUrl = URL.createObjectURL(blob)
+        authImageCache.set(src, { objectUrl: nextUrl, count: 1 })
+        setObjectUrl(nextUrl)
+      })
+      .catch((err) => {
+        if (!active) return
+        setError(err instanceof Error ? err.message : '无权限/请登录')
+        onError?.()
+      })
+
+    return () => {
+      active = false
+      const cachedNext = authImageCache.get(src)
+      if (cachedNext) {
+        cachedNext.count -= 1
+        if (cachedNext.count <= 0) {
+          URL.revokeObjectURL(cachedNext.objectUrl)
+          authImageCache.delete(src)
+        }
+      }
+    }
+  }, [onError, src])
+
+  if (error) {
+    return <div className={`image-evidence-thumb small muted ${className || ''}`.trim()}>无权限/请登录</div>
+  }
+
+  if (!objectUrl) {
+    return <div className={`image-evidence-thumb small muted ${className || ''}`.trim()}>加载中…</div>
+  }
+
+  return <img className={className} src={objectUrl} alt={alt} loading="lazy" />
 }
 
 function buildManualLocationJson(taskId: number, bookId: string) {
@@ -3683,11 +3750,16 @@ export function NewReviewPage() {
                       const level = (fact.level as RiskFactLevel) || 'LOW'
                       const displayName = asset ? roleTypeText(asset) : fact.termMain || '图片证据'
                       const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : ''
+                      const isProtectedFile = imageUrl.includes('/api/files/')
                       return (
                         <div key={fact.id} className="image-evidence-card">
                           {asset && imageUrl ? (
                             <button className="image-evidence-thumb" onClick={() => openViewer(asset)}>
-                              <img src={imageUrl} alt={displayName} loading="lazy" />
+                              {isProtectedFile ? (
+                                <AuthenticatedImage src={imageUrl} alt={displayName} />
+                              ) : (
+                                <img src={imageUrl} alt={displayName} loading="lazy" />
+                              )}
                             </button>
                           ) : (
                             <div className="image-evidence-thumb small muted">图片资源缺失</div>

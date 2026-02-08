@@ -135,6 +135,21 @@ export async function apiGet<T>(url: string): Promise<T> {
   return jsonRequest<T>(url)
 }
 
+export async function apiGetBlob(url: string): Promise<Blob> {
+  const res = await rawRequest(url)
+  if (res.status === 401 || res.status === 403) {
+    const payload = await parseResponseBody(res)
+    throw new Error(handleAuthStatus(res.status, payload))
+  }
+  if (!res.ok) {
+    const payload = await parseResponseBody(res)
+    const message = getPayloadMessage(payload, `HTTP ${res.status}`)
+    notifyError(message)
+    throw new Error(message)
+  }
+  return res.blob()
+}
+
 export async function apiPost<T>(url: string, body: unknown): Promise<T> {
   return jsonRequest<T>(url, {
     method: 'POST',
