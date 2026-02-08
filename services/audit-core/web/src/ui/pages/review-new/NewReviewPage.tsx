@@ -2487,10 +2487,6 @@ export function NewReviewPage() {
     return times.sort().slice(-1)[0]
   }, [imageEvidenceAssets, textEvidence])
   const latestActionTime = latestEvidenceTime || task?.latestRecord?.createdAt || task?.autoApprovedDecision?.decidedAt || null
-  const leadCount = leadStats.total
-  const textEvidenceCount = textEvidence.length
-  const imageEvidenceCount = imageEvidenceAssets.length
-  const latestActionLabel = latestActionTime ? `最近操作：${formatTokyoDateTime(latestActionTime)}` : ''
   const bookRecord = useMemo(() => (task?.book ? (task.book as Record<string, unknown>) : {}), [task?.book])
   const titleText = useMemo(() => formatBookTitle(bookRecord), [bookRecord])
   const authorText = useMemo(() => getBookValue(bookRecord, ['author', 'authors']), [bookRecord])
@@ -2668,6 +2664,10 @@ export function NewReviewPage() {
     })
     return counts
   }, [leadCards])
+  const leadCount = leadStats.total
+  const textEvidenceCount = textEvidence.length
+  const imageEvidenceCount = imageEvidenceAssets.length
+  const latestActionLabel = latestActionTime ? `最近操作：${formatTokyoDateTime(latestActionTime)}` : ''
 
   const filteredLeadCards = useMemo(() => {
     const base = leadCards.filter((item) => item.status !== 'DEPRECATED')
