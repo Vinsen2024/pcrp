@@ -503,6 +503,7 @@ function getEvidenceUpdatedAt(fact: RiskFact) {
 function getImageEvidenceAssetId(fact: RiskFact) {
   const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
   const location = fact.locationJson as Record<string, unknown> | null | undefined
+  // Trace fields: fact.id/fact.type + evidenceJson.assetId + locationJson.assetId
   const rawAssetId = evidence?.assetId ?? location?.assetId
   if (typeof rawAssetId === 'string' || typeof rawAssetId === 'number') return String(rawAssetId)
   return null
@@ -516,7 +517,9 @@ function getImageEvidenceCategory(fact: RiskFact, asset?: BookAsset | null) {
 }
 
 function getImageEvidenceUrl(fact: RiskFact, asset?: BookAsset | null) {
+  // Trace fields: asset.url / asset.storageKey + evidenceJson.url / evidenceJson.storageKey
   if (asset?.url) return asset.url
+  if (asset?.storageKey) return asset.storageKey
   const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
   const raw = evidence?.url ?? evidence?.storageKey
   return typeof raw === 'string' ? raw : ''
@@ -2489,6 +2492,7 @@ export function NewReviewPage() {
     const assetMap = new Map<string, BookAsset>()
     assets.forEach((asset) => assetMap.set(String(asset.id), asset))
     return imageEvidenceFacts.map((fact) => {
+      // Trace fields: fact.id/fact.type + evidenceJson.assetId/url/storageKey; join -> asset.id/url/storageKey
       const assetId = getImageEvidenceAssetId(fact)
       const asset = assetId ? assetMap.get(assetId) || null : null
       const dimension = getImageEvidenceCategory(fact, asset)
@@ -3286,6 +3290,8 @@ export function NewReviewPage() {
           source: 'MANUAL',
           type: 'IMAGE',
           assetId: asset.id,
+          url: asset.url || null,
+          storageKey: asset.storageKey || null,
           dimension: imageEvidenceDimension,
           dimensionLv1: imageEvidenceDimension,
           dimensionLv2: imageEvidenceReasonCode || null,
