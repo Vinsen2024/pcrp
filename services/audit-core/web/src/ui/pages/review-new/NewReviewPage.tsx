@@ -553,7 +553,7 @@ function getImageEvidenceType(fact: RiskFact) {
 function resolveCreatedByLabel(fact: RiskFact, currentUser: AuthUser | null) {
   const creator = fact.creator
   if (creator) {
-    return creator.displayName || creator.email || creator.username
+    return creator.displayName || creator.username
   }
   if (fact.createdBy == null) return '未知'
   if (currentUser?.id != null && Number(currentUser.id) === Number(fact.createdBy)) {

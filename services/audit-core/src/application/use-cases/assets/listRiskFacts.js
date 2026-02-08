@@ -49,8 +49,8 @@ export async function listRiskFacts({ deps, req }) {
   const creatorIds = Array.from(
     new Set(
       visibleRiskFacts
-        .map((fact) => fact.createdBy)
-        .filter((id) => Number.isInteger(id))
+        .map((fact) => Number(fact.createdBy))
+        .filter((id) => Number.isFinite(id))
     )
   );
   const creators = creatorIds.length
@@ -59,6 +59,7 @@ export async function listRiskFacts({ deps, req }) {
       select: { id: true, username: true, displayName: true }
     })
     : [];
+  // Email is not exposed in user records here; keep creator.email as null.
   const creatorMap = new Map(
     creators.map((user) => [
       user.id,
