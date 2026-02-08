@@ -2450,6 +2450,8 @@ export function NewReviewPage() {
   const [coverViewerIndex, setCoverViewerIndex] = useState<number | null>(null)
   const [versionOpen, setVersionOpen] = useState(false)
   const mockContentAssets = useMemo(() => filterContentAssets(mockAssets), [mockAssets])
+  const evidenceFacts = useMemo(() => riskFacts, [riskFacts])
+  const textEvidence = useMemo(() => evidenceFacts.filter((fact) => fact.type !== 'IMAGE'), [evidenceFacts])
   const evidenceDimensions = useMemo(() => {
     const dims = new Set<string>()
     textEvidence.forEach((fact) => dims.add(getEvidenceCategory(fact)))
@@ -2516,8 +2518,6 @@ export function NewReviewPage() {
   const taskTypeLabel = task?.taskType ? `任务类型：${task.taskType}` : ''
   const taskSourceLabel = task?.source ? `任务来源：${task.source}` : ''
   const taskCreatedAtLabel = task?.createdAt ? `生成时间：${formatTokyoDateTime(task.createdAt)}` : ''
-
-  const evidenceFacts = useMemo(() => riskFacts, [riskFacts])
   const leadEvidenceMap = useMemo(() => {
     const map = new Map<string, RiskFact>()
     evidenceFacts.forEach((fact) => {
@@ -2686,8 +2686,6 @@ export function NewReviewPage() {
     const dimensionMatches = (dimension: string) => leadHistoryDimensionFilter === '全部' || dimension === leadHistoryDimensionFilter
     return leadCards.filter((item) => statusMatches(item.status) && dimensionMatches(item.dimension))
   }, [leadCards, leadHistoryDimensionFilter, leadHistoryStatusFilter])
-
-  const textEvidence = useMemo(() => evidenceFacts.filter((fact) => fact.type !== 'IMAGE'), [evidenceFacts])
 
   function renderFieldRiskIcon(hits: ScanHit[]) {
     if (!hits.length) return null
