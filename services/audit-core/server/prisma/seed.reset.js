@@ -107,7 +107,7 @@ async function main() {
       { key: "publishDate", label: "出版时间", dataType: "text", sort: 4 },
       { key: "binding", label: "装帧", dataType: "text", sort: 5 },
       { key: "language", label: "语种", dataType: "text", sort: 6 },
-      { key: "category", label: "分类", dataType: "text", sort: 7 },
+      { key: "dimension", label: "分类", dataType: "text", sort: 7 },
       { key: "series", label: "丛书", dataType: "text", sort: 8 },
       { key: "edition", label: "版次", dataType: "text", sort: 9 }
     ]
@@ -124,7 +124,7 @@ async function main() {
           publishDate: "2024-01",
           binding: "精装",
           language: "中文",
-          category: "进口图书",
+          dimension: "进口图书",
           series: "示例丛书",
           edition: "第2版"
         }
@@ -138,7 +138,7 @@ async function main() {
           publishDate: "2024-03",
           binding: "精装",
           language: "中文",
-          category: "科技图书",
+          dimension: "科技图书",
           series: "测试丛书",
           edition: "第1版"
         }
@@ -322,7 +322,7 @@ async function main() {
         jobId: sampleJob.id,
         taskId: sampleTaskWithMachine.id,
         source: "TEXT",
-        category: "政治",
+        dimension: "政治",
         term: "敏感词A",
         variant: null,
         context: "……涉及敏感词A的上下文示例……",
@@ -336,7 +336,7 @@ async function main() {
         jobId: sampleJob.id,
         taskId: sampleTaskWithMachine.id,
         source: "TEXT",
-        category: "宗教",
+        dimension: "宗教",
         term: "敏感词B",
         variant: "敏感词B",
         context: "……涉及敏感词B的上下文示例……",

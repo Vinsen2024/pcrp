@@ -7,7 +7,7 @@ export type BookItem = {
   id: number
   isbn: string
   title: string
-  category: BookCategory
+  dimension: BookCategory
   author: string
   publisher: string
   status: BookStatus
@@ -46,7 +46,7 @@ const initialData: BookItem[] = [
     id: 1,
     isbn: '978-7-121-30001-2',
     title: '平台产品方法论',
-    category: '社科',
+    dimension: '社科',
     author: '陈思远',
     publisher: '清风出版社',
     status: '在售',
@@ -62,7 +62,7 @@ const initialData: BookItem[] = [
     id: 2,
     isbn: '978-7-121-30002-9',
     title: '风之信',
-    category: '文学',
+    dimension: '文学',
     author: '林瑾',
     publisher: '星河出版',
     status: '在售',
@@ -77,7 +77,7 @@ const initialData: BookItem[] = [
     id: 3,
     isbn: '978-7-121-30003-6',
     title: '儿童科学探险',
-    category: '童书',
+    dimension: '童书',
     author: '王乐乐',
     publisher: '小太阳童书',
     status: '停售',
@@ -89,7 +89,7 @@ const initialData: BookItem[] = [
     id: 4,
     isbn: '978-7-121-30004-3',
     title: '高效学习策略',
-    category: '教育',
+    dimension: '教育',
     author: '赵晴',
     publisher: '启思教育',
     status: '在售',
@@ -100,7 +100,7 @@ const initialData: BookItem[] = [
     id: 5,
     isbn: '978-7-121-30005-0',
     title: '数据驱动的运营增长',
-    category: '社科',
+    dimension: '社科',
     author: '宋远',
     publisher: '星耀出版社',
     status: '在售',
@@ -111,7 +111,7 @@ const initialData: BookItem[] = [
     id: 6,
     isbn: '978-7-121-30006-7',
     title: '山海之间的星光',
-    category: '文学',
+    dimension: '文学',
     author: '顾清言',
     publisher: '远岸文学',
     status: '在售',
@@ -122,7 +122,7 @@ const initialData: BookItem[] = [
     id: 7,
     isbn: '978-7-121-30007-4',
     title: '小小发明家实验室',
-    category: '童书',
+    dimension: '童书',
     author: '周周',
     publisher: '小太阳童书',
     status: '在售',
@@ -133,7 +133,7 @@ const initialData: BookItem[] = [
     id: 8,
     isbn: '978-7-121-30008-1',
     title: '教育设计与课程创新',
-    category: '教育',
+    dimension: '教育',
     author: '许致远',
     publisher: '启思教育',
     status: '停售',
@@ -144,7 +144,7 @@ const initialData: BookItem[] = [
     id: 9,
     isbn: '978-7-121-30009-8',
     title: '城市记忆档案',
-    category: '社科',
+    dimension: '社科',
     author: '安若',
     publisher: '清风出版社',
     status: '在售',
@@ -155,7 +155,7 @@ const initialData: BookItem[] = [
     id: 10,
     isbn: '978-7-121-30010-4',
     title: '多元阅读与写作训练',
-    category: '教育',
+    dimension: '教育',
     author: '叶谨',
     publisher: '明朗教育',
     status: '在售',
@@ -167,7 +167,7 @@ const initialData: BookItem[] = [
 const initialFields: FieldConfig[] = [
   { field: 'isbn', label: 'ISBN', type: '文本', required: true, editable: false, visible: true, enabled: true },
   { field: 'title', label: '图书名称', type: '文本', required: true, editable: true, visible: true, enabled: true },
-  { field: 'category', label: '图书分类', type: '枚举', enumOptions: ['文学', '社科', '童书', '教育'], required: true, editable: true, visible: true, enabled: true },
+  { field: 'dimension', label: '图书分类', type: '枚举', enumOptions: ['文学', '社科', '童书', '教育'], required: true, editable: true, visible: true, enabled: true },
   { field: 'author', label: '作者', type: '文本', required: true, editable: true, visible: true, enabled: true },
   { field: 'publisher', label: '出版社', type: '文本', required: true, editable: true, visible: true, enabled: true },
   { field: 'status', label: '状态', type: '枚举', enumOptions: ['在售', '停售'], required: true, editable: true, visible: true, enabled: true },
@@ -198,7 +198,7 @@ function loadState(storageKey: string) {
       return { books: initialData, fields: initialFields }
     }
     const normalizedFields = (parsed.fields && parsed.fields.length ? parsed.fields : initialFields).map((field) => {
-      const defaultEnumOptions = field.field === 'category'
+      const defaultEnumOptions = field.field === 'dimension'
         ? ['文学', '社科', '童书', '教育']
         : field.field === 'status'
           ? ['在售', '停售']
@@ -267,7 +267,7 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
     id: 0,
     isbn: '',
     title: '',
-    category: '文学',
+    dimension: '文学',
     author: '',
     publisher: '',
     status: '在售',
@@ -293,7 +293,7 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
     () => [
       { label: 'ISBN', value: selected?.isbn ?? '', editable: false, key: 'isbn' },
       { label: '图书名称', value: selected?.title ?? '', editable: true, key: 'title' },
-      { label: '图书分类', value: selected?.category ?? '', editable: true, key: 'category' },
+      { label: '图书分类', value: selected?.dimension ?? '', editable: true, key: 'dimension' },
       { label: '作者', value: selected?.author ?? '', editable: true, key: 'author' },
       { label: '出版社', value: selected?.publisher ?? '', editable: true, key: 'publisher' },
       { label: '状态', value: selected?.status ?? '', editable: true, key: 'status' },
@@ -307,7 +307,7 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
 
   const filteredRows = useMemo(() => {
     return rows.filter((item) => (
-      (categoryFilter === '全部' || item.category === categoryFilter)
+      (categoryFilter === '全部' || item.dimension === categoryFilter)
       && (statusFilter === '全部' || item.status === statusFilter)
       && (
         !query
@@ -426,7 +426,7 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
       id: 0,
       isbn: '',
       title: '',
-      category: '文学',
+      dimension: '文学',
       author: '',
       publisher: '',
       status: '在售',
@@ -494,7 +494,7 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
   }
 
   function downloadTemplate() {
-    const headers = ['isbn', 'title', 'category', 'author', 'publisher', 'status', 'summary']
+    const headers = ['isbn', 'title', 'dimension', 'author', 'publisher', 'status', 'summary']
     const sample = ['978-7-121-30011-1', '示例书名', '社科', '作者名', '出版社', '在售', '内容简介']
     const content = [headers.join(','), sample.join(',')].join('\n')
     const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' })
@@ -534,8 +534,8 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
           errors.push(`第 ${index + 2} 行 ISBN 已存在`) // +2 for header
           return
         }
-        const category = categoryOptions.includes(record.category as BookCategory)
-          ? (record.category as BookCategory)
+        const dimension = categoryOptions.includes(record.dimension as BookCategory)
+          ? (record.dimension as BookCategory)
           : '社科'
         const status = statusOptions.includes(record.status as BookStatus)
           ? (record.status as BookStatus)
@@ -544,7 +544,7 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
           id: nextIdBase + success + 1,
           isbn,
           title,
-          category,
+          dimension,
           author: record.author || '',
           publisher: record.publisher || '',
           status,
@@ -661,7 +661,7 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
                   <tr key={item.id} style={{ background: item.id === selectedId ? '#F4F5F7' : undefined }}>
                     <td style={{ fontWeight: 700 }}>{item.isbn}</td>
                     <td>{item.title}</td>
-                    <td><span className="badge">{item.category}</span></td>
+                    <td><span className="badge">{item.dimension}</span></td>
                     <td>{item.author}</td>
                     <td>{item.publisher}</td>
                     <td><span className="badge">{item.status}</span></td>
@@ -954,11 +954,11 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
                     fieldConfigMap.get(field.key)?.enabled !== false && fieldConfigMap.get(field.key)?.visible !== false ? (
                     <label key={field.key} className="book-metadata-detail-field">
                       <div className="small muted">{field.label}</div>
-                      {field.key === 'category' && (fieldConfigMap.get(field.key)?.type === '枚举') ? (
+                      {field.key === 'dimension' && (fieldConfigMap.get(field.key)?.type === '枚举') ? (
                         <select
-                          value={editing ? editDraft?.category ?? selected.category : selected.category}
+                          value={editing ? editDraft?.dimension ?? selected.dimension : selected.dimension}
                           disabled={!editing}
-                          onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, category: e.target.value as BookCategory } : prev))}
+                          onChange={(e) => setEditDraft((prev) => (prev ? { ...prev, dimension: e.target.value as BookCategory } : prev))}
                         >
                           {(fieldConfigMap.get(field.key)?.enumOptions?.length
                             ? fieldConfigMap.get(field.key)?.enumOptions
@@ -1048,8 +1048,8 @@ export function BookMetadataModule({ title, subtitle, storageKey, scopeLabel }: 
                 <label style={{ flex: 1, minWidth: 220 }}>
                   <div className="small">图书分类</div>
                   <select
-                    value={createDraft.category}
-                    onChange={(e) => setCreateDraft((prev) => ({ ...prev, category: e.target.value as BookCategory }))}
+                    value={createDraft.dimension}
+                    onChange={(e) => setCreateDraft((prev) => ({ ...prev, dimension: e.target.value as BookCategory }))}
                   >
                     {categoryOptions.map((item) => (
                       <option key={item} value={item}>{item}</option>

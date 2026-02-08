@@ -5,7 +5,6 @@ CREATE TABLE "new_SensitiveLibraryTerm" (
     "tenantId" INTEGER NOT NULL,
     "term" TEXT NOT NULL,
     "language" TEXT DEFAULT 'EN',
-    "category" TEXT NOT NULL,
     "dimension" TEXT NOT NULL,
     "reasonCode" TEXT,
     "level" TEXT NOT NULL,
@@ -13,19 +12,18 @@ CREATE TABLE "new_SensitiveLibraryTerm" (
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
 );
-INSERT INTO "new_SensitiveLibraryTerm" ("id","tenantId","term","language","category","dimension","reasonCode","level","enabled","createdAt","updatedAt")
-SELECT "id","tenantId","term","language","category","dimension","reasonCode","level","enabled","createdAt","updatedAt" FROM "SensitiveLibraryTerm";
+INSERT INTO "new_SensitiveLibraryTerm" ("id","tenantId","term","language","dimension","reasonCode","level","enabled","createdAt","updatedAt")
+SELECT "id","tenantId","term","language","dimension","reasonCode","level","enabled","createdAt","updatedAt" FROM "SensitiveLibraryTerm";
 DROP TABLE "SensitiveLibraryTerm";
 ALTER TABLE "new_SensitiveLibraryTerm" RENAME TO "SensitiveLibraryTerm";
 CREATE INDEX "SensitiveLibraryTerm_term_idx" ON "SensitiveLibraryTerm"("term");
-CREATE INDEX "SensitiveLibraryTerm_category_idx" ON "SensitiveLibraryTerm"("category");
+CREATE INDEX "SensitiveLibraryTerm_category_idx" ON "SensitiveLibraryTerm"("dimension");
 CREATE INDEX "SensitiveLibraryTerm_tenantId_enabled_idx" ON "SensitiveLibraryTerm"("tenantId", "enabled");
 
 CREATE TABLE "new_PlatformSensitiveLibraryTerm" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "term" TEXT NOT NULL,
     "language" TEXT DEFAULT 'EN',
-    "category" TEXT NOT NULL,
     "dimension" TEXT NOT NULL,
     "reasonCode" TEXT,
     "level" TEXT NOT NULL,
@@ -33,12 +31,12 @@ CREATE TABLE "new_PlatformSensitiveLibraryTerm" (
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
 );
-INSERT INTO "new_PlatformSensitiveLibraryTerm" ("id","term","language","category","dimension","reasonCode","level","enabled","createdAt","updatedAt")
-SELECT "id","term","language","category","dimension","reasonCode","level","enabled","createdAt","updatedAt" FROM "PlatformSensitiveLibraryTerm";
+INSERT INTO "new_PlatformSensitiveLibraryTerm" ("id","term","language","dimension","reasonCode","level","enabled","createdAt","updatedAt")
+SELECT "id","term","language","dimension","reasonCode","level","enabled","createdAt","updatedAt" FROM "PlatformSensitiveLibraryTerm";
 DROP TABLE "PlatformSensitiveLibraryTerm";
 ALTER TABLE "new_PlatformSensitiveLibraryTerm" RENAME TO "PlatformSensitiveLibraryTerm";
 CREATE INDEX "PlatformSensitiveLibraryTerm_term_idx" ON "PlatformSensitiveLibraryTerm"("term");
-CREATE INDEX "PlatformSensitiveLibraryTerm_category_idx" ON "PlatformSensitiveLibraryTerm"("category");
+CREATE INDEX "PlatformSensitiveLibraryTerm_category_idx" ON "PlatformSensitiveLibraryTerm"("dimension");
 CREATE INDEX "PlatformSensitiveLibraryTerm_enabled_idx" ON "PlatformSensitiveLibraryTerm"("enabled");
 
 CREATE TABLE "new_SensitiveEntity" (

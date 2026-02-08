@@ -47,7 +47,7 @@ function toTermDto(row) {
     id: row.id,
     term: row.term,
     language: row.language,
-    category: row.category,
+    dimension: row.dimension,
     dimension: row.dimension,
     reasonCode: row.reasonCode,
     level: row.level,

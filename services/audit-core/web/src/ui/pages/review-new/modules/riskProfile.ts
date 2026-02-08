@@ -1,7 +1,7 @@
 export type MachineReviewStatusFilter = 'ALL' | 'UNHANDLED' | 'CONFIRMED' | 'FALSE_POSITIVE'
 
 type RiskProfileRecord = {
-  category?: string
+  dimension?: string
   term?: string
   termMain?: string
   field?: string | null
@@ -41,7 +41,7 @@ function toAssessmentHitIdentityKey(hit: RiskProfileRecord) {
   const page = hit.page ?? hit.location?.page ?? ''
   const paragraph = hit.paragraph ?? hit.location?.paragraph ?? ''
   return [
-    normalizeKeyPart(hit.category),
+    normalizeKeyPart(hit.dimension),
     normalizeKeyPart(hit.termMain || hit.term),
     normalizeKeyPart(hit.field || hit.location?.field),
     normalizeKeyPart(hit.span?.start),

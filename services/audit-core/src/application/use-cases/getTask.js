@@ -61,7 +61,7 @@ export async function getTask({ deps, req }) {
       publishDate: book.publishDate,
       language: book.language,
       publishCountry: book.publishCountry,
-      category: book.category,
+      dimension: book.dimension,
       subject: book.subject,
       audience: book.audience,
       summary: book.summary,

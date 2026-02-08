@@ -109,11 +109,11 @@ router.get("/terms", async (req, res) => {
 router.post("/terms", async (req, res) => {
   const deps = req.deps;
   const term = String(req.body?.term || "").trim();
-  const category = String(req.body?.category || "").trim();
+  const dimension = String(req.body?.dimension || "").trim();
   const level = normalizeLevel(req.body?.level);
   const dimensionCheck = validateDimensionReason(req.body?.dimension, req.body?.reasonCode);
-  if (!term || !category || !level) {
-    return res.status(400).json({ ok: false, message: "term/category/level are required" });
+  if (!term || !dimension || !level) {
+    return res.status(400).json({ ok: false, message: "term/dimension/level are required" });
   }
   if (!dimensionCheck.ok) {
     return res.status(400).json({ ok: false, message: dimensionCheck.message });
@@ -123,7 +123,6 @@ router.post("/terms", async (req, res) => {
       data: {
         term,
         language: normalizeLanguage(req.body?.language),
-        category,
         dimension: dimensionCheck.dimension,
         reasonCode: dimensionCheck.reasonCode,
         level,
@@ -146,14 +145,14 @@ router.put("/terms/:id", async (req, res) => {
   if (!existing) return res.status(404).json({ ok: false, message: "term not found" });
 
   const term = String(req.body?.term ?? existing.term).trim();
-  const category = String(req.body?.category ?? existing.category).trim();
+  const dimension = String(req.body?.dimension ?? existing.dimension).trim();
   const level = normalizeLevel(req.body?.level ?? existing.level);
   const dimensionCheck = validateDimensionReason(
     req.body?.dimension ?? existing.dimension,
     req.body?.reasonCode ?? existing.reasonCode
   );
-  if (!term || !category || !level) {
-    return res.status(400).json({ ok: false, message: "term/category/level are required" });
+  if (!term || !dimension || !level) {
+    return res.status(400).json({ ok: false, message: "term/dimension/level are required" });
   }
   if (!dimensionCheck.ok) {
     return res.status(400).json({ ok: false, message: dimensionCheck.message });
@@ -164,7 +163,6 @@ router.put("/terms/:id", async (req, res) => {
     data: {
       term,
       language: normalizeLanguage(req.body?.language ?? existing.language),
-      category,
       dimension: dimensionCheck.dimension,
       reasonCode: dimensionCheck.reasonCode,
       level,

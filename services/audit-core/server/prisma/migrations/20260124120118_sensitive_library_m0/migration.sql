@@ -3,7 +3,7 @@ CREATE TABLE "SensitiveLibraryTerm" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "term" TEXT NOT NULL,
     "language" TEXT DEFAULT 'EN',
-    "category" TEXT NOT NULL,
+    "dimension" TEXT NOT NULL,
     "level" TEXT NOT NULL,
     "enabled" BOOLEAN NOT NULL DEFAULT true,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -40,7 +40,7 @@ CREATE TABLE "SensitiveLibraryRelease" (
 CREATE INDEX "SensitiveLibraryTerm_term_idx" ON "SensitiveLibraryTerm"("term");
 
 -- CreateIndex
-CREATE INDEX "SensitiveLibraryTerm_category_idx" ON "SensitiveLibraryTerm"("category");
+CREATE INDEX "SensitiveLibraryTerm_category_idx" ON "SensitiveLibraryTerm"("dimension");
 
 -- CreateIndex
 CREATE INDEX "SensitiveLibraryTerm_enabled_idx" ON "SensitiveLibraryTerm"("enabled");

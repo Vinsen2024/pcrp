@@ -77,7 +77,7 @@ function getHitReasonCode(hit: MachineReviewScanHit) {
 function getHitDimension(hit: MachineReviewScanHit) {
   const raw = hit.explain?.evidence?.dimension
   if (typeof raw === 'string' && raw.trim()) return raw.trim()
-  return hit.category || '—'
+  return '未分类'
 }
 
 function getHitField(hit: MachineReviewScanHit) {

@@ -480,7 +480,7 @@ function formatRiskLevel(level: RiskFactLevel | string | null | undefined) {
 
 function getEvidenceCategory(fact: RiskFact) {
   const evidence = fact.evidenceJson as Record<string, unknown> | null | undefined
-  const raw = evidence?.category ?? (fact as Record<string, unknown>).category
+  const raw = evidence?.dimension ?? (fact as Record<string, unknown>).dimension
   if (typeof raw === 'string' && raw.trim()) return raw.trim()
   return '未分类'
 }
@@ -524,18 +524,18 @@ function normalizeEvidenceKey(value: string) {
 
 function buildEvidenceDedupKey({
   termMain,
-  category,
+  dimension,
   level,
   elementType,
 }: {
   termMain: string
-  category: string
+  dimension: string
   level: RiskFactLevel
   elementType: EvidenceElementType
 }) {
   return [
     normalizeEvidenceKey(termMain),
-    normalizeEvidenceKey(category),
+    normalizeEvidenceKey(dimension),
     level,
     elementType,
   ].join('::')
@@ -594,7 +594,7 @@ function getHitReasonCode(hit: ScanHit) {
 function getHitDimension(hit: ScanHit) {
   const raw = hit.explain?.evidence?.dimension
   if (typeof raw === 'string' && raw.trim()) return raw.trim()
-  return hit.category || '未分类'
+  return '未分类'
 }
 
 function getHitTerm(hit: ScanHit) {
@@ -655,7 +655,7 @@ function toAssessmentHitKey(hit: ScanHit) {
   const page = hit.page ?? getLocationMetaValue(hit.location, 'page') ?? ''
   const paragraph = hit.paragraph ?? getLocationMetaValue(hit.location, 'paragraph') ?? ''
   return [
-    normalizeKeyPart(hit.category),
+    normalizeKeyPart(getHitDimension(hit)),
     normalizeKeyPart(hit.termMain || hit.term),
     normalizeKeyPart(hit.field || hit.location?.field),
     normalizeKeyPart(hit.span?.start),
@@ -668,7 +668,7 @@ function toAssessmentHitKey(hit: ScanHit) {
 
 function toPersistedFindingKey(finding: MachineReviewFinding) {
   return [
-    normalizeKeyPart(finding.category),
+    normalizeKeyPart(finding.dimension),
     normalizeKeyPart(finding.term),
     normalizeKeyPart(finding.field),
     normalizeKeyPart(finding.offsetStart),
@@ -1584,11 +1584,11 @@ function DecisionDock({ taskId, task, onTaskChanged, evidenceFacts }: DecisionDo
     const lines = top.map((fact, index) => {
       const elementType = formatEvidenceElementType(getEvidenceElementType(fact))
       const level = formatRiskLevel(fact.level || null)
-      const category = getEvidenceCategory(fact)
+      const dimension = getEvidenceCategory(fact)
       const note = getEvidenceNote(fact)
       const snapshot = getLeadSnapshot(fact)
       const contextShort = snapshot && typeof snapshot.contextShort === 'string' ? snapshot.contextShort : ''
-      return `${index + 1}. ${fact.termMain || '未命名'}｜${elementType}｜${level}｜${category}${note ? `｜备注:${note}` : ''}${contextShort ? `｜上下文:${contextShort}` : ''}`
+      return `${index + 1}. ${fact.termMain || '未命名'}｜${elementType}｜${level}｜${dimension}${note ? `｜备注:${note}` : ''}${contextShort ? `｜上下文:${contextShort}` : ''}`
     })
     return `${summaryStart}\n证据池摘要（Top${top.length}）\n${lines.join('\n')}\n${summaryEnd}`
   }, [sortedEvidenceFacts])
@@ -2268,7 +2268,7 @@ export function NewReviewPage() {
     const unhandledMap = new Map<string, number>()
     contentHitsWithMeta.forEach((item) => {
       const rawDimension = item.hit.explain?.evidence?.dimension
-      const dimension = typeof rawDimension === 'string' && rawDimension.trim() ? rawDimension.trim() : item.hit.category || '未分类'
+      const dimension = typeof rawDimension === 'string' && rawDimension.trim() ? rawDimension.trim() : '未分类'
       const next = map.get(dimension) || []
       next.push(item)
       map.set(dimension, next)
@@ -2485,7 +2485,7 @@ export function NewReviewPage() {
   const translatorText = useMemo(() => getBookValue(bookRecord, ['translator', 'translation']), [bookRecord])
   const languageText = useMemo(() => getBookValue(bookRecord, ['language', 'lang']), [bookRecord])
   const publishCountryText = useMemo(() => getBookValue(bookRecord, ['publishCountry', 'country', 'region']), [bookRecord])
-  const categoryText = useMemo(() => getBookValue(bookRecord, ['category', 'classification']), [bookRecord])
+  const categoryText = useMemo(() => getBookValue(bookRecord, ['dimension']), [bookRecord])
   const subjectText = useMemo(() => getBookValue(bookRecord, ['keywords', 'subject', 'topic']), [bookRecord])
   const audienceText = useMemo(() => getBookValue(bookRecord, ['targetAudience', 'ageRange', 'audience']), [bookRecord])
   const summaryText = useMemo(() => getBookValue(bookRecord, ['summary', 'contentSummary', 'contentIntro']), [bookRecord])
@@ -3049,14 +3049,14 @@ export function NewReviewPage() {
     try {
       await apiPost(`/api/books/${bookId}/risk-facts`, {
         taskId,
-        category: leadEvidenceCategory.trim() || machineCategory || '未分类',
+        dimension: leadEvidenceCategory.trim() || machineCategory || '未分类',
         termMain,
         level: leadEvidenceLevel,
         type: 'TEXT',
         note: leadEvidenceNote.trim(),
         evidenceJson: {
           source: 'MACHINE_LEAD',
-          category: leadEvidenceCategory.trim() || machineCategory || '未分类',
+          dimension: leadEvidenceCategory.trim() || machineCategory || '未分类',
           reasonCode: machineReasonCode || null,
           elementType: leadEvidenceElementType,
           note: leadEvidenceNote.trim() || null,
@@ -3117,16 +3117,16 @@ export function NewReviewPage() {
     }
     const dedupKey = buildEvidenceDedupKey({
       termMain: term,
-      category: manualRiskDimension,
+      dimension: manualRiskDimension,
       level: manualRiskLevel,
       elementType: manualEvidenceElementType,
     })
     const hasDup = evidenceFacts.some((fact) => {
       const elementType = getEvidenceElementType(fact)
-      const category = getEvidenceCategory(fact)
+      const dimension = getEvidenceCategory(fact)
       const level = (fact.level as RiskFactLevel) || manualRiskLevel
       const termMain = fact.termMain || ''
-      return buildEvidenceDedupKey({ termMain, category, level, elementType }) === dedupKey
+      return buildEvidenceDedupKey({ termMain, dimension, level, elementType }) === dedupKey
     })
     if (hasDup) {
       const confirmed = window.confirm('证据池已存在相同要素，仍要新增吗？')
@@ -3141,7 +3141,7 @@ export function NewReviewPage() {
     try {
       await apiPost(`/api/books/${bookId}/risk-facts`, {
         taskId,
-        category: manualRiskDimension,
+        dimension: manualRiskDimension,
         termMain: term,
         level: manualRiskLevel,
         note: manualRiskNote.trim(),
@@ -3149,7 +3149,7 @@ export function NewReviewPage() {
         locationJson,
         evidenceJson: {
           source: 'MANUAL',
-          category: manualRiskDimension,
+          dimension: manualRiskDimension,
           reasonCode: manualRiskReasonCode || null,
           elementType: manualEvidenceElementType,
           note: manualRiskNote.trim() || null,
@@ -3223,7 +3223,7 @@ export function NewReviewPage() {
     try {
       const evidenceJson: Record<string, unknown> = {
         source: editingEvidenceSource,
-        category: editingEvidenceCategory.trim() || '未分类',
+        dimension: editingEvidenceCategory.trim() || '未分类',
         reasonCode: editingEvidenceReasonCode || null,
         elementType: editingEvidenceElementType,
         note: editingRiskNote.trim() || null,
@@ -3234,7 +3234,7 @@ export function NewReviewPage() {
       }
       await apiPatch(`/api/books/${bookId}/risk-facts/${editingRiskId}`, {
         taskId,
-        category: editingEvidenceCategory.trim() || '未分类',
+        dimension: editingEvidenceCategory.trim() || '未分类',
         termMain: term,
         level: editingRiskLevel,
         note: editingRiskNote.trim(),

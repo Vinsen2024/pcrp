@@ -51,7 +51,7 @@ function toFindingFromPlatformHit(hit) {
   return {
     source,
     field,
-    category: String(explain.ruleName || "SENSITIVE_MATRIX"),
+    dimension: String(explain.ruleName || "SENSITIVE_MATRIX"),
     term: String(hit?.termMain || ""),
     variant,
     context: JSON.stringify(evidence),
@@ -71,7 +71,7 @@ function buildSignals({ findings, isbn }) {
     evidence: {
       origin: "PLATFORM",
       term: finding.term,
-      category: finding.category,
+      dimension: finding.dimension,
       contextTerm: finding.variant,
       context: finding.context,
       chapter: finding.chapter,
@@ -97,7 +97,7 @@ function buildListSignalHits({ listHit, configVersion }) {
   return matchedGroups.map((group) => ({
     type: "LIST_SIGNAL",
     level: listLevel,
-    category: "LIST",
+    dimension: "LIST",
     field: "isbn",
     termMain: listHit.isbn,
     termCompanions: [],
@@ -305,7 +305,7 @@ export async function runPlatformMachineReview({ deps, req }) {
       summary: JSON.stringify({
         totalHits: findings.length,
         categories: findings.reduce((acc, finding) => {
-          const key = finding.category || "UNKNOWN";
+          const key = finding.dimension || "UNKNOWN";
           acc[key] = (acc[key] || 0) + 1;
           return acc;
         }, {}),

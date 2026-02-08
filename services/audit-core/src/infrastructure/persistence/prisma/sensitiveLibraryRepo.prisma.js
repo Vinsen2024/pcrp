@@ -49,7 +49,7 @@ function toTermDto(row) {
     tenantId: row.tenantId,
     term: row.term,
     language: row.language,
-    category: row.category,
+    dimension: row.dimension,
     dimension: row.dimension,
     reasonCode: row.reasonCode,
     level: row.level,

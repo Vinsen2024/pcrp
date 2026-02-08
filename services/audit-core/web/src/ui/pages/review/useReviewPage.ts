@@ -66,13 +66,13 @@ const getString = (value: unknown) => (typeof value === 'string' ? value.trim() 
 
 const buildSignalSummary = (signal: RiskSignal) => {
   const evidence = isRecord(signal.evidence) ? signal.evidence : {}
-  const category = getString(evidence.category)
+  const dimension = getString(evidence.dimension)
   const tag = getString(evidence.tag)
   const ruleName = getString(evidence.ruleName || evidence.patternName)
   const term = getString(evidence.term || evidence.contextTerm || evidence.text)
   const parts = [
     tag ? `标签:${tag}` : '',
-    category ? `类别:${category}` : '',
+    dimension ? `类别:${dimension}` : '',
     ruleName ? `规则:${ruleName}` : '',
     term ? `命中词:${term}` : '',
   ].filter(Boolean)
@@ -86,11 +86,11 @@ const buildFindingSummary = (finding: MachineReviewFinding) => {
     ? `规则:${context.ruleName}`
     : context.patternName
       ? `Pattern:${context.patternName}`
-      : finding.category
-        ? `分类:${finding.category}`
+      : finding.dimension
+        ? `分类:${finding.dimension}`
         : ''
   const term = finding.term ? `命中词:${finding.term}` : ''
-  return [tag, ruleName, term].filter(Boolean).join('，') || finding.category || '未知命中'
+  return [tag, ruleName, term].filter(Boolean).join('，') || finding.dimension || '未知命中'
 }
 
 const buildFindingEvidence = (finding: MachineReviewFinding) => {
@@ -239,11 +239,11 @@ export function useReviewPage(taskId?: string, options?: ReviewEntitlementOption
     [signals]
   )
   const machineCategories = useMemo(
-    () => Array.from(new Set(machineFindings.map((finding) => finding.category))).filter(Boolean),
+    () => Array.from(new Set(machineFindings.map((finding) => finding.dimension))).filter(Boolean),
     [machineFindings]
   )
   const visibleFindings = useMemo(
-    () => (machineCategoryFilter ? machineFindings.filter((finding) => finding.category === machineCategoryFilter) : machineFindings),
+    () => (machineCategoryFilter ? machineFindings.filter((finding) => finding.dimension === machineCategoryFilter) : machineFindings),
     [machineCategoryFilter, machineFindings]
   )
   const platformImageList = useMemo(() => getPlatformImages(platformInfo), [platformInfo])

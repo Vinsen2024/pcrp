@@ -3,7 +3,7 @@ CREATE TABLE "PlatformSensitiveLibraryTerm" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "term" TEXT NOT NULL,
     "language" TEXT DEFAULT 'EN',
-    "category" TEXT NOT NULL,
+    "dimension" TEXT NOT NULL,
     "level" TEXT NOT NULL,
     "enabled" BOOLEAN NOT NULL DEFAULT true,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -94,7 +94,7 @@ CREATE TABLE "PlatformSensitiveListItem" (
 CREATE INDEX "PlatformSensitiveLibraryTerm_term_idx" ON "PlatformSensitiveLibraryTerm"("term");
 
 -- CreateIndex
-CREATE INDEX "PlatformSensitiveLibraryTerm_category_idx" ON "PlatformSensitiveLibraryTerm"("category");
+CREATE INDEX "PlatformSensitiveLibraryTerm_category_idx" ON "PlatformSensitiveLibraryTerm"("dimension");
 
 -- CreateIndex
 CREATE INDEX "PlatformSensitiveLibraryTerm_enabled_idx" ON "PlatformSensitiveLibraryTerm"("enabled");

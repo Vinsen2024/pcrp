@@ -126,7 +126,7 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
   const findings = useMemo(
     () => safeFindings.filter((finding) => {
       if (!selectedTag) return true
-      return finding.category === selectedTag
+      return finding.dimension === selectedTag
     }),
     [safeFindings, selectedTag]
   )
@@ -360,7 +360,7 @@ export function MachineReviewPanel(props: MachineReviewPanelProps) {
                       className={`finding-card ${selectedFinding?.id === finding.id ? 'is-active' : ''}`}
                       onClick={() => setSelectedFinding(finding)}
                     >
-                      <div style={{ fontWeight: 600 }}>{finding.category}</div>
+                      <div style={{ fontWeight: 600 }}>{finding.dimension}</div>
                       <div className="finding-meta">
                         <span>来源：{sourceLabel}</span>
                         <span>Pattern：{patternName}</span>

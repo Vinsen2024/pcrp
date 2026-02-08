@@ -23,7 +23,7 @@ export const ASSESSMENT_SCAN_FIELDS: AssessmentScanField[] = [
   { key: 'translator', label: '译者', priority: 'ext' },
   { key: 'publisher', label: '出版社', priority: 'ext' },
   { key: 'publishCountry', label: '出版地', priority: 'ext' },
-  { key: 'category', label: '类别', priority: 'ext' },
+  { key: 'dimension', label: '类别', priority: 'ext' },
   { key: 'audience', label: '适读人群', priority: 'ext' },
 
   { key: 'publishDate', label: '出版时间', priority: 'risky' },

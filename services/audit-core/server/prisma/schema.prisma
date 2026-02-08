@@ -28,7 +28,7 @@ model Book {
   publishDate String?
   language    String?
   publishCountry String?
-  category    String?
+  dimension    String?
   subject     String?
   audience    String?
   summary     String?
@@ -172,13 +172,13 @@ model RiskSignal {
 model SensitiveTerm {
   id        Int      @id @default(autoincrement())
   term      String
-  category  String
+  dimension  String
   version   String?
   enabled   Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([category])
+  @@index([dimension])
   @@index([term])
 }
 
@@ -187,7 +187,6 @@ model SensitiveLibraryTerm {
   tenantId  Int
   term      String
   language  String?  @default("EN")
-  category  String
   dimension String
   reasonCode String?
   level     String
@@ -196,7 +195,7 @@ model SensitiveLibraryTerm {
   updatedAt DateTime @updatedAt
 
   @@index([term])
-  @@index([category])
+  @@index([dimension])
   @@index([tenantId, enabled])
 }
 
@@ -242,7 +241,6 @@ model PlatformSensitiveLibraryTerm {
   id        Int      @id @default(autoincrement())
   term      String
   language  String?  @default("EN")
-  category  String
   dimension String
   reasonCode String?
   level     String
@@ -251,7 +249,7 @@ model PlatformSensitiveLibraryTerm {
   updatedAt DateTime @updatedAt
 
   @@index([term])
-  @@index([category])
+  @@index([dimension])
   @@index([enabled])
 }
 
@@ -642,7 +640,7 @@ model MachineReviewFinding {
   taskId      Int
   source      String // TEXT / OCR
   field       String?
-  category    String
+  dimension    String
   term        String
   variant     String?
   context     String?

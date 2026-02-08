@@ -106,7 +106,7 @@ function buildPatternFinding({
     ...(jobId ? { jobId } : {}),
     ...(taskId ? { taskId } : {}),
     source,
-    category: tag,
+    dimension: tag,
     term: safeTerm,
     variant,
     context: JSON.stringify(evidence),

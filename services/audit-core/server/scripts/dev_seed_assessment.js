@@ -182,8 +182,8 @@ async function ensureAdminUser(tenantId) {
   });
 }
 
-async function upsertTerm({ tenantId, term, category, dimension, reasonCode, level }) {
-  const existing = await prisma.sensitiveLibraryTerm.findFirst({ where: { tenantId, term, category } });
+async function upsertTerm({ tenantId, term, dimension, reasonCode, level }) {
+  const existing = await prisma.sensitiveLibraryTerm.findFirst({ where: { tenantId, term, dimension } });
   if (existing) {
     return prisma.sensitiveLibraryTerm.update({
       where: { id: existing.id },
@@ -191,15 +191,15 @@ async function upsertTerm({ tenantId, term, category, dimension, reasonCode, lev
     });
   }
   return prisma.sensitiveLibraryTerm.create({
-    data: { tenantId, term, category, dimension, reasonCode, level, language: "EN", enabled: true },
+    data: { tenantId, term, dimension, reasonCode, level, language: "EN", enabled: true },
   });
 }
 
 async function ensureLibraryData({ tenantId, userId }) {
-  await upsertTerm({ tenantId, term: "taiwan independence", category: "政治", dimension: "主权", reasonCode: "独立分裂", level: "HIGH" });
-  await upsertTerm({ tenantId, term: "terrorist manual", category: "安全", dimension: "暴恐", reasonCode: "实操方法", level: "HIGH" });
-  await upsertTerm({ tenantId, term: "xi jinping", category: "人物", dimension: "领导人", reasonCode: "提及", level: "MEDIUM" });
-  await upsertTerm({ tenantId, term: "historical nihilism", category: "历史", dimension: "历史", reasonCode: "叙事方式", level: "MEDIUM" });
+  await upsertTerm({ tenantId, term: "taiwan independence", dimension: "主权", reasonCode: "独立分裂", level: "HIGH" });
+  await upsertTerm({ tenantId, term: "terrorist manual", dimension: "暴恐", reasonCode: "实操方法", level: "HIGH" });
+  await upsertTerm({ tenantId, term: "xi jinping", dimension: "领导人", reasonCode: "提及", level: "MEDIUM" });
+  await upsertTerm({ tenantId, term: "historical nihilism", dimension: "历史", reasonCode: "叙事方式", level: "MEDIUM" });
 
   const entity = await prisma.sensitiveEntity.findFirst({ where: { tenantId, type: "CONTRIBUTOR", name: "Xi Jinping" } });
   if (entity) {

@@ -34,7 +34,7 @@ export function NewTaskPage() {
   const [coverPreviewIndex, setCoverPreviewIndex] = useState<number | null>(null)
   const [language, setLanguage] = useState('')
   const [publishCountry, setPublishCountry] = useState('')
-  const [category, setCategory] = useState('')
+  const [dimension, setCategory] = useState('')
   const [subject, setSubject] = useState('')
   const [audience, setAudience] = useState('')
   const [summary, setSummary] = useState('')
@@ -161,7 +161,7 @@ export function NewTaskPage() {
         coverUrls,
         language: language.trim(),
         publishCountry: publishCountry.trim(),
-        category: category.trim(),
+        dimension: dimension.trim(),
         subject: subject.trim(),
         audience: audience.trim(),
         summary: summary.trim(),
@@ -434,7 +434,7 @@ export function NewTaskPage() {
                 </label>
                 <label className="book-metadata-detail-field">
                   <div className="small muted">分类</div>
-                  <input className="input" value={category} onChange={(e) => setCategory(e.target.value)} />
+                  <input className="input" value={dimension} onChange={(e) => setCategory(e.target.value)} />
                 </label>
                 <label className="book-metadata-detail-field">
                   <div className="small muted">主题词</div>

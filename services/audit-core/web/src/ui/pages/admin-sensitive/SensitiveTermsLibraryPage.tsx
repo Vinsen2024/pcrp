@@ -281,7 +281,6 @@ function TermsPanel() {
               <th style={{ width: 80 }}>ID</th>
               <th>单一词</th>
               <th style={{ width: 100 }}>语言</th>
-              <th style={{ width: 160 }}>分类</th>
               <th style={{ width: 160 }}>风险维度</th>
               <th style={{ width: 160 }}>解释维度</th>
               <th style={{ width: 120 }}>等级</th>
@@ -296,7 +295,6 @@ function TermsPanel() {
                 <td>{item.id}</td>
                 <td style={{ fontWeight: 700 }}>{item.term}</td>
                 <td>{getLanguageLabel(item.language)}</td>
-                <td>{item.category}</td>
                 <td>{item.dimension || '-'}</td>
                 <td>{item.reasonCode || '-'}</td>
                 <td><span className="badge">{item.level}</span></td>
@@ -314,7 +312,7 @@ function TermsPanel() {
             ))}
             {!loading && data && data.items.length === 0 && (
               <tr>
-                <td colSpan={10} style={{ padding: 16 }}>
+                <td colSpan={9} style={{ padding: 16 }}>
                   <div className="small">暂无数据。</div>
                 </td>
               </tr>

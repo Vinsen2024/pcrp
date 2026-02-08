@@ -165,19 +165,19 @@ async function main() {
   );
 
   const sensitiveTerms = [
-    { term: "涉政人物", category: "政治" },
-    { term: "极端组织", category: "安全" },
-    { term: "宗教集会", category: "宗教" },
-    { term: "敏感事件", category: "政治" },
-    { term: "违法出版", category: "合规" },
-    { term: "暴力描写", category: "暴力" },
-    { term: "不良导向", category: "其它" },
-    { term: "谣言传播", category: "社会" },
-    { term: "低俗内容", category: "低俗" },
-    { term: "色情描写", category: "色情" }
+    { term: "涉政人物", dimension: "政治" },
+    { term: "极端组织", dimension: "安全" },
+    { term: "宗教集会", dimension: "宗教" },
+    { term: "敏感事件", dimension: "政治" },
+    { term: "违法出版", dimension: "合规" },
+    { term: "暴力描写", dimension: "暴力" },
+    { term: "不良导向", dimension: "其它" },
+    { term: "谣言传播", dimension: "社会" },
+    { term: "低俗内容", dimension: "低俗" },
+    { term: "色情描写", dimension: "色情" }
   ];
   for (const item of sensitiveTerms) {
-    const exists = await prisma.sensitiveTerm.findFirst({ where: { term: item.term, category: item.category } });
+    const exists = await prisma.sensitiveTerm.findFirst({ where: { term: item.term, dimension: item.dimension } });
     if (!exists) {
       await prisma.sensitiveTerm.create({ data: item });
     }
@@ -272,7 +272,7 @@ async function main() {
     { key: "publishDate", label: "出版时间", dataType: "text", sort: 4 },
     { key: "binding", label: "装帧", dataType: "text", sort: 5 },
     { key: "language", label: "语种", dataType: "text", sort: 6 },
-    { key: "category", label: "分类", dataType: "text", sort: 7 },
+    { key: "dimension", label: "分类", dataType: "text", sort: 7 },
     { key: "series", label: "丛书", dataType: "text", sort: 8 },
     { key: "edition", label: "版次", dataType: "text", sort: 9 }
   ];
@@ -296,7 +296,7 @@ async function main() {
         publishDate: "2024-01",
         binding: "精装",
         language: "中文",
-        category: "进口图书",
+        dimension: "进口图书",
         series: "示例丛书",
         edition: "第2版"
       }
@@ -310,7 +310,7 @@ async function main() {
         publishDate: "2024-03",
         binding: "精装",
         language: "中文",
-        category: "科技图书",
+        dimension: "科技图书",
         series: "测试丛书",
         edition: "第1版"
       }
@@ -510,7 +510,7 @@ async function main() {
           jobId: sampleJob.id,
           taskId: sampleTaskWithMachine.id,
           source: "TEXT",
-          category: "政治",
+          dimension: "政治",
           term: "敏感词A",
           variant: null,
           context: "……涉及敏感词A的上下文示例……",
@@ -524,7 +524,7 @@ async function main() {
           jobId: sampleJob.id,
           taskId: sampleTaskWithMachine.id,
           source: "TEXT",
-          category: "宗教",
+          dimension: "宗教",
           term: "敏感词B",
           variant: "敏感词B",
           context: "……涉及敏感词B的上下文示例……",
@@ -795,14 +795,14 @@ async function main() {
 
     const demoTerm =
       (await prisma.sensitiveLibraryTerm.findFirst({
-        where: { tenantId: demoAuditTenant.id, term: "演示敏感词", category: "演示分类" },
+        where: { tenantId: demoAuditTenant.id, term: "演示敏感词", dimension: "演示分类" },
       })) ||
       (await prisma.sensitiveLibraryTerm.create({
         data: {
           tenantId: demoAuditTenant.id,
           term: "演示敏感词",
           language: "ZH",
-          category: "演示分类",
+          dimension: "演示分类",
           level: "HIGH",
           enabled: true,
         },
@@ -876,7 +876,7 @@ async function main() {
           id: demoTerm.id,
           term: demoTerm.term,
           language: demoTerm.language,
-          category: demoTerm.category,
+          dimension: demoTerm.dimension,
           level: demoTerm.level,
           enabled: demoTerm.enabled,
           createdAt: demoTerm.createdAt,

@@ -35,7 +35,7 @@ export function RiskProfilePanel({ findings, selectedDimension = null, onSelectD
 
     findings.forEach((finding) => {
       if (isMatrixLikeFindingContext(finding.context)) return
-      const row = map.get(String(finding.category || '') as (typeof DIMENSIONS)[number])
+      const row = map.get(String(finding.dimension || '') as (typeof DIMENSIONS)[number])
       if (!row) return
       row.totalCount += 1
       const status = getFindingStatus(finding)

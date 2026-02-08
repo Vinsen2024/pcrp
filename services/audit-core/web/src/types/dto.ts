@@ -22,7 +22,7 @@ export type TaskItem = {
     publishDate?: string | null
     language?: string | null
     publishCountry?: string | null
-    category?: string | null
+    dimension?: string | null
     subject?: string | null
     audience?: string | null
     summary?: string | null
@@ -101,7 +101,7 @@ export type RecordItem = {
     publishDate?: string | null
     language?: string | null
     publishCountry?: string | null
-    category?: string | null
+    dimension?: string | null
     subject?: string | null
     audience?: string | null
     summary?: string | null
@@ -156,7 +156,7 @@ export type MachineReviewFinding = {
   taskId: number
   source: string
   field?: string | null
-  category: string
+  dimension: string
   term: string
   variant?: string | null
   context?: string | null
@@ -200,7 +200,6 @@ export type SensitiveLibraryTermItem = {
   tenantId?: number
   term: string
   language?: string | null
-  category: string
   dimension: string
   reasonCode?: string | null
   level: SensitiveLevel
@@ -506,7 +505,7 @@ export type MachineReviewScanHit = {
   id?: string
   type?: string
   level?: string | null
-  category?: string
+  dimension?: string
   term?: string
   termMain?: string
   termCompanions?: string[]
