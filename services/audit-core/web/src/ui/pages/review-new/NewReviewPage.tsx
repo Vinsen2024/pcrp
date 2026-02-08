@@ -3392,6 +3392,10 @@ export function NewReviewPage() {
       dispatchToast('请先选择图片证据维度', 'error')
       return
     }
+    if (!imageEvidenceType) {
+      dispatchToast('请先选择位置特征', 'error')
+      return
+    }
     const existing = imageEvidenceFacts.some((fact) => getImageEvidenceAssetId(fact) === String(asset.id))
     if (existing) {
       dispatchToast('该图片已在证据池中', 'info')
@@ -3494,10 +3498,10 @@ export function NewReviewPage() {
       <div className="assessment-grid">
         <div className="assessment-main">
           <section className="review-section metadata-card" style={{ position: 'relative' }}>
-            <span className="badge" style={{ position: 'absolute', top: 12, right: 12 }}>
-              来源：{task?.source || '—'}
-            </span>
-            <div className="metadata-cover">
+            <div className="metadata-cover" style={{ position: 'relative' }}>
+              <span className="badge" style={{ position: 'absolute', top: 8, left: 8 }}>
+                来源：{task?.source || '—'}
+              </span>
               {coverAsset ? (
                 <button className="cover-thumb" onClick={() => openViewer(coverAsset)}>
                   <img src={resolveAssetUrl(coverAsset.url)} alt="封面" />
@@ -3572,10 +3576,16 @@ export function NewReviewPage() {
               <TextClampBlock label="其他" value={otherIntroText} />
               <div className="metadata-divider" />
               <div className="metadata-text-block">
-                <div className="meta-row" style={{ justifyContent: 'space-between' }}>
+                <div className="meta-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                   <span className="meta-label">版本信息</span>
-                  <button className="btn btn-ghost" type="button" onClick={() => setVersionOpen((prev) => !prev)}>
-                    {versionOpen ? '收起' : '展开'}
+                  <button
+                    className="btn btn-ghost"
+                    type="button"
+                    aria-label={versionOpen ? '收起版本信息' : '展开版本信息'}
+                    style={{ padding: '2px 6px', lineHeight: 1 }}
+                    onClick={() => setVersionOpen((prev) => !prev)}
+                  >
+                    {versionOpen ? '▾' : '▸'}
                   </button>
                 </div>
                 {versionOpen && (
@@ -3805,6 +3815,7 @@ export function NewReviewPage() {
                       const displayName = asset ? roleTypeText(asset) : fact.termMain || '图片证据'
                       const createdByLabel = fact.createdBy ? `用户#${fact.createdBy}` : 'UNKNOWN'
                       const imageType = getImageEvidenceType(fact)
+                      const assetTypeLabel = asset?.type ? (TYPE_LABEL[asset.type] || asset.type) : ''
                       const isProtectedFile = (() => {
                         if (!imageUrl || typeof window === 'undefined') return false
                         const url = new URL(imageUrl, window.location.origin)
@@ -3827,7 +3838,8 @@ export function NewReviewPage() {
                           <div className="image-evidence-meta">
                             <span>{displayName}</span>
                             <span className="small muted" title={`维度：${dimension}`}>维度：{dimension}</span>
-                            <span className="small muted">类型：{imageType}</span>
+                            <span className="small muted">位置特征：{imageType}</span>
+                            {assetTypeLabel && <span className="small muted">资产类型：{assetTypeLabel}</span>}
                             <span className="small muted">添加人：{createdByLabel}</span>
                             <span className="small muted">{formatTokyoDateTime(getEvidenceUpdatedAt(fact))}</span>
                           </div>
