@@ -81,7 +81,7 @@ export function MetaPickMode({
   disabled = false,
 }: MetaPickModeProps) {
   const buttonLabel = enabled ? '退出选词' : '开启选词'
-  const lastSelectionRef = useRef<{ fingerprint: string; ts: number }>({ fingerprint: '', ts: 0 })
+  const lastSelectionRef = useRef<{ key: string; at: number }>({ key: '', at: 0 })
 
   const handleSelection = useMemo(
     () => () => {
@@ -117,9 +117,9 @@ export function MetaPickMode({
         selection.removeAllRanges()
         return
       }
-      const fingerprint = `${fieldKey}|${lengthCheck.value}|${range.startOffset}|${range.endOffset}`
-      if (lastSelectionRef.current.fingerprint === fingerprint && Date.now() - lastSelectionRef.current.ts < 300) return
-      lastSelectionRef.current = { fingerprint, ts: Date.now() }
+      const dedupKey = `${fieldKey}::${lengthCheck.value}`
+      if (lastSelectionRef.current.key === dedupKey && Date.now() - lastSelectionRef.current.at < 300) return
+      lastSelectionRef.current = { key: dedupKey, at: Date.now() }
       const rect = range.getBoundingClientRect()
       // 使用 data-meta-field/data-meta-label 绑定来源字段，避免文本区域缺失上下文。
       onSelection({

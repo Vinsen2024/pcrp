@@ -2392,6 +2392,7 @@ export function NewReviewPage() {
   const [manualRiskNote, setManualRiskNote] = useState('')
   const [manualRiskLocationField, setManualRiskLocationField] = useState('')
   const [manualRiskLoading, setManualRiskLoading] = useState(false)
+  const [manualRiskDraftSource, setManualRiskDraftSource] = useState<'MANUAL' | 'METADATA_SELECTION'>('MANUAL')
   const [metaPickMode, setMetaPickMode] = useState(true)
   const [metaPickHintOpen, setMetaPickHintOpen] = useState(false)
   const [metaPickHintRect, setMetaPickHintRect] = useState<DOMRect | null>(null)
@@ -2470,17 +2471,6 @@ export function NewReviewPage() {
   const focusTimerRef = useRef<number | null>(null)
   const riskFactsLoadedRef = useRef(false)
   const metadataRef = useRef<HTMLElement | null>(null)
-
-  useEffect(() => {
-    if (!metaPickHintOpen) return
-    const handleMouseDown = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null
-      if (target?.closest('.meta-pick-hint-card')) return
-      setMetaPickHintOpen(false)
-    }
-    document.addEventListener('mousedown', handleMouseDown)
-    return () => document.removeEventListener('mousedown', handleMouseDown)
-  }, [metaPickHintOpen])
 
   const bookIdFromQuery = query.get('bookId')
   const focusRiskFactId = query.get('focusRiskFact')?.trim() || ''
@@ -3679,6 +3669,7 @@ export function NewReviewPage() {
     setManualRiskTerm(selection.selectionText)
     setManualEvidenceElementType('TERM')
     setManualRiskLocationField('')
+    setManualRiskDraftSource('METADATA_SELECTION')
     setMetadataSelectionDraft(selection)
     setEvidenceDrawerMode('TEXT')
     setEvidenceDrawerOpen(true)
@@ -3758,6 +3749,8 @@ export function NewReviewPage() {
     if (!bookId || !Number.isFinite(taskId)) return
     const term = manualRiskTerm.trim()
     const locationField = manualRiskLocationField.trim()
+    const metadataMode = manualRiskDraftSource === 'METADATA_SELECTION' && Boolean(metadataSelectionDraft)
+    const metadataDraft = metadataMode ? metadataSelectionDraft : null
     if (!term) {
       window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '请填写敏感要素', variant: 'error' } }))
       return
@@ -3790,11 +3783,11 @@ export function NewReviewPage() {
     const locationJson = metadataMode
       ? {
         source: 'METADATA',
-        field: metadataSelectionDraft?.fieldKey,
-        fieldKey: metadataSelectionDraft?.fieldKey,
-        fieldLabel: metadataSelectionDraft?.fieldLabel,
-        selectionText: metadataSelectionDraft?.selectionText,
-        context: metadataSelectionDraft?.context,
+        field: metadataDraft?.fieldKey,
+        fieldKey: metadataDraft?.fieldKey,
+        fieldLabel: metadataDraft?.fieldLabel,
+        selectionText: metadataDraft?.selectionText,
+        context: metadataDraft?.context,
       }
       : buildManualLocationJson(taskId, bookId)
     if (!locationJson) {
@@ -3808,9 +3801,9 @@ export function NewReviewPage() {
         source: 'MANUAL',
         dimension: manualRiskDimension,
         reasonCode: manualRiskReasonCode || null,
-        elementType: manualEvidenceElementType,
+        elementType: metadataMode ? 'TERM' : manualEvidenceElementType,
         note: manualRiskNote.trim() || null,
-        locationField: metadataMode ? metadataSelectionDraft?.fieldKey : locationField || null,
+        locationField: metadataMode ? metadataDraft?.fieldKey : locationField || null,
       }
       if (metadataMode) {
         evidenceJson.language = resolvedLanguage
@@ -3826,6 +3819,7 @@ export function NewReviewPage() {
         evidenceJson,
       })
       const created = resp?.riskFact || resp?.item || resp?.fact
+      const newRiskFactId = created?.id ? String(created.id) : null
       logAudit('CREATE', 'TEXT', term, `新增证据：${term}`)
       setManualRiskTerm('')
       setManualRiskNote('')
@@ -3833,9 +3827,10 @@ export function NewReviewPage() {
       setManualRiskDimension('')
       setManualRiskReasonCode('')
       setManualRiskLocationField('')
+      setManualRiskDraftSource('MANUAL')
       setEvidenceDrawerOpen(false)
-      if (metadataMode && created?.id) {
-        setMetaPickRiskFactId(String(created.id))
+      if (metadataMode && newRiskFactId) {
+        setMetaPickRiskFactId(newRiskFactId)
       }
       if (metadataMode && !metaPickPendingAfterEvidence) {
         setMetadataSelectionDraft(null)
@@ -3849,17 +3844,17 @@ export function NewReviewPage() {
         dimension: manualRiskDimension,
       })
       await reloadRiskFacts()
-      if (metadataMode && created?.id && metaPickPendingAfterEvidence) {
+      if (metadataMode && newRiskFactId && metaPickPendingAfterEvidence && metadataDraft) {
         try {
-          await postPendingElement(
-            String(created.id),
-            metaPickPendingAfterEvidence.payload,
-            metaPickPendingAfterEvidence.elementType,
-          )
+          await postPendingElement(newRiskFactId, metaPickPendingAfterEvidence.payload, metaPickPendingAfterEvidence.elementType)
           dispatchToast('证据已创建；元素已提交入库（待确认）', 'success')
           setMetaPickPendingAfterEvidence(null)
+          setMetaPickRiskFactId(newRiskFactId)
+          setMetadataSelectionDraft(null)
         } catch (error) {
           dispatchToast(error instanceof Error ? error.message : '提交入库失败', 'error')
+          setMetaPickPendingAfterEvidence(null)
+          setMetadataSelectionDraft(null)
         }
       }
     } catch (error) {
@@ -3882,6 +3877,7 @@ export function NewReviewPage() {
     manualRiskLocationField,
     manualRiskReasonCode,
     manualRiskTerm,
+    manualRiskDraftSource,
     metadataSelectionDraft,
     metaPickPendingAfterEvidence,
     postPendingElement,
@@ -4096,11 +4092,14 @@ export function NewReviewPage() {
   const openEvidenceDrawer = useCallback((mode: 'TEXT' | 'IMAGE') => {
     setEvidenceDrawerMode(mode)
     setEvidenceDrawerOpen(true)
+    setManualRiskDraftSource('MANUAL')
   }, [])
 
   const closeEvidenceDrawer = useCallback(() => {
     setEvidenceDrawerOpen(false)
     setMetadataSelectionDraft(null)
+    setMetaPickPendingAfterEvidence(null)
+    setManualRiskDraftSource('MANUAL')
     setPendingSubmitEnabled(false)
   }, [])
 
