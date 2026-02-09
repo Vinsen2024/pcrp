@@ -13,15 +13,15 @@ MetaPick 自测清单（手动执行）
    - 浮层展示来源字段 label 正确，创建证据时 locationJson.fieldKey/fieldLabel 正确
 
 3) 去重/节流防护
-   - 快速鼠标抬起+键盘选择：不应重复弹层或重复触发
+   - 快速鼠标抬起+键盘选择：轻提示不应重复弹出
 
 4) 组合词伴随词限制
-   - 进入 COOCCURRENCE 伴随词模式，选词 >20 字提示错误且不加入 chips
+   - 选择 COOCCURRENCE，手填 companions >20 字提示错误并阻止提交
 
 5) 入库强绑定
-   - 直接点“添加为敏感元素（入库）”，确保创建证据后再提交 pending
+   - 直接点“加入敏感元素库”，先进入证据抽屉确认创建，再提交 pending
    - pending payload 含 taskId/bookId/riskFactId/fieldKey/selectionText/context
 
 6) TextNode 兼容
-   - 在简介/目录等长文本中双击选词，无报错
+   - 在简介/目录等长文本中双击选词，轻提示正常且无报错
 EOF

@@ -14,15 +14,14 @@ export type MetaPickSelection = {
   fieldLabel: string
   selectionText: string
   context: SelectionContext['context']
+  rect: DOMRect
 }
 
 type MetaPickModeProps = {
   enabled: boolean
-  flow: 'NONE' | 'EVIDENCE' | 'PENDING_COOCCURRENCE_COMPANION'
   metadataRef: React.RefObject<HTMLElement>
   onToggle: () => void
   onSelection: (selection: MetaPickSelection) => void
-  onCompanionSelection: (text: string) => void
   onSelectionError: (message: string) => void
   disabled?: boolean
 }
@@ -75,11 +74,9 @@ const resolveFieldElement = (node: Node | null) => {
 
 export function MetaPickMode({
   enabled,
-  flow,
   metadataRef,
   onToggle,
   onSelection,
-  onCompanionSelection,
   onSelectionError,
   disabled = false,
 }: MetaPickModeProps) {
@@ -89,7 +86,6 @@ export function MetaPickMode({
   const handleSelection = useMemo(
     () => () => {
       if (!enabled) return
-      if (flow === 'NONE') return
       const selection = window.getSelection()
       if (!selection || selection.rangeCount === 0) return
       const range = selection.getRangeAt(0)
@@ -114,14 +110,6 @@ export function MetaPickMode({
         selection.removeAllRanges()
         return
       }
-      if (flow === 'PENDING_COOCCURRENCE_COMPANION') {
-        const fingerprint = `companion|${lengthCheck.value}|${range.startOffset}|${range.endOffset}`
-        if (lastSelectionRef.current.fingerprint === fingerprint && Date.now() - lastSelectionRef.current.ts < 300) return
-        lastSelectionRef.current = { fingerprint, ts: Date.now() }
-        onCompanionSelection(lengthCheck.value)
-        selection.removeAllRanges()
-        return
-      }
       const fieldKey = fieldElement.getAttribute('data-meta-field')
       const fieldLabel = fieldElement.getAttribute('data-meta-label')
       if (!fieldKey || !fieldLabel) {
@@ -132,15 +120,17 @@ export function MetaPickMode({
       const fingerprint = `${fieldKey}|${lengthCheck.value}|${range.startOffset}|${range.endOffset}`
       if (lastSelectionRef.current.fingerprint === fingerprint && Date.now() - lastSelectionRef.current.ts < 300) return
       lastSelectionRef.current = { fingerprint, ts: Date.now() }
+      const rect = range.getBoundingClientRect()
       // 使用 data-meta-field/data-meta-label 绑定来源字段，避免文本区域缺失上下文。
       onSelection({
         fieldKey,
         fieldLabel,
         selectionText: lengthCheck.value,
         context: selectionContext.context,
+        rect,
       })
     },
-    [enabled, flow, metadataRef, onCompanionSelection, onSelection, onSelectionError],
+    [enabled, metadataRef, onSelection, onSelectionError],
   )
 
   useEffect(() => {
