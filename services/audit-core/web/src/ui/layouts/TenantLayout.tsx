@@ -7,6 +7,8 @@ export function TenantLayout() {
   const navigate = useNavigate()
   const me = getStoredUser()
   const devLike = isDevLikeEnv()
+  const isAdmin = !!me?.role && ['ADMIN', 'TENANT_ADMIN'].includes(me.role)
+  const isTenantUser = !!me?.role && !isAdmin
   const [toasts, setToasts] = useState<Array<{ id: number; message: string; variant: 'success' | 'error' | 'info' }>>([])
 
   useEffect(() => {
@@ -60,34 +62,40 @@ export function TenantLayout() {
           )}
         </div>
 
-        <div className="navSection">组织与个人用户</div>
-        <NavLink to="/app/dashboard" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-          <span className="navTitle">仪表盘</span>
-          <span className="navSub">统计数据</span>
-        </NavLink>
+        {isAdmin && (
+          <>
+            <div className="navSection">组织与个人用户</div>
+            <NavLink to="/app/dashboard" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">仪表盘</span>
+              <span className="navSub">统计数据</span>
+            </NavLink>
 
-        <div className="navGroup">
-          <div className="navGroupTitle">审读任务</div>
-          <NavLink to="/app/order/new" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-            <span className="navTitle">新增任务</span>
-          </NavLink>
-          <NavLink to="/app/order/pending" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-            <span className="navTitle">待审读</span>
-          </NavLink>
-          <NavLink to="/app/order/done" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-            <span className="navTitle">已审读</span>
-          </NavLink>
-        </div>
+            <NavLink to="/app/book-metadata" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">图书元数据库</span>
+              <span className="navSub">租户侧图书元数据</span>
+            </NavLink>
 
-        <NavLink to="/app/book-metadata" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-          <span className="navTitle">图书元数据库</span>
-          <span className="navSub">租户侧图书元数据</span>
-        </NavLink>
+            <NavLink to="/app/account" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">账号管理</span>
+              <span className="navSub">机构与账号信息</span>
+            </NavLink>
+          </>
+        )}
 
-        <NavLink to="/app/account" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
-          <span className="navTitle">账号管理</span>
-          <span className="navSub">机构与账号信息</span>
-        </NavLink>
+        {isTenantUser && (
+          <div className="navGroup">
+            <div className="navGroupTitle">审读任务</div>
+            <NavLink to="/app/order/new" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">新增任务</span>
+            </NavLink>
+            <NavLink to="/app/order/pending" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">待审读</span>
+            </NavLink>
+            <NavLink to="/app/order/done" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">已审读</span>
+            </NavLink>
+          </div>
+        )}
 
         {devLike && (
           <div className="navGroup" style={{ marginTop: 12 }}>
