@@ -2489,8 +2489,12 @@ export function NewReviewPage() {
     dimension?: string
     assetId?: string
   } | null>(null)
+  const [focusTick, setFocusTick] = useState(0)
+  const focusStateRef = useRef({ attempts: 0, done: false, lastId: '', toastShown: false })
+  const focusTimerRef = useRef<number | null>(null)
 
   const bookIdFromQuery = query.get('bookId')
+  const focusRiskFactId = query.get('focusRiskFact')?.trim() || ''
   const bookId = task?.isbn || bookIdFromQuery || ''
   const hitsWithoutList = useMemo(() => scanHits.filter((hit) => !isListSignal(hit)), [scanHits])
   const isAutoDecision = decision?.action === 'AUTO_PASS' || decision?.action === 'AUTO_BLOCK'
@@ -2549,6 +2553,54 @@ export function NewReviewPage() {
     await reloadAssets()
     await reloadRiskFacts()
   }, [reloadAssets, reloadRiskFacts])
+
+  const locateEvidenceById = useCallback((targetId: string) => {
+    if (!targetId || typeof document === 'undefined') return false
+    const el = document.getElementById(`evidence-${targetId}`)
+    if (!el) return false
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el.classList.add('evidence-focus')
+    if (focusTimerRef.current) {
+      window.clearTimeout(focusTimerRef.current)
+    }
+    focusTimerRef.current = window.setTimeout(() => {
+      el.classList.remove('evidence-focus')
+      focusTimerRef.current = null
+    }, 2500)
+    return true
+  }, [])
+
+  useEffect(() => {
+    if (!focusRiskFactId) return
+    if (focusStateRef.current.lastId !== focusRiskFactId) {
+      focusStateRef.current = { attempts: 0, done: false, lastId: focusRiskFactId, toastShown: false }
+    }
+    if (focusStateRef.current.done) return
+    const target = evidenceFacts.find((fact) => String(fact.id) === focusRiskFactId)
+    if (target) {
+      const nextTab = target.type === 'IMAGE' ? 'IMAGE' : 'TEXT'
+      if (evidenceTab !== nextTab) {
+        setEvidenceTab(nextTab)
+      }
+    }
+    if (evidenceDimensionFilter !== '全部') {
+      setEvidenceDimensionFilter('全部')
+    }
+    const found = locateEvidenceById(focusRiskFactId)
+    if (found) {
+      focusStateRef.current.done = true
+      return
+    }
+    focusStateRef.current.attempts += 1
+    if (focusStateRef.current.attempts < 10) {
+      const timer = window.setTimeout(() => setFocusTick((prev) => prev + 1), 250)
+      return () => window.clearTimeout(timer)
+    }
+    if (!focusStateRef.current.toastShown) {
+      dispatchToast('未找到对应证据', 'info')
+      focusStateRef.current.toastShown = true
+    }
+  }, [evidenceDimensionFilter, evidenceFacts, evidenceTab, focusRiskFactId, locateEvidenceById, focusTick])
 
   const logAudit = useCallback(
     (action: EvidenceAuditEntry['action'], scope: EvidenceAuditEntry['scope'], targetId: string, summary: string, extra?: string) => {
@@ -4303,7 +4355,12 @@ export function NewReviewPage() {
                         const title = isLead ? `来自线索：${fact.termMain || '命中项'}` : fact.termMain || '未命名证据'
                         const sourceLabel = isLead ? '线索导入' : '人工添加'
                         return (
-                          <div key={fact.id} id={`evidence-${fact.id}`} className={`evidence-card ${isLead ? 'is-lead' : ''}`}>
+                          <div
+                            key={fact.id}
+                            id={`evidence-${fact.id}`}
+                            data-evidence-id={fact.id}
+                            className={`evidence-card ${isLead ? 'is-lead' : ''}`}
+                          >
                             {isEditing ? (
                               <div className="evidence-edit">
                                 <div className="evidence-edit-row">
@@ -4435,7 +4492,7 @@ export function NewReviewPage() {
                         const createdByLabel = resolveCreatedByLabel(fact, currentUser)
                         const imageType = getImageEvidenceType(fact)
                         return (
-                          <div key={fact.id} id={`evidence-${fact.id}`} className="image-evidence-card">
+                          <div key={fact.id} id={`evidence-${fact.id}`} data-evidence-id={fact.id} className="image-evidence-card">
                             {asset && imageUrl ? (
                               <button className="image-evidence-thumb" onClick={() => openViewer(asset)}>
                                 <SecureImage src={imageUrl} alt={displayName} className="image-evidence-thumb-image" mode="thumb" />
