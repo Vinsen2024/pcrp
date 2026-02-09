@@ -178,7 +178,7 @@ tr:hover td{background:#F7F8FA}
 .meta-chip button{border:none;background:transparent;color:#2563EB;cursor:pointer;font-size:12px}
 .pending-element-panel{margin-top:12px;padding:8px;border:1px dashed var(--border);border-radius:10px;background:#F8FAFC;display:flex;flex-direction:column;gap:8px}
 .pending-element-form{display:flex;flex-direction:column;gap:8px}
-.evidence-focus{outline:2px solid #94A3B8;outline-offset:2px;border-radius:10px;background:rgba(226,232,240,.35)}
+.evidence-focus{outline:2px solid var(--primary);outline-offset:2px;border-radius:10px;background:transparent}
 .metadata-bottom{grid-column:1 / -1;display:flex;flex-direction:column;gap:12px;padding-top:4px}
 .metadata-divider{height:1px;background:var(--border)}
 .metadata-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}

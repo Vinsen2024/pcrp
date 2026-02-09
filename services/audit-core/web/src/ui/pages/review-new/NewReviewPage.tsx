@@ -2492,6 +2492,7 @@ export function NewReviewPage() {
   const [focusTick, setFocusTick] = useState(0)
   const focusStateRef = useRef({ attempts: 0, done: false, lastId: '', toastShown: false })
   const focusTimerRef = useRef<number | null>(null)
+  const evidenceSeenRef = useRef(false)
 
   const bookIdFromQuery = query.get('bookId')
   const focusRiskFactId = query.get('focusRiskFact')?.trim() || ''
@@ -2564,6 +2565,7 @@ export function NewReviewPage() {
       window.clearTimeout(focusTimerRef.current)
     }
     focusTimerRef.current = window.setTimeout(() => {
+      if (!document.body.contains(el)) return
       el.classList.remove('evidence-focus')
       focusTimerRef.current = null
     }, 2500)
@@ -2571,9 +2573,25 @@ export function NewReviewPage() {
   }, [])
 
   useEffect(() => {
+    return () => {
+      if (focusTimerRef.current) {
+        window.clearTimeout(focusTimerRef.current)
+        focusTimerRef.current = null
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (evidenceFacts.length > 0) {
+      evidenceSeenRef.current = true
+    }
+  }, [evidenceFacts])
+
+  useEffect(() => {
     if (!focusRiskFactId) return
     if (focusStateRef.current.lastId !== focusRiskFactId) {
       focusStateRef.current = { attempts: 0, done: false, lastId: focusRiskFactId, toastShown: false }
+      evidenceSeenRef.current = false
     }
     if (focusStateRef.current.done) return
     const target = evidenceFacts.find((fact) => String(fact.id) === focusRiskFactId)
@@ -2591,6 +2609,7 @@ export function NewReviewPage() {
       focusStateRef.current.done = true
       return
     }
+    if (!evidenceSeenRef.current) return
     focusStateRef.current.attempts += 1
     if (focusStateRef.current.attempts < 10) {
       const timer = window.setTimeout(() => setFocusTick((prev) => prev + 1), 250)
