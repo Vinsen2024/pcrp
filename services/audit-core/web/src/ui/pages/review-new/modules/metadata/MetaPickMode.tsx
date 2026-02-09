@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react'
+import React, { useEffect, useMemo, useRef } from 'react'
 
 type SelectionContext = {
   selectionText: string
@@ -62,10 +62,15 @@ const buildSelectionContext = (
 
 const resolveFieldElement = (node: Node | null) => {
   if (!node) return null
+  if (node.nodeType === Node.TEXT_NODE) {
+    const parent = node.parentElement
+    return parent ? parent.closest('[data-meta-field]') : null
+  }
   if (node instanceof Element) {
     return node.closest('[data-meta-field]')
   }
-  return node.parentElement?.closest('[data-meta-field]') || null
+  const parent = (node as { parentElement?: Element | null }).parentElement
+  return parent ? parent.closest('[data-meta-field]') : null
 }
 
 export function MetaPickMode({
@@ -79,6 +84,7 @@ export function MetaPickMode({
   disabled = false,
 }: MetaPickModeProps) {
   const buttonLabel = enabled ? '退出选词' : '开启选词'
+  const lastSelectionRef = useRef<{ fingerprint: string; ts: number }>({ fingerprint: '', ts: 0 })
 
   const handleSelection = useMemo(
     () => () => {
@@ -90,7 +96,9 @@ export function MetaPickMode({
       if (range.collapsed) return
       const container = metadataRef.current
       const anchorNode = selection.anchorNode
-      if (!container || !anchorNode || !container.contains(anchorNode)) return
+      const focusNode = selection.focusNode
+      if (!container || !anchorNode || !focusNode) return
+      if (!container.contains(anchorNode) || !container.contains(focusNode)) return
       const fieldElement = resolveFieldElement(range.commonAncestorContainer)
       if (!fieldElement) {
         onSelectionError('无法识别来源字段')
@@ -107,6 +115,9 @@ export function MetaPickMode({
         return
       }
       if (flow === 'PENDING_COOCCURRENCE_COMPANION') {
+        const fingerprint = `companion|${lengthCheck.value}|${range.startOffset}|${range.endOffset}`
+        if (lastSelectionRef.current.fingerprint === fingerprint && Date.now() - lastSelectionRef.current.ts < 300) return
+        lastSelectionRef.current = { fingerprint, ts: Date.now() }
         onCompanionSelection(lengthCheck.value)
         selection.removeAllRanges()
         return
@@ -118,6 +129,9 @@ export function MetaPickMode({
         selection.removeAllRanges()
         return
       }
+      const fingerprint = `${fieldKey}|${lengthCheck.value}|${range.startOffset}|${range.endOffset}`
+      if (lastSelectionRef.current.fingerprint === fingerprint && Date.now() - lastSelectionRef.current.ts < 300) return
+      lastSelectionRef.current = { fingerprint, ts: Date.now() }
       // 使用 data-meta-field/data-meta-label 绑定来源字段，避免文本区域缺失上下文。
       onSelection({
         fieldKey,
