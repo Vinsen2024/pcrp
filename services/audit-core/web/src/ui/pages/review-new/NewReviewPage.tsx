@@ -165,6 +165,14 @@ type MetadataSelectionDraft = {
 }
 
 type PendingElementType = 'TERM' | 'COOCCURRENCE' | 'ENTITY' | 'THEME'
+type PendingElementBinding = {
+  taskId: number
+  bookId: string
+  fieldKey: string
+  fieldLabel: string
+  selectionText: string
+  context: MetadataSelectionDraft['context']
+}
 
 type SecureImageMode = 'thumb' | 'viewer'
 
@@ -2400,7 +2408,8 @@ export function NewReviewPage() {
   const [metaPickPendingOpen, setMetaPickPendingOpen] = useState(false)
   const [metaPickPendingAfterEvidence, setMetaPickPendingAfterEvidence] = useState<{
     elementType: PendingElementType
-    payload: Record<string, unknown>
+    payload: Record<string, unknown> | null
+    binding: PendingElementBinding | null
   } | null>(null)
   const [metaPickRiskFactId, setMetaPickRiskFactId] = useState<string | null>(null)
   const [metaPickLanguageMode, setMetaPickLanguageMode] = useState<MetaPickLanguageMode>('AUTO')
@@ -3665,6 +3674,26 @@ export function NewReviewPage() {
     return 'unknown'
   }, [metaPickDetectedLanguage, metaPickLanguageMode])
 
+  const buildPendingBinding = useCallback(
+    (draft: MetadataSelectionDraft | null): PendingElementBinding | null => {
+      if (!draft || !bookId || !Number.isFinite(taskId)) return null
+      return {
+        taskId,
+        bookId,
+        fieldKey: draft.fieldKey,
+        fieldLabel: draft.fieldLabel,
+        selectionText: draft.selectionText,
+        context: draft.context,
+      }
+    },
+    [bookId, taskId],
+  )
+
+  const isValidPendingBinding = useCallback((binding: PendingElementBinding | null) => {
+    if (!binding) return false
+    return Boolean(binding.taskId) && Boolean(binding.bookId) && Boolean(binding.fieldKey) && Boolean(binding.fieldLabel) && Boolean(binding.selectionText)
+  }, [])
+
   const openMetaEvidenceDrawer = useCallback((selection: MetadataSelectionDraft) => {
     setManualRiskTerm(selection.selectionText)
     setManualEvidenceElementType('TERM')
@@ -3683,31 +3712,32 @@ export function NewReviewPage() {
 
   const handleAddPendingFromHint = useCallback(() => {
     if (!metadataSelectionDraft) return
+    const frozenBinding = buildPendingBinding(metadataSelectionDraft)
+    setMetaPickPendingAfterEvidence({
+      elementType: pendingElementType,
+      payload: null,
+      binding: frozenBinding,
+    })
     setMetaPickPendingOpen(true)
     setMetaPickHintOpen(false)
-  }, [metadataSelectionDraft])
+  }, [buildPendingBinding, metadataSelectionDraft, pendingElementType])
 
   const postPendingElement = useCallback(async (
     riskFactId: string,
     payload: Record<string, unknown>,
     elementType: PendingElementType,
+    binding: PendingElementBinding,
   ) => {
-    if (!metadataSelectionDraft || !bookId || !Number.isFinite(taskId)) return
     await apiPost('/api/admin/sensitive/pending-elements', {
       elementType,
       elementPayload: payload,
       binding: {
-        taskId,
-        bookId,
+        ...binding,
         riskFactId,
-        field: metadataSelectionDraft.fieldKey,
-        fieldKey: metadataSelectionDraft.fieldKey,
-        fieldLabel: metadataSelectionDraft.fieldLabel,
-        selectionText: metadataSelectionDraft.selectionText,
-        context: metadataSelectionDraft.context,
+        field: binding.fieldKey,
       },
     })
-  }, [bookId, metadataSelectionDraft, taskId])
+  }, [])
 
   const handleSubmitPendingElement = useCallback(async () => {
     if (!metadataSelectionDraft) return
@@ -3718,9 +3748,17 @@ export function NewReviewPage() {
       return
     }
     if (!metaPickRiskFactId) {
+      const frozenBinding = buildPendingBinding(metadataSelectionDraft)
+      if (!isValidPendingBinding(frozenBinding)) {
+        dispatchToast('入库信息丢失，请重新选词提交', 'error')
+        setMetaPickPendingAfterEvidence(null)
+        setMetaPickPendingOpen(false)
+        return
+      }
       setMetaPickPendingAfterEvidence({
         elementType: pendingElementType,
         payload: pendingPayload.payload,
+        binding: frozenBinding,
       })
       setMetaPickPendingOpen(false)
       openMetaEvidenceDrawer(metadataSelectionDraft)
@@ -3728,16 +3766,27 @@ export function NewReviewPage() {
       return
     }
     try {
-      await postPendingElement(metaPickRiskFactId, pendingPayload.payload, pendingElementType)
+      const frozenBinding = metaPickPendingAfterEvidence?.binding ?? buildPendingBinding(metadataSelectionDraft)
+      if (!isValidPendingBinding(frozenBinding)) {
+        dispatchToast('入库信息丢失，请重新选词提交', 'error')
+        setMetaPickPendingAfterEvidence(null)
+        setMetaPickPendingOpen(false)
+        return
+      }
+      await postPendingElement(metaPickRiskFactId, pendingPayload.payload, pendingElementType, frozenBinding)
       dispatchToast('元素已提交入库（待确认）', 'success')
+      setMetaPickPendingAfterEvidence(null)
       setMetaPickPendingOpen(false)
     } catch (error) {
       dispatchToast(error instanceof Error ? error.message : '提交入库失败', 'error')
     }
   }, [
     bookId,
+    buildPendingBinding,
+    isValidPendingBinding,
     metadataSelectionDraft,
     metaPickRiskFactId,
+    metaPickPendingAfterEvidence,
     openMetaEvidenceDrawer,
     pendingElementType,
     postPendingElement,
@@ -3844,13 +3893,25 @@ export function NewReviewPage() {
         dimension: manualRiskDimension,
       })
       await reloadRiskFacts()
-      if (metadataMode && newRiskFactId && metaPickPendingAfterEvidence && metadataDraft) {
+      if (metadataMode && newRiskFactId && metaPickPendingAfterEvidence?.payload) {
         try {
-          await postPendingElement(newRiskFactId, metaPickPendingAfterEvidence.payload, metaPickPendingAfterEvidence.elementType)
-          dispatchToast('证据已创建；元素已提交入库（待确认）', 'success')
-          setMetaPickPendingAfterEvidence(null)
-          setMetaPickRiskFactId(newRiskFactId)
-          setMetadataSelectionDraft(null)
+          const frozenBinding = metaPickPendingAfterEvidence.binding
+          if (!isValidPendingBinding(frozenBinding)) {
+            dispatchToast('入库信息丢失，请重新选词提交', 'error')
+            setMetaPickPendingAfterEvidence(null)
+            setMetadataSelectionDraft(null)
+          } else {
+            await postPendingElement(
+              newRiskFactId,
+              metaPickPendingAfterEvidence.payload,
+              metaPickPendingAfterEvidence.elementType,
+              frozenBinding,
+            )
+            dispatchToast('证据已创建；元素已提交入库（待确认）', 'success')
+            setMetaPickPendingAfterEvidence(null)
+            setMetaPickRiskFactId(newRiskFactId)
+            setMetadataSelectionDraft(null)
+          }
         } catch (error) {
           dispatchToast(error instanceof Error ? error.message : '提交入库失败', 'error')
           setMetaPickPendingAfterEvidence(null)
@@ -3880,6 +3941,7 @@ export function NewReviewPage() {
     manualRiskDraftSource,
     metadataSelectionDraft,
     metaPickPendingAfterEvidence,
+    isValidPendingBinding,
     postPendingElement,
     reloadRiskFacts,
     resolveMetaLanguage,
@@ -4188,6 +4250,7 @@ export function NewReviewPage() {
                 <div className="small muted">元数据</div>
                 <MetaPickMode
                   enabled={metaPickMode}
+                  disabled={evidenceDrawerOpen || metaPickPendingOpen}
                   metadataRef={metadataRef}
                   onToggle={() => {
                     setMetaPickMode((prev) => !prev)

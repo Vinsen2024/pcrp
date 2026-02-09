@@ -85,7 +85,7 @@ export function MetaPickMode({
 
   const handleSelection = useMemo(
     () => () => {
-      if (!enabled) return
+      if (!enabled || disabled) return
       const selection = window.getSelection()
       if (!selection || selection.rangeCount === 0) return
       const range = selection.getRangeAt(0)
@@ -97,6 +97,13 @@ export function MetaPickMode({
       if (!container.contains(anchorNode) || !container.contains(focusNode)) return
       const fieldElement = resolveFieldElement(range.commonAncestorContainer)
       if (!fieldElement) {
+        if (import.meta.env?.DEV) {
+          const snippet = (() => {
+            if (range.commonAncestorContainer instanceof Element) return range.commonAncestorContainer.outerHTML
+            return range.commonAncestorContainer.parentElement?.outerHTML
+          })()
+          console.warn('meta-pick: field missing', { snippet })
+        }
         onSelectionError('无法识别来源字段')
         selection.removeAllRanges()
         return
@@ -130,7 +137,7 @@ export function MetaPickMode({
         rect,
       })
     },
-    [enabled, metadataRef, onSelection, onSelectionError],
+    [disabled, enabled, metadataRef, onSelection, onSelectionError],
   )
 
   useEffect(() => {
