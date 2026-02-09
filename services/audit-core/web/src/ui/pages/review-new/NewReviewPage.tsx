@@ -2414,7 +2414,7 @@ export function NewReviewPage() {
   })
   const [pendingCooccurrenceForm, setPendingCooccurrenceForm] = useState({
     anchor: '',
-    companionsText: '',
+    companions: [] as string[],
     slop: 60,
     level: 'MEDIUM' as RiskFactLevel,
   })
@@ -3600,7 +3600,7 @@ export function NewReviewPage() {
         ok: true,
         payload: {
           anchor,
-          companions,
+          companions: companions.filter((item) => item !== anchor),
           slop: Number.isFinite(Number(pendingCooccurrenceForm.slop)) ? Number(pendingCooccurrenceForm.slop) : 60,
           level: pendingCooccurrenceForm.level,
           enabled: true,
@@ -3645,7 +3645,7 @@ export function NewReviewPage() {
     }
   }, [
     pendingCooccurrenceForm.anchor,
-    pendingCooccurrenceForm.companionsText,
+    pendingCooccurrenceForm.companions,
     pendingCooccurrenceForm.level,
     pendingCooccurrenceForm.slop,
     pendingElementType,
@@ -3758,7 +3758,6 @@ export function NewReviewPage() {
     if (!bookId || !Number.isFinite(taskId)) return
     const term = manualRiskTerm.trim()
     const locationField = manualRiskLocationField.trim()
-    const metadataMode = Boolean(metadataSelectionDraft)
     if (!term) {
       window.dispatchEvent(new CustomEvent('app:toast', { detail: { message: '请填写敏感要素', variant: 'error' } }))
       return
@@ -3806,7 +3805,7 @@ export function NewReviewPage() {
     try {
       const resolvedLanguage = metadataMode ? resolveMetaLanguage() : null
       const evidenceJson: Record<string, unknown> = {
-        source: metadataMode ? 'METADATA_SELECTION' : 'MANUAL',
+        source: 'MANUAL',
         dimension: manualRiskDimension,
         reasonCode: manualRiskReasonCode || null,
         elementType: manualEvidenceElementType,
