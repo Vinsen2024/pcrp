@@ -17,6 +17,7 @@ import { decisionEvaluator } from "../../../domain/machineReview/decisionEvaluat
 import { buildNormalizationJsonFromHit } from "../../../domain/machineReview/normalizationSchema.js";
 import { deriveRuleMetaFromHit } from "../../../domain/machineReview/findingRuleMeta.js";
 import { computeRulesetHash } from "../../../domain/machineReview/rulesetHash.js";
+import { assertFindingsRulesetHashConsistency } from "../../../domain/machineReview/assertRulesetHashConsistency.js";
 import { detectListByIsbn } from "../../../domain/machineReview/detectors/detectListByIsbn.js";
 import { detectEntitiesFromMetadata } from "../../../domain/machineReview/detectors/detectEntitiesFromMetadata.js";
 import { detectThemesFromMetadata } from "../../../domain/machineReview/detectors/detectThemesFromMetadata.js";
@@ -764,7 +765,7 @@ export async function scanMachineReview({ deps, req }) {
         baseIndex: index,
       });
       if (matched.findings.length > 0) {
-        findings.push(...matched.findings);
+        findings.push(...matched.findings.map((finding) => ({ ...finding, rulesetHash })));
         summary.totalHits += matched.summary.totalHits;
         Object.entries(matched.summary.categories).forEach(([tag, count]) => {
           summary.categories[tag] = (summary.categories[tag] || 0) + count;
@@ -773,6 +774,7 @@ export async function scanMachineReview({ deps, req }) {
     }
 
     if (findings.length > 0) {
+      assertFindingsRulesetHashConsistency({ job, findings });
       await deps.machineReviewFindingWriteRepo.createManyFindings({ data: findings });
 
       const signals = findings.map((f) => ({

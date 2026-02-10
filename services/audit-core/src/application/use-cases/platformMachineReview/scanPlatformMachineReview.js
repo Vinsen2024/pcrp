@@ -13,6 +13,7 @@ import { detectThemesFromMetadata } from "../../../domain/machineReview/detector
 import { buildNormalizationJsonFromHit } from "../../../domain/machineReview/normalizationSchema.js";
 import { deriveRuleMetaFromHit } from "../../../domain/machineReview/findingRuleMeta.js";
 import { computeRulesetHash } from "../../../domain/machineReview/rulesetHash.js";
+import { assertFindingsRulesetHashConsistency } from "../../../domain/machineReview/assertRulesetHashConsistency.js";
 import { resolvePlatformSensitiveLibrarySnapshot } from "./platformSensitiveLibrarySnapshot.js";
 import { getStandardizeOptions } from "../machineReview/helpers.js";
 import { standardizeSegments, standardizeText } from "../../../domain/text/standardizeText.js";
@@ -696,6 +697,10 @@ export async function scanPlatformMachineReview({ deps, req }) {
   const signals = buildSignals({ findings, isbn: task.isbn });
 
   if (findings.length > 0) {
+    assertFindingsRulesetHashConsistency({
+      job,
+      findings: findings.map((finding) => ({ ...finding, taskId: task.id })),
+    });
     await deps.machineReviewFindingRepo.createMany({
       data: findings.map((finding) => ({
         ...finding,

@@ -650,6 +650,7 @@ model MachineReviewJob {
   findings MachineReviewFinding[]
 
   @@index([taskId, createdAt])
+  @@index([rulesetHash])
   @@unique([idempotencyKey])
 }
 
@@ -679,6 +680,8 @@ model MachineReviewFinding {
   feedbacks MachineReviewFeedback[]
 
   @@index([taskId, createdAt])
+  @@index([rulesetHash])
+  @@index([jobId, rulesetHash])
 }
 
 model MachineReviewFeedback {

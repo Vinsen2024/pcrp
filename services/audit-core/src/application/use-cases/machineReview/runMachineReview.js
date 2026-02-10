@@ -9,6 +9,7 @@ import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
 import { buildNormalizationJsonFromHit } from "../../../domain/machineReview/normalizationSchema.js";
 import { deriveRuleMetaFromHit } from "../../../domain/machineReview/findingRuleMeta.js";
 import { computeRulesetHash } from "../../../domain/machineReview/rulesetHash.js";
+import { assertFindingsRulesetHashConsistency } from "../../../domain/machineReview/assertRulesetHashConsistency.js";
 import { ensureConfig, getStandardizeOptions, resolveMatrixRules } from "./helpers.js";
 import { resolveSensitiveLibrarySnapshot } from "./sensitiveLibrarySnapshot.js";
 
@@ -218,7 +219,7 @@ export async function runMachineReview({ deps, req }) {
         baseIndex: index,
       });
       if (matched.findings.length > 0) {
-        findings.push(...matched.findings);
+        findings.push(...matched.findings.map((finding) => ({ ...finding, rulesetHash })));
         summary.totalHits += matched.summary.totalHits;
         Object.entries(matched.summary.categories).forEach(([tag, count]) => {
           summary.categories[tag] = (summary.categories[tag] || 0) + count;
@@ -227,6 +228,7 @@ export async function runMachineReview({ deps, req }) {
     }
 
     if (findings.length > 0) {
+      assertFindingsRulesetHashConsistency({ job, findings });
       await deps.machineReviewFindingWriteRepo.createManyFindings({ data: findings });
 
       const signals = findings.map((f) => ({
