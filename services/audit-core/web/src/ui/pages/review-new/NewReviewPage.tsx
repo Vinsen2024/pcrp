@@ -31,6 +31,7 @@ import { MetaPickMode, type MetaPickSelection } from './modules/metadata/MetaPic
 import { detectLanguage } from './modules/metadata/detectLanguage'
 import { MetaPickTextBlock } from './modules/metadata/MetaPickTextBlock'
 import { DIMENSION_OPTIONS, getReasonOptions } from '../admin-sensitive/riskDimensions'
+import { getFindingDetail } from './services/findingDetail'
 import {
   EVIDENCE_ELEMENT_LABELS,
   EVIDENCE_ELEMENT_OPTIONS,
@@ -915,6 +916,23 @@ function toPersistedFindingKey(finding: MachineReviewFinding) {
   ].join('::')
 }
 
+function toRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  return value as Record<string, unknown>
+}
+
+function mapMatchSourceLabel(source: unknown) {
+  const key = typeof source === 'string' ? source.toUpperCase() : ''
+  if (key === 'PRIMARY') return '直接命中'
+  if (key === 'ALIAS') return '别名命中'
+  if (key === 'VARIANT') return '变体命中'
+  if (key === 'CODE') return '编码命中'
+  if (key === 'LIST') return '清单命中'
+  if (key === 'MATRIX') return '搭配命中'
+  if (key === 'COOCCUR') return '共现命中'
+  return '未分类'
+}
+
 function dispatchToast(message: string, variant: 'success' | 'error' | 'info' = 'info') {
   window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }))
 }
@@ -1706,6 +1724,8 @@ type LeadCardProps = {
   onCancelFalsePositive: () => void
   onSubmitFalsePositive: () => void
   onConvert: () => void
+  onOpenExplain?: (hit: ScanHit) => void
+  canOpenExplain?: (hit: ScanHit) => boolean
 }
 
 function LeadCard({
@@ -1719,6 +1739,8 @@ function LeadCard({
   onCancelFalsePositive,
   onSubmitFalsePositive,
   onConvert,
+  onOpenExplain,
+  canOpenExplain,
 }: LeadCardProps) {
   const [expanded, setExpanded] = useState(false)
   const groupedLocations = useMemo(() => {
@@ -1786,6 +1808,26 @@ function LeadCard({
           </button>
         )}
       </div>
+
+      {item.hits.length > 0 && (
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+          {item.hits.map((hit, index) => {
+            const enabled = canOpenExplain ? canOpenExplain(hit) : false
+            return (
+              <button
+                key={`${item.key}-explain-${index}`}
+                className="btn btn-ghost"
+                type="button"
+                disabled={!enabled}
+                title={enabled ? '查看该命中的解释' : '该命中暂无可读取的落库详情'}
+                onClick={() => onOpenExplain?.(hit)}
+              >
+                查看解释 #{index + 1}
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       {statusLabel && <div className="lead-card-status small">{statusLabel}</div>}
       {item.status === 'FALSE_POSITIVE' && item.falsePositiveNote && (
@@ -2382,6 +2424,10 @@ export function NewReviewPage() {
   const [leadHistoryDimensionFilter, setLeadHistoryDimensionFilter] = useState<string>('全部')
   const [falsePositiveNotes, setFalsePositiveNotes] = useState<Record<string, string>>({})
   const [falsePositiveEditorKey, setFalsePositiveEditorKey] = useState<string | null>(null)
+  const [selectedHitFindingId, setSelectedHitFindingId] = useState<number | null>(null)
+  const [selectedFindingDetail, setSelectedFindingDetail] = useState<MachineReviewFinding | null>(null)
+  const [isExplainOpen, setIsExplainOpen] = useState(false)
+  const [loadingExplain, setLoadingExplain] = useState(false)
   const [evidenceTab, setEvidenceTab] = useState<'TEXT' | 'IMAGE'>('TEXT')
   const [evidenceDimensionFilter, setEvidenceDimensionFilter] = useState<string>('全部')
   const [evidenceDrawerOpen, setEvidenceDrawerOpen] = useState(false)
@@ -2846,6 +2892,28 @@ export function NewReviewPage() {
     }
   }, [assessmentHitFindingIdMap, assessmentHitStatusMap])
 
+  const openExplain = useCallback(async (hit: ScanHit) => {
+    const key = toAssessmentHitKey(hit)
+    const findingId = assessmentHitFindingIdMap[key]
+    if (!findingId) {
+      dispatchToast('该命中暂无可读取的落库记录，请先执行正式机审', 'info')
+      return
+    }
+
+    setSelectedHitFindingId(findingId)
+    setIsExplainOpen(true)
+    setLoadingExplain(true)
+    try {
+      const detail = await getFindingDetail(findingId)
+      setSelectedFindingDetail(detail)
+    } catch (error) {
+      setSelectedFindingDetail(null)
+      dispatchToast(error instanceof Error ? error.message : '命中解释加载失败', 'error')
+    } finally {
+      setLoadingExplain(false)
+    }
+  }, [assessmentHitFindingIdMap])
+
   const leadContext = useMemo(
     () => (leadEvidenceHit ? resolveContextText(leadEvidenceHit) : { text: '', canHighlight: false, reason: '暂无上下文' }),
     [leadEvidenceHit],
@@ -3295,6 +3363,8 @@ export function NewReviewPage() {
                     const ruleId = item.ruleId
                     openLeadEvidenceDrawer(hit, ruleId, item.ruleMeta || null, toAssessmentHitKey(hit))
                   }}
+                  onOpenExplain={openExplain}
+                  canOpenExplain={(hit) => Boolean(assessmentHitFindingIdMap[toAssessmentHitKey(hit)])}
                 />
               )
             })}
@@ -5228,6 +5298,41 @@ export function NewReviewPage() {
           </div>
         </div>
       )}
+      {isExplainOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-card modal-card-large">
+            <div className="modal-header">
+              <div className="modal-title">命中解释（归一化）</div>
+              <button className="btn btn-ghost" type="button" onClick={() => setIsExplainOpen(false)}>
+                关闭
+              </button>
+            </div>
+            <div className="modal-body">
+              {loadingExplain && <div className="small muted">加载中…</div>}
+              {!loadingExplain && (() => {
+                const normalization = toRecord(selectedFindingDetail?.normalizationJson)
+                if (!normalization) {
+                  return <div className="small muted">该命中生成于归一化解释落库前</div>
+                }
+                const rule = toRecord(normalization.rule)
+                return (
+                  <div className="history-item">
+                    <div className="history-item-title">命中解释（归一化）</div>
+                    <div className="small">命中来源：{mapMatchSourceLabel(normalization.matchSource)}</div>
+                    <div className="small">命中原文：{String(normalization.matchedText || '—')}</div>
+                    <div className="small">识别为：{String(normalization.canonical || '—')}</div>
+                    {normalization.matchedBy && <div className="small">匹配方式：{String(normalization.matchedBy)}</div>}
+                    {rule?.ruleName && <div className="small">规则名称：{String(rule.ruleName)}</div>}
+                    {normalization.strategyVersion && <div className="small muted">策略版本：{String(normalization.strategyVersion)}</div>}
+                    {selectedHitFindingId != null && <div className="small muted">Finding ID：{selectedHitFindingId}</div>}
+                  </div>
+                )
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+
       {auditOpen && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
           <div className="modal-card modal-card-large">

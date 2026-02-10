@@ -165,6 +165,7 @@ export type MachineReviewFinding = {
   paragraph?: string | null
   offsetStart?: number | null
   offsetEnd?: number | null
+  normalizationJson?: Record<string, unknown> | null
   createdAt: string
   feedback?: MachineReviewFeedback | null
 }
