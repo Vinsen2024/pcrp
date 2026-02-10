@@ -7,6 +7,22 @@ export function createMachineReviewFindingRepo(prisma) {
         include: { feedbacks: true }
       });
     },
+    async findManyForAudit({ where, orderBy, take }) {
+      return prisma.machineReviewFinding.findMany({
+        where,
+        orderBy,
+        take,
+        include: {
+          job: {
+            select: {
+              id: true,
+              effectiveAt: true,
+              rulesetHash: true,
+            },
+          },
+        },
+      });
+    },
     async findById({ id }) {
       return prisma.machineReviewFinding.findUnique({
         where: { id },
