@@ -3,6 +3,7 @@ set -eu
 
 DB_RESET_ON_START="${DB_RESET_ON_START:-false}"
 PRISMA_SCHEMA_PATH="./prisma/schema.prisma"
+CONFIG_PATH="./prisma.config.ts"
 OUTPUT_FILE="/tmp/prisma-deploy.log"
 
 log() {
@@ -23,7 +24,7 @@ log "DB init start"
 
 if [ "$DB_RESET_ON_START" = "true" ]; then
   log "reset enabled, running prisma migrate reset"
-  if npx prisma migrate reset --force --skip-seed --schema "$PRISMA_SCHEMA_PATH"; then
+  if npx prisma migrate reset --force --skip-seed --schema "$PRISMA_SCHEMA_PATH" --config "$CONFIG_PATH"; then
     log "migrate reset success"
   else
     log "migrate reset failed"
@@ -34,7 +35,7 @@ if [ "$DB_RESET_ON_START" = "true" ]; then
 fi
 
 log "reset disabled, running prisma migrate deploy"
-if npx prisma migrate deploy --schema "$PRISMA_SCHEMA_PATH" 2>&1 | tee "$OUTPUT_FILE"; then
+if npx prisma migrate deploy --schema "$PRISMA_SCHEMA_PATH" --config "$CONFIG_PATH" 2>&1 | tee "$OUTPUT_FILE"; then
   log "migrate deploy success"
   run_seed_if_present
   exit 0
@@ -47,7 +48,7 @@ if grep -q "P3005" "$OUTPUT_FILE"; then
   log "  a) (local/test) set DB_RESET_ON_START=true to run prisma migrate reset --force"
   log "  b) (production) baseline the existing schema manually, e.g.:"
   log "     npx prisma migrate resolve --applied <baseline_migration_name>"
-  log "     npx prisma migrate deploy --schema $PRISMA_SCHEMA_PATH"
+  log "     npx prisma migrate deploy --schema $PRISMA_SCHEMA_PATH --config $CONFIG_PATH"
   exit 1
 fi
 
