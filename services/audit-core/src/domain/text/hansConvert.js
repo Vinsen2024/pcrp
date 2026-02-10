@@ -25,6 +25,10 @@ const require = createRequire(import.meta.url);
 let externalConverter = null;
 let lastMode = "fallback";
 
+function toEngineLabel(mode) {
+  return mode === "external" ? "opencc-js" : "fallback";
+}
+
 function buildExternalConverter() {
   // 优先使用成熟依赖（若运行环境已安装，例如 opencc-js）；
   // 若不可用，则自动回退到本地映射转换，确保扫描链路不崩。
@@ -77,7 +81,10 @@ function fallbackConvert(text) {
 
 export function hansToSimplified(input) {
   const text = String(input ?? "");
-  if (!text) return "";
+  if (!text) {
+    lastMode = "fallback";
+    return "";
+  }
 
   if (text.length <= MAX_CACHE_TEXT_LEN) {
     const cached = CACHE.get(text);
@@ -106,12 +113,18 @@ export function hansToSimplified(input) {
   return result;
 }
 
+export function getHansEngineLabel() {
+  return toEngineLabel(lastMode);
+}
+
 export function __getHansConverterMode() {
   return lastMode;
 }
 
 export function __setHansConverterForTest(converter) {
   externalConverter = typeof converter === "function" ? converter : null;
+  CACHE.clear();
+  lastMode = externalConverter ? "external" : "fallback";
 }
 
 export function __resetHansConverterForTest() {
@@ -122,6 +135,7 @@ export function __resetHansConverterForTest() {
 
 export default {
   hansToSimplified,
+  getHansEngineLabel,
   __getHansConverterMode,
   __setHansConverterForTest,
   __resetHansConverterForTest,

@@ -13,6 +13,7 @@ import {
   __getHansConverterMode,
   __setHansConverterForTest,
   __resetHansConverterForTest,
+  getHansEngineLabel,
   hansToSimplified,
 } from "../../src/domain/text/hansConvert.js";
 import { buildNormalizationJsonFromHit } from "../../src/domain/machineReview/normalizationSchema.js";
@@ -65,6 +66,20 @@ test("hans converter falls back when external converter throws", () => {
   const out = hansToSimplified("繁體");
   assert.equal(out, "繁体");
   assert.equal(__getHansConverterMode(), "fallback");
+  __resetHansConverterForTest();
+});
+
+test("getHansEngineLabel maps runtime mode", () => {
+  __resetHansConverterForTest();
+  __setHansConverterForTest((input) => String(input));
+  hansToSimplified("繁體");
+  assert.equal(getHansEngineLabel(), "opencc-js");
+
+  __setHansConverterForTest(() => {
+    throw new Error("boom");
+  });
+  hansToSimplified("繁體");
+  assert.equal(getHansEngineLabel(), "fallback");
   __resetHansConverterForTest();
 });
 
@@ -123,6 +138,8 @@ test("metadata alias hit keeps matchedBy and matchSource", () => {
 });
 
 test("strategyVersion appends nfkc/hans flags", () => {
+  __resetHansConverterForTest();
+  __setHansConverterForTest((input) => String(input).replaceAll("繁體", "繁体").replaceAll("電腦", "电脑"));
   const hit = { termMain: "foo", explain: {} };
   assert.equal(buildNormalizationJsonFromHit(hit).strategyVersion, "norm-v1");
   assert.equal(buildNormalizationJsonFromHit(hit, { enableNFKC: true }).strategyVersion, "norm-v1+nfkc");
@@ -138,6 +155,21 @@ test("strategyVersion appends nfkc/hans flags", () => {
   assert.equal(withHans.strategyVersion, "norm-v1+hans+gapfold");
   assert.equal(withHans.standardizeFlags.hans, true);
   assert.equal(withHans.standardizedTextSample, "繁体电脑");
+  assert.equal(withHans.hansEngine, "opencc-js");
+
+  __setHansConverterForTest(() => {
+    throw new Error("boom");
+  });
+  const withFallback = buildNormalizationJsonFromHit(
+    { ...hit, explain: { evidence: { matchedText: "繁體" } } },
+    { enableHans: true }
+  );
+  assert.equal(withFallback.hansEngine, "fallback");
+
+  const hansOff = buildNormalizationJsonFromHit(hit, { enableNFKC: true });
+  assert.equal(hansOff.hansEngine, null);
+
+  __resetHansConverterForTest();
 });
 
 test("getMachineReviewFindingDetail is compatible with historical null normalizationJson", async () => {

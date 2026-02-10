@@ -1,4 +1,5 @@
 import { standardizeText } from "../text/standardizeText.js";
+import { getHansEngineLabel } from "../text/hansConvert.js";
 
 const MATCH_SOURCE_VALUES = new Set([
   "PRIMARY",
@@ -119,6 +120,10 @@ function normalizeRule(hit) {
 }
 
 export function buildNormalizationJsonFromHit(hit, options = {}) {
+  const hansEnabled = options?.enableHans === true;
+  const standardizedTextSample = buildStandardizedTextSample(hit, options);
+  const hansEngine = hansEnabled && standardizedTextSample ? getHansEngineLabel() : null;
+
   return {
     matchSource: normalizeMatchSource(hit),
     matchedText: normalizeMatchedText(hit),
@@ -126,7 +131,8 @@ export function buildNormalizationJsonFromHit(hit, options = {}) {
     canonical: normalizeCanonical(hit),
     rule: normalizeRule(hit),
     strategyVersion: buildStrategyVersion(options),
+    hansEngine,
     standardizeFlags: buildStandardizeFlags(options),
-    standardizedTextSample: buildStandardizedTextSample(hit, options),
+    standardizedTextSample,
   };
 }

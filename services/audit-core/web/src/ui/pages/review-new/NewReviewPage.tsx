@@ -5324,6 +5324,11 @@ export function NewReviewPage() {
                     {normalization.matchedBy && <div className="small">匹配方式：{String(normalization.matchedBy)}</div>}
                     {rule?.ruleName && <div className="small">规则名称：{String(rule.ruleName)}</div>}
                     {normalization.strategyVersion && <div className="small muted">策略版本：{String(normalization.strategyVersion)}</div>}
+                    {normalization.hansEngine && (
+                      <div className="small muted">
+                        简繁引擎：{String(normalization.hansEngine) === 'opencc-js' ? 'OpenCC（opencc-js）' : 'Fallback'}
+                      </div>
+                    )}
                     {selectedHitFindingId != null && <div className="small muted">Finding ID：{selectedHitFindingId}</div>}
                   </div>
                 )
