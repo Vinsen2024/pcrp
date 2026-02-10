@@ -4,14 +4,24 @@ import { createManualTask } from "../../src/application/use-cases/reviewTasks/cr
 import { runMachineReview } from "../../src/application/use-cases/machineReview/runMachineReview.js";
 import { submitMachineReviewFeedback } from "../../src/application/use-cases/machineReview/submitMachineReviewFeedback.js";
 import { listMachineReviewFindings } from "../../src/application/use-cases/machineReview/listMachineReviewFindings.js";
+import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import pg from "pg";
 import { execSync } from "child_process";
 import bcrypt from "bcryptjs";
+
+function createPrismaClient() {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) throw new Error("DATABASE_URL is required");
+  const { Pool } = pg;
+  const adapter = new PrismaPg(new Pool({ connectionString }));
+  return new PrismaClient({ adapter });
+}
 
 let prisma = null;
 
 async function initPrismaClient() {
-  const { PrismaClient } = await import("@prisma/client");
-  prisma = new PrismaClient();
+  prisma = createPrismaClient();
 }
 
 function ensureSafeEnvAndDbPush() {
