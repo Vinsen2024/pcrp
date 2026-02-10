@@ -104,7 +104,7 @@ function pushHit(result, hit) {
   incrementSummary(result.jobSummary, { type: hit.type, level: hit.level });
 }
 
-function scanSingleTerms({ result, segments, terms }) {
+function scanSingleTerms({ result, segments, terms, options = {} }) {
   if (!terms.length) return;
   const compiledTerms = terms.map((t) => ({
     term: t.term,
@@ -112,7 +112,7 @@ function scanSingleTerms({ result, segments, terms }) {
     dimension: t.dimension || null,
     reasonCode: t.reasonCode || null,
     level: t.level || null,
-    regex: buildVariantRegex(t.term),
+    regex: buildVariantRegex(t.term, { enableGapTolerance: options.enablePunctGapFold !== true }),
   }));
 
   segments.forEach((segment) => {
@@ -407,7 +407,7 @@ export function scanMachineReview({
     scanPlatformMatrix({ result, segments: normalizedSegments, matrixGroups });
     if (cooccurrences.length > 0 || terms.length > 0) {
       scanCooccurrences({ result, segments: normalizedSegments, cooccurrences });
-      scanSingleTerms({ result, segments: normalizedSegments, terms });
+      scanSingleTerms({ result, segments: normalizedSegments, terms, options });
     }
   } else {
     const mode = options.mode || "auto";
@@ -416,7 +416,7 @@ export function scanMachineReview({
       scanMatrixPatterns({ result, segments: normalizedSegments, matrixGroups });
     } else {
       scanCooccurrences({ result, segments: normalizedSegments, cooccurrences });
-      scanSingleTerms({ result, segments: normalizedSegments, terms });
+      scanSingleTerms({ result, segments: normalizedSegments, terms, options });
     }
   }
 

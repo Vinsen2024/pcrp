@@ -180,7 +180,7 @@ async function loadPlatformMatrixGroups(deps, tenantCode) {
   return { groups, activeVersion };
 }
 
-function buildEmptyPlatformScanResult({ tenantCode, segments, dryRun }) {
+function buildEmptyPlatformScanResult({ tenantCode, segments, dryRun, standardizeOptions }) {
   return scanCore({
     tenantId: tenantCode,
     provider: SCAN_PROVIDER.PLATFORM,
@@ -196,7 +196,7 @@ function buildEmptyPlatformScanResult({ tenantCode, segments, dryRun }) {
         dryRun,
       },
     },
-    options: { mode: "matrix" },
+    options: { mode: "matrix", enablePunctGapFold: standardizeOptions.enablePunctGapFold === true },
   });
 }
 
@@ -440,7 +440,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
   const hasMatrix = groups.length > 0 && activeVersion;
   const hasLibrary = Boolean(librarySnapshot?.configVersion);
   if (!hasMatrix && !hasLibrary) {
-    const scanResult = buildEmptyPlatformScanResult({ tenantCode, segments: standardizedSegments, dryRun });
+    const scanResult = buildEmptyPlatformScanResult({ tenantCode, segments: standardizedSegments, dryRun, standardizeOptions });
     const scanResultHash = computeScanResultHash(scanResult);
     const durationMs = Date.now() - startedAt;
     logScan({
@@ -500,7 +500,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
     provider: SCAN_PROVIDER.PLATFORM,
     segments: standardizedSegments,
     rulesSnapshot,
-    options: { mode: "matrix" },
+    options: { mode: "matrix", enablePunctGapFold: standardizeOptions.enablePunctGapFold === true },
   });
   const book = await loadTaskBook(deps, task);
   const metadata = buildStructuredMetadata(book, standardizeOptions);

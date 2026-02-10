@@ -518,7 +518,7 @@ export async function scanMachineReview({ deps, req }) {
     provider: SCAN_PROVIDER.LOCAL,
     segments: standardizedSegments,
     rulesSnapshot,
-    options: { mode: useMatrix ? "matrix" : "terms" },
+    options: { mode: useMatrix ? "matrix" : "terms", enablePunctGapFold: standardizeOptions.enablePunctGapFold === true },
   });
 
   const combinedHits = [...listSignalHits, ...metadataHits, ...scanResult.hits];

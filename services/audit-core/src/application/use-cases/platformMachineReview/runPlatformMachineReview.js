@@ -275,7 +275,7 @@ export async function runPlatformMachineReview({ deps, req }) {
     provider: SCAN_PROVIDER.PLATFORM,
     segments: normalizedSegments,
     rulesSnapshot,
-    options: { mode: "matrix" },
+    options: { mode: "matrix", enablePunctGapFold: standardizeOptions.enablePunctGapFold === true },
   });
   const book = await loadTaskBook(deps, task);
   const metadata = buildStructuredMetadata(book);

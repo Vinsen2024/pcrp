@@ -192,6 +192,7 @@ export type MachineReviewConfig = {
   usedCount: number
   textStandardizeEnableNFKC?: boolean
   textStandardizeEnableHansConversion?: boolean
+  textStandardizeEnablePunctGapFold?: boolean
   updatedAt: string
 }
 

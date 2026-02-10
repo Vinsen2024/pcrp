@@ -29,6 +29,7 @@ const defaultMachineConfig: MachineReviewConfig = {
   usedCount: 0,
   textStandardizeEnableNFKC: false,
   textStandardizeEnableHansConversion: false,
+  textStandardizeEnablePunctGapFold: false,
   updatedAt: '',
 }
 
@@ -153,6 +154,7 @@ export function ConfigCenterPage() {
         quota: machineConfig.quota,
         textStandardizeEnableNFKC: machineConfig.textStandardizeEnableNFKC === true,
         textStandardizeEnableHansConversion: machineConfig.textStandardizeEnableHansConversion === true,
+        textStandardizeEnablePunctGapFold: machineConfig.textStandardizeEnablePunctGapFold === true,
       })
       setMachineConfig({ ...defaultMachineConfig, ...resp })
       setOk('机审配置已保存')
@@ -328,6 +330,17 @@ export function ConfigCenterPage() {
                       onChange={(e) => setMachineConfig((prev) => ({ ...prev, textStandardizeEnableHansConversion: e.target.checked }))}
                     />
                     <span>启用简繁归一（A3）</span>
+                  </label>
+                </div>
+                <div>
+                  <div className="small">textStandardizeEnablePunctGapFold</div>
+                  <label className="row" style={{ marginTop: 6 }}>
+                    <input
+                      type="checkbox"
+                      checked={machineConfig.textStandardizeEnablePunctGapFold === true}
+                      onChange={(e) => setMachineConfig((prev) => ({ ...prev, textStandardizeEnablePunctGapFold: e.target.checked }))}
+                    />
+                    <span>启用符号/间隔折叠（gapfold）</span>
                   </label>
                 </div>
                 <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>

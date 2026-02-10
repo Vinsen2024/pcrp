@@ -10,6 +10,8 @@ import {
   standardizeText,
 } from "../../src/domain/text/standardizeText.js";
 import { buildNormalizationJsonFromHit } from "../../src/domain/machineReview/normalizationSchema.js";
+import { buildVariantRegex } from "../../src/domain/machineReview/rules.js";
+import { scanMachineReview as scanCore } from "../../src/domain/machineReview/scanCore.js";
 import { getMachineReviewFindingDetail } from "../../src/application/use-cases/machineReview/getMachineReviewFindingDetail.js";
 
 function normalizeSegmentsForIdempotency(segments) {
@@ -96,6 +98,10 @@ test("strategyVersion appends nfkc/hans flags", () => {
     buildNormalizationJsonFromHit(hit, { enableNFKC: true, enableHans: true }).strategyVersion,
     "norm-v1+nfkc+hans"
   );
+  assert.equal(
+    buildNormalizationJsonFromHit(hit, { enableNFKC: true, enablePunctGapFold: true }).strategyVersion,
+    "norm-v1+nfkc+gapfold"
+  );
 });
 
 test("getMachineReviewFindingDetail is compatible with historical null normalizationJson", async () => {
@@ -170,4 +176,39 @@ test("idempotency key/hash keep stable for same raw input", () => {
 
   assert.equal(beforeHash, afterHash);
   assert.equal(beforeKey, afterKey);
+});
+
+
+test("gapfold OFF keeps regex gap tolerance", () => {
+  const regex = buildVariantRegex("炸药", { enableGapTolerance: true });
+  assert.equal(regex.source.includes("[\\s\\W_]*"), true);
+  assert.equal(regex.test("炸-药"), true);
+});
+
+test("gapfold ON removes regex gap tolerance while standardizeText handles gap", () => {
+  const regex = buildVariantRegex("炸药", { enableGapTolerance: false });
+  assert.equal(regex.source.includes("[\\s\\W_]*"), false);
+  assert.equal(regex.test("炸-药"), false);
+  assert.equal(standardizeText("炸-药", { enablePunctGapFold: true }), "炸药");
+  assert.equal(standardizeText("炸_ 药", { enablePunctGapFold: true }), "炸药");
+});
+
+test("scan hit parity between OFF(regex-gap) and ON(gapfold)", () => {
+  const base = {
+    tenantId: 1,
+    provider: "LOCAL",
+    rulesSnapshot: { terms: [{ term: "炸药", dimension: "SENSITIVE", level: "HIGH" }], cooccurrences: [], matrixGroups: [], configVersion: "v1" },
+  };
+  const off = scanCore({
+    ...base,
+    segments: [{ source: "TEXT", text: "这里有炸-药" }],
+    options: { mode: "terms", enablePunctGapFold: false },
+  });
+  const on = scanCore({
+    ...base,
+    segments: [{ source: "TEXT", text: standardizeText("这里有炸-药", { enablePunctGapFold: true }) }],
+    options: { mode: "terms", enablePunctGapFold: true },
+  });
+  assert.equal(off.hits.length, 1);
+  assert.equal(on.hits.length, 1);
 });

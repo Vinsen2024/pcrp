@@ -1,5 +1,6 @@
 const ZERO_WIDTH_RE = /[\uFEFF\u200B\u200C\u200D\u2060\u180E]/g;
 const CONTROL_RE = /[\u0000-\u0008\u000B-\u000C\u000E-\u001F\u007F]/g;
+const PUNCT_GAP_FOLD_RE = /[\s_\-·•/\|:;，。！？、()\[\]{}<>《》“”‘’~`!@#$%^&*+=]+/g;
 
 function collapseWhitespace(input) {
   return input.replace(/\s+/g, " ");
@@ -11,7 +12,12 @@ function convertToHans(input) {
 }
 
 export function standardizeText(value, options = {}) {
-  const { enableNFKC = false, enableHans = false, lowercase = false } = options;
+  const {
+    enableNFKC = false,
+    enableHans = false,
+    enablePunctGapFold = false,
+    lowercase = false,
+  } = options;
   let text = String(value ?? "");
 
   text = text.replace(ZERO_WIDTH_RE, "");
@@ -24,6 +30,10 @@ export function standardizeText(value, options = {}) {
 
   if (enableHans) {
     text = convertToHans(text);
+  }
+
+  if (enablePunctGapFold) {
+    text = text.replace(PUNCT_GAP_FOLD_RE, "");
   }
 
   const trimmed = text.trim();

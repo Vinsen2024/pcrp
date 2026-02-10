@@ -10,6 +10,7 @@ const defaultConfig: MachineReviewConfig = {
   usedCount: 0,
   textStandardizeEnableNFKC: false,
   textStandardizeEnableHansConversion: false,
+  textStandardizeEnablePunctGapFold: false,
   updatedAt: '',
 }
 
@@ -51,6 +52,7 @@ export function AdminMachineReviewConfigPage() {
         quota: config.quota,
         textStandardizeEnableNFKC: config.textStandardizeEnableNFKC === true,
         textStandardizeEnableHansConversion: config.textStandardizeEnableHansConversion === true,
+        textStandardizeEnablePunctGapFold: config.textStandardizeEnablePunctGapFold === true,
       })
       setConfig({ ...defaultConfig, ...resp })
       setOk('配置已保存')
@@ -143,6 +145,17 @@ export function AdminMachineReviewConfigPage() {
                   onChange={(e) => setConfig((prev) => ({ ...prev, textStandardizeEnableHansConversion: e.target.checked }))}
                 />
                 <span>启用简繁归一（A3）</span>
+              </label>
+            </div>
+            <div>
+              <div className="small">textStandardizeEnablePunctGapFold</div>
+              <label className="row" style={{ marginTop: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={config.textStandardizeEnablePunctGapFold === true}
+                  onChange={(e) => setConfig((prev) => ({ ...prev, textStandardizeEnablePunctGapFold: e.target.checked }))}
+                />
+                <span>启用符号/间隔折叠（gapfold）</span>
               </label>
             </div>
           </div>

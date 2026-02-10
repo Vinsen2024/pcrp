@@ -161,7 +161,7 @@ export async function runMachineReview({ deps, req }) {
       provider: SCAN_PROVIDER.LOCAL,
       segments,
       rulesSnapshot,
-      options: { mode: useMatrix ? "matrix" : "terms" },
+      options: { mode: useMatrix ? "matrix" : "terms", enablePunctGapFold: standardizeOptions.enablePunctGapFold === true },
     });
 
     const findings = scanResult.hits

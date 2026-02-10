@@ -695,6 +695,7 @@ model MachineReviewConfig {
   usedCount Int      @default(0)
   textStandardizeEnableNFKC Boolean @default(false)
   textStandardizeEnableHansConversion Boolean @default(false)
+  textStandardizeEnablePunctGapFold Boolean @default(false)
   updatedAt DateTime @updatedAt
 }
 

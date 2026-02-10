@@ -47,5 +47,6 @@ export async function getStandardizeOptions(deps) {
   return {
     enableNFKC: config?.textStandardizeEnableNFKC === true,
     enableHans: config?.textStandardizeEnableHansConversion === true,
+    enablePunctGapFold: config?.textStandardizeEnablePunctGapFold === true,
   };
 }

@@ -87,6 +87,7 @@ function buildStrategyVersion(options = {}) {
   let version = "norm-v1";
   if (options?.enableNFKC) version += "+nfkc";
   if (options?.enableHans) version += "+hans";
+  if (options?.enablePunctGapFold) version += "+gapfold";
   return version;
 }
 
