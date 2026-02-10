@@ -98,3 +98,62 @@ Finding 是规则判定结果，最小应包含：
 
 ## 7. 后续待定点（允许变化）
 - 共现/距离/顺序属于“多元素规则”的关系与条件建模，下一阶段单独抽象，不与 Hit/Finding 边界混写。
+
+---
+
+## 8. 面向未来语义/LLM 的兼容设计（概念扩展）
+
+### 8.1 Detector 概念
+- 引入 Detector（检测器）作为统一抽象：
+  - 词法类检测器（如关键词/规则匹配）
+  - 语义向量类检测器（如向量相似召回）
+  - 大模型检测器（如语义判断/归因）
+- 不同 Detector 的输出都统一收敛为 Hit。
+- 规则层继续消费“统一 Hit 事件”，而不是直接对接某一类 Detector 的内部能力。
+
+### 8.2 Hit 的可选概念字段（兼容语义/LLM）
+在保留现有 Hit 核心语义基础上，可补充以下可选字段：
+- evidenceKind：LEXICAL | VECTOR | LLM
+- evidenceScore：number?（可选）
+- evidencePayload：object?（可选，仅用于解释）
+
+定位约束：
+- span 可为空；
+- 但无论是否有 span，必须存在 sourceScope（句/段/窗口级定位信息）。
+
+### 8.3 规则边界（保持现有语义稳定）
+- 现有规则默认不依赖 evidenceScore / evidencePayload。
+- 规则默认仍只依赖“元素命中事件是否存在”。
+- 若未来需要“分数阈值规则”，应作为新规则能力单独建模，不改变现有规则语义。
+
+### 8.4 UI 展示策略（概念级）
+- 强证据（可精确定位）优先高亮展示。
+- 弱证据（定位较粗）以句/段/窗口级展示，不强制字符级高亮。
+
+---
+
+## 9. 面向语义向量与大模型的兼容设计（B：弱定位允许）
+
+### 9.1 Hit 增加的概念字段
+- evidenceKind：LEXICAL | VECTOR | LLM
+- locatorLevel：SPAN | SENTENCE | PARAGRAPH | SECTION
+
+定位要求：
+- 当 locatorLevel = SPAN 时：可提供精确 span。
+- 当 locatorLevel != SPAN 时：span 可为空，但必须提供：
+  - scopeAnchor（范围锚点）
+  - snippet（quote，用于展示原文片段）
+
+解释辅助字段（可选）：
+- score（可选）
+- rationale（可选）
+
+说明：以上字段仅用于解释展示，不参与现有规则判定。
+
+### 9.2 规则边界声明
+- 现有规则仅依赖“元素命中事件是否存在”。
+- 分数阈值判定属于未来新规则能力，需单独建模，不改现有语义。
+
+### 9.3 UI 展示策略
+- SPAN：精确高亮。
+- SENTENCE / PARAGRAPH / SECTION：展示定位范围 + snippet + rationale，不强制高亮。
