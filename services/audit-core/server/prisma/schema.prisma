@@ -666,6 +666,7 @@ model MachineReviewFinding {
   paragraph   String?
   offsetStart Int?
   offsetEnd   Int?
+  normalizationJson Json?
   createdAt   DateTime @default(now())
 
   job       MachineReviewJob        @relation(fields: [jobId], references: [id])

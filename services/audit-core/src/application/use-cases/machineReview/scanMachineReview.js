@@ -14,6 +14,7 @@ import {
 } from "../../../domain/machineReview/scanCore.js";
 import { SCAN_PROVIDER, incrementSummary } from "../../../domain/machineReview/dto.js";
 import { decisionEvaluator } from "../../../domain/machineReview/decisionEvaluator.js";
+import { buildNormalizationJsonFromHit } from "../../../domain/machineReview/normalizationSchema.js";
 import { detectListByIsbn } from "../../../domain/machineReview/detectors/detectListByIsbn.js";
 import { detectEntitiesFromMetadata } from "../../../domain/machineReview/detectors/detectEntitiesFromMetadata.js";
 import { detectThemesFromMetadata } from "../../../domain/machineReview/detectors/detectThemesFromMetadata.js";
@@ -138,6 +139,7 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix }) {
     paragraph,
     offsetStart: spanStart,
     offsetEnd: spanEnd,
+    normalizationJson: buildNormalizationJsonFromHit(hit),
   };
 }
 

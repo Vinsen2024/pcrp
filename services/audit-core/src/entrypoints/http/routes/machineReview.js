@@ -4,6 +4,7 @@ import { getMachineReviewConfig } from "../../../application/use-cases/machineRe
 import { updateMachineReviewConfig } from "../../../application/use-cases/machineReview/updateMachineReviewConfig.js";
 import { listMachineReviewJobs } from "../../../application/use-cases/machineReview/listMachineReviewJobs.js";
 import { listMachineReviewFindings } from "../../../application/use-cases/machineReview/listMachineReviewFindings.js";
+import { getMachineReviewFindingDetail } from "../../../application/use-cases/machineReview/getMachineReviewFindingDetail.js";
 import { submitMachineReviewFeedback } from "../../../application/use-cases/machineReview/submitMachineReviewFeedback.js";
 import { runMachineReview } from "../../../application/use-cases/machineReview/runMachineReview.js";
 import { scanMachineReview } from "../../../application/use-cases/machineReview/scanMachineReview.js";
@@ -31,6 +32,13 @@ router.get("/jobs", asyncHandler(async (req, res) => {
 router.get("/findings", asyncHandler(async (req, res) => {
   const deps = req.deps;
   const payload = await listMachineReviewFindings({ deps, req });
+  if (payload?.error) return res.status(payload.status).json({ error: payload.error });
+  return res.json(payload);
+}));
+
+router.get("/findings/:id", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await getMachineReviewFindingDetail({ deps, req });
   if (payload?.error) return res.status(payload.status).json({ error: payload.error });
   return res.json(payload);
 }));

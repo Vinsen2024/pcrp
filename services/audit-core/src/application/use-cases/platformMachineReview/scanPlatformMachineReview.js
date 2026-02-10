@@ -10,6 +10,7 @@ import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
 import { detectListByIsbn } from "../../../domain/machineReview/detectors/detectListByIsbn.js";
 import { detectEntitiesFromMetadata } from "../../../domain/machineReview/detectors/detectEntitiesFromMetadata.js";
 import { detectThemesFromMetadata } from "../../../domain/machineReview/detectors/detectThemesFromMetadata.js";
+import { buildNormalizationJsonFromHit } from "../../../domain/machineReview/normalizationSchema.js";
 import { resolvePlatformSensitiveLibrarySnapshot } from "./platformSensitiveLibrarySnapshot.js";
 
 const BILLING_WINDOW_MS = 60 * 1000;
@@ -141,6 +142,7 @@ function toFindingFromPlatformHit(hit) {
     paragraph,
     offsetStart: spanStart,
     offsetEnd: spanEnd,
+    normalizationJson: buildNormalizationJsonFromHit(hit),
   };
 }
 
