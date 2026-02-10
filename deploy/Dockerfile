@@ -57,6 +57,7 @@ WORKDIR /app/services/audit-core/server
 
 # prod deps
 COPY --from=builder /app/services/audit-core/server/package*.json ./
+COPY --from=builder /app/services/audit-core/server/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/services/audit-core/server/prisma ./prisma
 RUN sed -i 's/\r$//' ./prisma/init-db.sh && chmod +x ./prisma/init-db.sh
 
