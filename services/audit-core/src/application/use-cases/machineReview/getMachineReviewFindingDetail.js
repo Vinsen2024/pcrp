@@ -4,6 +4,13 @@ function asObject(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
 }
 
+function normalizeListType(raw) {
+  const value = typeof raw === "string" ? raw.trim().toUpperCase() : "";
+  if (value === "BLACK" || value === "BLACKLIST") return "BLACKLIST";
+  if (value === "WHITE" || value === "WHITELIST") return "WHITELIST";
+  return null;
+}
+
 function pickLocationFromHit(hit) {
   const locator = asObject(hit?.locator);
   const location = asObject(locator?.location);
@@ -98,6 +105,127 @@ function pickPreferredExplainFields(finding) {
   };
 }
 
+function extractListEvidenceFromFinding(finding) {
+  const normalization = asObject(finding?.normalizationJson);
+  const hit = asObject(normalization?.hit);
+  const listEvidence = asObject(hit?.listEvidence);
+  if (listEvidence) {
+    return {
+      listType: normalizeListType(listEvidence.listType),
+      raw: listEvidence,
+      hitEvidencePresent: true,
+    };
+  }
+
+  const fallbackType = normalizeListType(finding?.context);
+  return {
+    listType: fallbackType,
+    raw: null,
+    hitEvidencePresent: false,
+  };
+}
+
+async function loadSiblingFindings({ deps, finding }) {
+  if (!deps?.machineReviewFindingRepo?.findManyWithFeedbacks || !finding?.jobId) {
+    return [];
+  }
+  try {
+    return await deps.machineReviewFindingRepo.findManyWithFeedbacks({
+      where: { jobId: finding.jobId },
+      orderBy: [{ createdAt: "asc" }],
+    });
+  } catch (_error) {
+    return [];
+  }
+}
+
+function buildDecisionSummary({ finding, siblingFindings }) {
+  const allFindings = Array.isArray(siblingFindings) && siblingFindings.length > 0
+    ? siblingFindings
+    : (finding ? [finding] : []);
+  const findingCount = allFindings.length;
+
+  const listTypes = allFindings
+    .map((item) => extractListEvidenceFromFinding(item).listType)
+    .filter(Boolean);
+  const hasListBlack = listTypes.includes("BLACKLIST");
+  const hasListWhite = listTypes.includes("WHITELIST");
+  const hasNonListFinding = allFindings.some((item) => {
+    const ruleType = String(item?.ruleType || "").trim().toUpperCase();
+    return Boolean(ruleType) && ruleType !== "LIST";
+  });
+  const hitEvidencePresent = allFindings.some((item) => Boolean(asObject(asObject(item?.normalizationJson)?.hit)));
+  const primaryListEvidence = extractListEvidenceFromFinding(finding).raw;
+  const hasAnyHit = allFindings.some((item) => {
+    const ruleType = String(item?.ruleType || "").trim();
+    const term = String(item?.term || "").trim();
+    const hasHit = Boolean(asObject(asObject(item?.normalizationJson)?.hit));
+    return Boolean(ruleType || term || hasHit);
+  });
+
+  if (hasListBlack) {
+    return {
+      decision: "PROHIBIT",
+      reason: "LIST_BLACKLIST",
+      evidence: {
+        listEvidence: primaryListEvidence,
+        hitEvidencePresent,
+        findingCount,
+        hasNonListFinding,
+      },
+    };
+  }
+  if (hasListWhite) {
+    return {
+      decision: "EXEMPT",
+      reason: "LIST_WHITELIST",
+      evidence: {
+        listEvidence: primaryListEvidence,
+        hitEvidencePresent,
+        findingCount,
+        hasNonListFinding,
+      },
+    };
+  }
+  const currentRuleType = String(finding?.ruleType || "").trim().toUpperCase();
+  if (hasNonListFinding || (currentRuleType && currentRuleType !== "LIST")) {
+    return {
+      decision: "REVIEW",
+      reason: "RULE_HITS",
+      evidence: {
+        listEvidence: primaryListEvidence,
+        hitEvidencePresent,
+        findingCount,
+        hasNonListFinding,
+      },
+    };
+  }
+  if (!hasAnyHit) {
+    return {
+      decision: "NONE",
+      reason: "NO_HITS",
+      evidence: {
+        listEvidence: primaryListEvidence,
+        hitEvidencePresent,
+        findingCount,
+        hasNonListFinding,
+      },
+    };
+  }
+
+  return {
+    decision: "REVIEW",
+    reason: "UNKNOWN",
+    evidence: {
+      listEvidence: primaryListEvidence,
+      hitEvidencePresent,
+      findingCount,
+      hasNonListFinding,
+    },
+  };
+}
+
+
 export async function getMachineReviewFindingDetail({ deps, req }) {
   const findingId = toInt(req.params?.id, null);
   if (!findingId) {
@@ -110,6 +238,8 @@ export async function getMachineReviewFindingDetail({ deps, req }) {
   }
 
   const preferredExplain = pickPreferredExplainFields(finding);
+  const siblingFindings = await loadSiblingFindings({ deps, finding });
+  const decisionSummary = buildDecisionSummary({ finding, siblingFindings });
 
   return {
     item: {
@@ -131,6 +261,7 @@ export async function getMachineReviewFindingDetail({ deps, req }) {
       ruleId: finding.ruleId ?? null,
       ruleType: finding.ruleType ?? null,
       rulesetHash: finding.rulesetHash ?? null,
+      decisionSummary,
       createdAt: finding.createdAt,
       job: finding.job
         ? {

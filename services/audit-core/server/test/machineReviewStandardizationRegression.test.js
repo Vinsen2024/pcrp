@@ -324,6 +324,166 @@ test("getMachineReviewFindingDetail falls back to legacy explain fields when nor
 });
 
 
+test("decisionSummary derives LIST blacklist decision with hit path", async () => {
+  const deps = {
+    machineReviewFindingRepo: {
+      async findById() {
+        return {
+          id: 10,
+          jobId: 20,
+          taskId: 30,
+          source: "METADATA",
+          field: "isbn",
+          dimension: "LIST",
+          term: "9781000000000",
+          context: "legacy",
+          normalizationJson: {
+            hit: {
+              listEvidence: {
+                authoritativeRule: true,
+                listType: "BLACKLIST",
+                effect: "DENY",
+                matchKey: "9781000000000",
+                source: "metadata",
+              },
+            },
+          },
+          ruleType: "LIST",
+          createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          job: null,
+        };
+      },
+      async findManyWithFeedbacks() {
+        return [
+          {
+            ruleType: "LIST",
+            term: "9781000000000",
+            normalizationJson: { hit: { listEvidence: { listType: "BLACKLIST" } } },
+          },
+        ];
+      },
+    },
+  };
+  const result = await getMachineReviewFindingDetail({ deps, req: { params: { id: "10" } } });
+  assert.equal(result.item.decisionSummary.decision, "PROHIBIT");
+  assert.equal(result.item.decisionSummary.reason, "LIST_BLACKLIST");
+});
+
+test("decisionSummary derives LIST whitelist decision with fallback path", async () => {
+  const deps = {
+    machineReviewFindingRepo: {
+      async findById() {
+        return {
+          id: 11,
+          jobId: 21,
+          taskId: 31,
+          source: "METADATA",
+          field: "isbn",
+          dimension: "LIST",
+          term: "9781000000001",
+          context: "WHITELIST",
+          normalizationJson: null,
+          ruleType: "LIST",
+          createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          job: null,
+        };
+      },
+      async findManyWithFeedbacks() {
+        return [{ ruleType: "LIST", term: "9781000000001", context: "WHITELIST", normalizationJson: null }];
+      },
+    },
+  };
+  const result = await getMachineReviewFindingDetail({ deps, req: { params: { id: "11" } } });
+  assert.equal(result.item.decisionSummary.decision, "EXEMPT");
+  assert.equal(result.item.decisionSummary.reason, "LIST_WHITELIST");
+});
+
+test("decisionSummary derives REVIEW for non-list hits", async () => {
+  const deps = {
+    machineReviewFindingRepo: {
+      async findById() {
+        return {
+          id: 12,
+          jobId: 22,
+          taskId: 32,
+          source: "TEXT",
+          field: "summary_content",
+          dimension: "SENSITIVE",
+          term: "危险词",
+          context: "legacy",
+          normalizationJson: { hit: { locator: { snippet: "危险词" } } },
+          ruleType: "TERM",
+          createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          job: null,
+        };
+      },
+      async findManyWithFeedbacks() {
+        return [{ ruleType: "TERM", term: "危险词", normalizationJson: { hit: { locator: { snippet: "危险词" } } } }];
+      },
+    },
+  };
+  const result = await getMachineReviewFindingDetail({ deps, req: { params: { id: "12" } } });
+  assert.equal(result.item.decisionSummary.decision, "REVIEW");
+  assert.equal(result.item.decisionSummary.reason, "RULE_HITS");
+});
+
+test("decisionSummary derives NONE for explicit no-hit records and UNKNOWN when information is insufficient", async () => {
+  const depsNone = {
+    machineReviewFindingRepo: {
+      async findById() {
+        return {
+          id: 13,
+          jobId: 23,
+          taskId: 33,
+          source: "TEXT",
+          field: null,
+          dimension: "SENSITIVE",
+          term: "",
+          context: null,
+          normalizationJson: null,
+          ruleType: "",
+          createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          job: null,
+        };
+      },
+      async findManyWithFeedbacks() {
+        return [{ ruleType: "", term: "", context: null, normalizationJson: null }];
+      },
+    },
+  };
+  const noneResult = await getMachineReviewFindingDetail({ deps: depsNone, req: { params: { id: "13" } } });
+  assert.equal(noneResult.item.decisionSummary.decision, "NONE");
+  assert.equal(noneResult.item.decisionSummary.reason, "NO_HITS");
+
+  const depsUnknown = {
+    machineReviewFindingRepo: {
+      async findById() {
+        return {
+          id: 14,
+          jobId: 24,
+          taskId: 34,
+          source: "METADATA",
+          field: "isbn",
+          dimension: "LIST",
+          term: "9781000000004",
+          context: "legacy-without-list-type",
+          normalizationJson: null,
+          ruleType: "LIST",
+          createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          job: null,
+        };
+      },
+      async findManyWithFeedbacks() {
+        return [{ ruleType: "LIST", term: "9781000000004", context: "legacy-without-list-type", normalizationJson: null }];
+      },
+    },
+  };
+  const unknownResult = await getMachineReviewFindingDetail({ deps: depsUnknown, req: { params: { id: "14" } } });
+  assert.equal(unknownResult.item.decisionSummary.decision, "REVIEW");
+  assert.equal(unknownResult.item.decisionSummary.reason, "UNKNOWN");
+});
+
+
 test("idempotency key/hash keep stable for same raw input", () => {
   const rawSegments = [
     {
