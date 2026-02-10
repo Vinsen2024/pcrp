@@ -41,3 +41,12 @@ export async function ensureConfig(deps) {
   if (existing) return existing;
   return deps.machineReviewConfigRepo.createDefault();
 }
+
+export async function getStandardizeOptions(deps) {
+  const config = await ensureConfig(deps);
+  return {
+    enableNFKC: config?.textStandardizeEnableNFKC === true,
+    enableHans: config?.textStandardizeEnableHansConversion === true,
+    enablePunctGapFold: config?.textStandardizeEnablePunctGapFold === true,
+  };
+}

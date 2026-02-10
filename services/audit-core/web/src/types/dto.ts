@@ -165,6 +165,7 @@ export type MachineReviewFinding = {
   paragraph?: string | null
   offsetStart?: number | null
   offsetEnd?: number | null
+  normalizationJson?: Record<string, unknown> | null
   createdAt: string
   feedback?: MachineReviewFeedback | null
 }
@@ -189,6 +190,9 @@ export type MachineReviewConfig = {
   autoRun: boolean
   quota: number
   usedCount: number
+  textStandardizeEnableNFKC?: boolean
+  textStandardizeEnableHansConversion?: boolean
+  textStandardizeEnablePunctGapFold?: boolean
   updatedAt: string
 }
 

@@ -10,7 +10,10 @@ import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
 import { detectListByIsbn } from "../../../domain/machineReview/detectors/detectListByIsbn.js";
 import { detectEntitiesFromMetadata } from "../../../domain/machineReview/detectors/detectEntitiesFromMetadata.js";
 import { detectThemesFromMetadata } from "../../../domain/machineReview/detectors/detectThemesFromMetadata.js";
+import { buildNormalizationJsonFromHit } from "../../../domain/machineReview/normalizationSchema.js";
 import { resolvePlatformSensitiveLibrarySnapshot } from "./platformSensitiveLibrarySnapshot.js";
+import { getStandardizeOptions } from "../machineReview/helpers.js";
+import { standardizeSegments, standardizeText } from "../../../domain/text/standardizeText.js";
 
 const BILLING_WINDOW_MS = 60 * 1000;
 const IDEMPOTENCY_WINDOW_MS = 10 * 60 * 1000;
@@ -92,21 +95,8 @@ function validateSegments(rawSegments) {
   return null;
 }
 
-function normalizeSegments(segments) {
-  if (!Array.isArray(segments)) return [];
-  return segments
-    .map((segment) => ({
-      source: String(segment?.source || "TEXT").toUpperCase(),
-      field: normalizeFieldName(segment?.field),
-      text: String(segment?.text || ""),
-      chapter: segment?.chapter ? String(segment.chapter) : null,
-      page: segment?.page ? String(segment.page) : null,
-      paragraph: segment?.paragraph ? String(segment.paragraph) : null,
-    }))
-    .filter((segment) => segment.text);
-}
 
-function toFindingFromPlatformHit(hit) {
+function toFindingFromPlatformHit(hit, standardizeOptions) {
   const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
   const spanEnd = Number.isFinite(Number(hit?.span?.end)) ? Number(hit.span.end) : null;
   const companions = Array.isArray(hit?.termCompanions) ? hit.termCompanions : [];
@@ -141,6 +131,7 @@ function toFindingFromPlatformHit(hit) {
     paragraph,
     offsetStart: spanStart,
     offsetEnd: spanEnd,
+    normalizationJson: buildNormalizationJsonFromHit(hit, standardizeOptions),
   };
 }
 
@@ -189,7 +180,7 @@ async function loadPlatformMatrixGroups(deps, tenantCode) {
   return { groups, activeVersion };
 }
 
-function buildEmptyPlatformScanResult({ tenantCode, segments, dryRun }) {
+function buildEmptyPlatformScanResult({ tenantCode, segments, dryRun, standardizeOptions }) {
   return scanCore({
     tenantId: tenantCode,
     provider: SCAN_PROVIDER.PLATFORM,
@@ -205,7 +196,7 @@ function buildEmptyPlatformScanResult({ tenantCode, segments, dryRun }) {
         dryRun,
       },
     },
-    options: { mode: "matrix" },
+    options: { mode: "matrix", enablePunctGapFold: standardizeOptions.enablePunctGapFold === true },
   });
 }
 
@@ -394,7 +385,7 @@ async function loadTaskBook(deps, task) {
   return deps.bookRepo.findBookByIsbn({ isbn: task.isbn });
 }
 
-function buildStructuredMetadata(book) {
+function buildStructuredMetadata(book, standardizeOptions = {}) {
   if (!book) {
     return {
       title: "",
@@ -405,12 +396,12 @@ function buildStructuredMetadata(book) {
       themes: [],
     };
   }
-  const author = String(book.author || "").trim();
+  const author = standardizeText(book.author || "", standardizeOptions);
   return {
-    title: String(book.title || ""),
+    title: standardizeText(book.title || "", standardizeOptions),
     subtitle: "",
     contributors: author ? [{ role: "AUTHOR", name: author }] : [],
-    publisher: String(book.publisher || ""),
+    publisher: standardizeText(book.publisher || "", standardizeOptions),
     series: "",
     themes: [],
   };
@@ -425,8 +416,9 @@ function buildMetadataHits({ metadata, snapshot }) {
 export async function scanPlatformMachineReview({ deps, req }) {
   const startedAt = Date.now();
   const { taskId, segments, triggeredBy } = req.body || {};
-  const normalizedSegments = normalizeSegments(segments);
-  if (!taskId || normalizedSegments.length === 0) {
+  const standardizeOptions = await getStandardizeOptions(deps);
+  const standardizedSegments = standardizeSegments(segments, standardizeOptions);
+  if (!taskId || standardizedSegments.length === 0) {
     return { status: 400, body: { error: "taskId and segments are required" } };
   }
 
@@ -448,7 +440,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
   const hasMatrix = groups.length > 0 && activeVersion;
   const hasLibrary = Boolean(librarySnapshot?.configVersion);
   if (!hasMatrix && !hasLibrary) {
-    const scanResult = buildEmptyPlatformScanResult({ tenantCode, segments: normalizedSegments, dryRun });
+    const scanResult = buildEmptyPlatformScanResult({ tenantCode, segments: standardizedSegments, dryRun, standardizeOptions });
     const scanResultHash = computeScanResultHash(scanResult);
     const durationMs = Date.now() - startedAt;
     logScan({
@@ -506,12 +498,12 @@ export async function scanPlatformMachineReview({ deps, req }) {
   const scanResult = scanCore({
     tenantId: tenantCode,
     provider: SCAN_PROVIDER.PLATFORM,
-    segments: normalizedSegments,
+    segments: standardizedSegments,
     rulesSnapshot,
-    options: { mode: "matrix" },
+    options: { mode: "matrix", enablePunctGapFold: standardizeOptions.enablePunctGapFold === true },
   });
   const book = await loadTaskBook(deps, task);
-  const metadata = buildStructuredMetadata(book);
+  const metadata = buildStructuredMetadata(book, standardizeOptions);
   const listHit = detectListByIsbn(task.isbn, librarySnapshot.lists);
   const listSignals = buildListSignalHits({ listHit, configVersion: librarySnapshot.configVersion });
   const metadataHits = buildMetadataHits({ metadata, snapshot: librarySnapshot });
@@ -684,7 +676,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
     throw error;
   }
 
-  const findings = scanResult.hits.map((hit) => toFindingFromPlatformHit(hit)).filter((f) => f.term);
+  const findings = scanResult.hits.map((hit) => toFindingFromPlatformHit(hit, standardizeOptions)).filter((f) => f.term);
   const signals = buildSignals({ findings, isbn: task.isbn });
 
   if (findings.length > 0) {

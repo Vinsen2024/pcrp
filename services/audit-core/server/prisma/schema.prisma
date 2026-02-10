@@ -666,6 +666,7 @@ model MachineReviewFinding {
   paragraph   String?
   offsetStart Int?
   offsetEnd   Int?
+  normalizationJson Json?
   createdAt   DateTime @default(now())
 
   job       MachineReviewJob        @relation(fields: [jobId], references: [id])
@@ -692,6 +693,9 @@ model MachineReviewConfig {
   autoRun   Boolean  @default(true)
   quota     Int      @default(0)
   usedCount Int      @default(0)
+  textStandardizeEnableNFKC Boolean @default(false)
+  textStandardizeEnableHansConversion Boolean @default(false)
+  textStandardizeEnablePunctGapFold Boolean @default(false)
   updatedAt DateTime @updatedAt
 }
 

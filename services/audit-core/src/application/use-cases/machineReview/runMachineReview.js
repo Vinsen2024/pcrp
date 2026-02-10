@@ -6,10 +6,11 @@ import {
 } from "../../../domain/machineReview/rules.js";
 import { scanMachineReview } from "../../../domain/machineReview/scanCore.js";
 import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
-import { ensureConfig, resolveMatrixRules } from "./helpers.js";
+import { buildNormalizationJsonFromHit } from "../../../domain/machineReview/normalizationSchema.js";
+import { ensureConfig, getStandardizeOptions, resolveMatrixRules } from "./helpers.js";
 import { resolveSensitiveLibrarySnapshot } from "./sensitiveLibrarySnapshot.js";
 
-function toFindingFromHit({ hit, jobId, taskId, useMatrix }) {
+function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions }) {
   const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
   const spanEnd = Number.isFinite(Number(hit?.span?.end)) ? Number(hit.span.end) : null;
   const explain = hit?.explain;
@@ -53,6 +54,7 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix }) {
     paragraph,
     offsetStart: spanStart,
     offsetEnd: spanEnd,
+    normalizationJson: buildNormalizationJsonFromHit(hit, standardizeOptions),
   };
 }
 
@@ -97,6 +99,8 @@ export async function runMachineReview({ deps, req }) {
       return { status: 403, error: "machine review quota exceeded" };
     }
   }
+
+  const standardizeOptions = await getStandardizeOptions(deps);
 
   const tenantId = req.user?.tenantId || null;
   const tenantCode = String(req.user?.tenantCode || "");
@@ -157,11 +161,11 @@ export async function runMachineReview({ deps, req }) {
       provider: SCAN_PROVIDER.LOCAL,
       segments,
       rulesSnapshot,
-      options: { mode: useMatrix ? "matrix" : "terms" },
+      options: { mode: useMatrix ? "matrix" : "terms", enablePunctGapFold: standardizeOptions.enablePunctGapFold === true },
     });
 
     const findings = scanResult.hits
-      .map((hit) => toFindingFromHit({ hit, jobId: job.id, taskId: task.id, useMatrix }))
+      .map((hit) => toFindingFromHit({ hit, jobId: job.id, taskId: task.id, useMatrix, standardizeOptions }))
       .filter((finding) => finding.term);
 
     const summary = {

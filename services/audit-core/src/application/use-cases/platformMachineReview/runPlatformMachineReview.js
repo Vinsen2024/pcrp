@@ -3,7 +3,9 @@ import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
 import { detectListByIsbn } from "../../../domain/machineReview/detectors/detectListByIsbn.js";
 import { detectEntitiesFromMetadata } from "../../../domain/machineReview/detectors/detectEntitiesFromMetadata.js";
 import { detectThemesFromMetadata } from "../../../domain/machineReview/detectors/detectThemesFromMetadata.js";
+import { buildNormalizationJsonFromHit } from "../../../domain/machineReview/normalizationSchema.js";
 import { resolvePlatformSensitiveLibrarySnapshot } from "./platformSensitiveLibrarySnapshot.js";
+import { getStandardizeOptions } from "../machineReview/helpers.js";
 
 const BILLING_WINDOW_MS = 60 * 1000;
 
@@ -25,7 +27,7 @@ function normalizeSegments(segments) {
     .filter((segment) => segment.text);
 }
 
-function toFindingFromPlatformHit(hit) {
+function toFindingFromPlatformHit(hit, standardizeOptions) {
   const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
   const spanEnd = Number.isFinite(Number(hit?.span?.end)) ? Number(hit.span.end) : null;
   const companions = Array.isArray(hit?.termCompanions) ? hit.termCompanions : [];
@@ -60,6 +62,7 @@ function toFindingFromPlatformHit(hit) {
     paragraph,
     offsetStart: spanStart,
     offsetEnd: spanEnd,
+    normalizationJson: buildNormalizationJsonFromHit(hit, standardizeOptions),
   };
 }
 
@@ -228,6 +231,8 @@ export async function runPlatformMachineReview({ deps, req }) {
     return { status: 400, body: { error: "taskId and segments are required" } };
   }
 
+  const standardizeOptions = await getStandardizeOptions(deps);
+
   const task = await deps.taskRepo.findTaskById({ id: toInt(taskId, null) });
   if (!task) return { status: 404, body: { error: "task not found" } };
 
@@ -270,7 +275,7 @@ export async function runPlatformMachineReview({ deps, req }) {
     provider: SCAN_PROVIDER.PLATFORM,
     segments: normalizedSegments,
     rulesSnapshot,
-    options: { mode: "matrix" },
+    options: { mode: "matrix", enablePunctGapFold: standardizeOptions.enablePunctGapFold === true },
   });
   const book = await loadTaskBook(deps, task);
   const metadata = buildStructuredMetadata(book);
@@ -280,7 +285,7 @@ export async function runPlatformMachineReview({ deps, req }) {
   scanResult.hits = sortHitsWithPriority([...listSignals, ...metadataHits, ...scanResult.hits]);
   recomputeSummary(scanResult);
 
-  const findings = scanResult.hits.map((hit) => toFindingFromPlatformHit(hit)).filter((f) => f.term);
+  const findings = scanResult.hits.map((hit) => toFindingFromPlatformHit(hit, standardizeOptions)).filter((f) => f.term);
   const signals = buildSignals({ findings, isbn: task.isbn });
 
   if (findings.length > 0) {

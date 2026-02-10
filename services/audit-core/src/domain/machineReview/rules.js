@@ -13,7 +13,7 @@ export function escapeRegex(input) {
   return input.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export function buildVariantRegex(term) {
+export function buildVariantRegex(term, options = {}) {
   const chars = Array.from(term);
   const parts = chars.map((ch) => {
     const lower = ch.toLowerCase();
@@ -23,7 +23,8 @@ export function buildVariantRegex(term) {
     }
     return escapeRegex(ch);
   });
-  const pattern = parts.join("[\\s\\W_]*");
+  const gap = options.enableGapTolerance === false ? "" : "[\\s\\W_]*";
+  const pattern = parts.join(gap);
   return new RegExp(pattern, "gi");
 }
 
