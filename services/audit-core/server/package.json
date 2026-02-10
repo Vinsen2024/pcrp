@@ -27,7 +27,7 @@
     "uuid": "^9.0.1",
     "ws": "^8.18.0",
     "xlsx": "^0.18.5",
-    "@prisma/adapter-pg": "7.3.0",
+    "@prisma/adapter-pg": "file:./vendor/prisma-adapter-pg-7.3.0.tgz",
     "pg": "^8.11.5",
     "prisma": "^7.3.0"
   },
