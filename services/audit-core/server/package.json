@@ -14,7 +14,7 @@
     "seed": "node prisma/seed.js",
     "seed:reset": "node prisma/seed.reset.js",
     "seed:assessment": "node scripts/dev_seed_assessment.js",
-    "db:push": "npx prisma db push --config ./prisma.config.ts"
+    "db:push": "npx prisma db push --schema ./prisma/schema.prisma --config ./prisma.config.ts"
   },
   "dependencies": {
     "@prisma/client": "^7.3.0",
@@ -27,8 +27,6 @@
     "uuid": "^9.0.1",
     "ws": "^8.18.0",
     "xlsx": "^0.18.5",
-    "@prisma/adapter-pg": "file:./vendor/prisma-adapter-pg-7.3.0.tgz",
-    "pg": "^8.11.5",
     "prisma": "^7.3.0"
   },
   "devDependencies": {
