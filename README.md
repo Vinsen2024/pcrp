@@ -19,6 +19,8 @@ cd deploy
 docker compose -f docker-compose.local.yml up --build --remove-orphans
 ```
 
+若看到 `Found orphan containers` 提示，可在启动命令加 `--remove-orphans`。
+
 启动后访问：
 - Web： http://localhost:3000
 - Health： http://localhost:3000/healthz
@@ -52,16 +54,16 @@ AI_CHECK_PATH=/api/ai/config ./scripts/verify_regression.sh
 - `AI_CHECK_PATH`：默认 `/api/ai/config`，可按实际 AI 接口替换
 
 ## 本地开发（前后端分开）
-### 1) 启动 MySQL（本地或 Docker）
+### 1) 启动 PostgreSQL（本地或 Docker）
 例如用 Docker：
 ```bash
-docker run --name irs-mysql -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=import_review -p 3306:3306 -d mysql:8.0 --default-authentication-plugin=mysql_native_password
+docker run --name irs-postgres -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=audit_core -p 5432:5432 -d postgres:16
 ```
 
 ### 2) 配置环境变量
 在 `services/audit-core/server` 下创建 `.env`：
 ```env
-DATABASE_URL="mysql://root:root@localhost:3306/import_review"
+DATABASE_URL="postgresql://postgres:postgres@localhost:5432/audit_core?schema=public"
 PUBLIC_BASE_URL="http://localhost:3000"
 ```
 

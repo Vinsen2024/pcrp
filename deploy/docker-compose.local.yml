@@ -1,24 +1,21 @@
 services:
-  mysql:
-    image: mysql:8.0
+  postgres:
+    image: postgres:16
     environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: import_review
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: audit_core
     ports:
-      - "3306:3306"
-    command: ["--default-authentication-plugin=mysql_native_password"]
+      - "5432:5432"
     volumes:
-      - mysql_data:/var/lib/mysql
+      - pg_data:/var/lib/postgresql/data
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "mysqladmin ping --silent --socket=/var/run/mysqld/mysqld.sock -uroot 2>/dev/null || mysqladmin ping --silent --socket=/var/lib/mysql/mysql.sock -uroot 2>/dev/null || mysqladmin ping --silent -h 127.0.0.1 -uroot 2>/dev/null || exit 1",
-        ]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d audit_core"]
       interval: 5s
       timeout: 3s
       retries: 60
-      start_period: 180s
+      start_period: 10s
+
 
   app:
     build:
@@ -32,12 +29,12 @@ services:
     environment:
       PORT: 3000
       PUBLIC_BASE_URL: "http://localhost:3000"
-      DATABASE_URL: "file:/app/services/audit-core/server/prisma/data/dev.db"
+      DATABASE_URL: "postgresql://postgres:postgres@postgres:5432/audit_core?schema=public"
       JWT_SECRET: "change-me-to-a-long-random-string"
     ports:
       - "3000:3000"
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/healthz"]
@@ -52,5 +49,4 @@ services:
       "
 
 volumes:
-  mysql_data:
-
+  pg_data:
