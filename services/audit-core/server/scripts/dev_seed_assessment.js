@@ -20,8 +20,8 @@ function ensureSafeEnvAndDbPush() {
     throw new Error("禁止在生产环境执行 assessment seed 脚本（可通过 ALLOW_ASSESSMENT_SEED_IN_PROD=1 在受控环境覆盖）");
   }
 
-  const cmd = "npx prisma@5.22.0 db push --skip-generate --schema=prisma/schema.prisma";
-  const genCmd = "npx prisma@5.22.0 generate --schema=prisma/schema.prisma";
+  const cmd = "npx prisma db push --skip-generate --schema=prisma/schema.prisma";
+  const genCmd = "npx prisma generate --schema=prisma/schema.prisma";
   console.log(`[assessment-seed] running: ${cmd}`);
   try {
     const output = execSync(cmd, {
