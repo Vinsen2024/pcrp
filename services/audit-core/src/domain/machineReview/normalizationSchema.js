@@ -1,5 +1,6 @@
 import { standardizeText } from "../text/standardizeText.js";
 import { getHansEngineLabel } from "../text/hansConvert.js";
+import { buildRuleEvidenceFromHit } from "./findingRuleMeta.js";
 
 const MATCH_SOURCE_VALUES = new Set([
   "PRIMARY",
@@ -225,6 +226,7 @@ function buildHitEvidence(hit) {
     locator: buildLocator(hit),
     listEvidence: buildListEvidence(hit),
     matrixEvidence: buildMatrixEvidence(hit),
+    ruleEvidence: buildRuleEvidenceFromHit(hit),
     evidenceScore: null,
     evidencePayload: null,
     match: buildHitMatch(hit),

@@ -119,6 +119,8 @@ test("variant hit fills normalization with matchedText and VARIANT source", () =
   assert.equal(normalization.matchedText, "炸 药");
   assert.equal(normalization.matchSource, "VARIANT");
   assert.equal(normalization.strategyVersion, "norm-v1");
+  assert.equal(normalization.hit.ruleEvidence.ruleTrack, "ELEMENT_BASED");
+  assert.equal(normalization.hit.ruleEvidence.relation, "NONE");
 });
 
 test("metadata alias hit keeps matchedBy and matchSource", () => {
@@ -308,6 +310,15 @@ test("getMachineReviewFindingDetail prefers normalizationJson.hit over legacy ex
                 groupId: 7,
                 itemId: 9,
               },
+              ruleEvidence: {
+                ruleId: "list:7:9",
+                ruleType: "LIST",
+                ruleTrack: "AUTHORITATIVE_METADATA",
+                listType: "WHITELIST",
+                decisionSemantic: "EXEMPT",
+                matchKey: "9780000000001",
+                source: "METADATA",
+              },
             },
           },
           ruleId: "list:7:9",
@@ -336,6 +347,7 @@ test("getMachineReviewFindingDetail prefers normalizationJson.hit over legacy ex
   assert.equal(parsedContext.listType, "WHITELIST");
   assert.equal(parsedContext.decisionSemantic, "EXEMPT");
   assert.equal(parsedContext.matchKey, "9780000000001");
+  assert.equal(parsedContext.ruleEvidence?.ruleTrack, "AUTHORITATIVE_METADATA");
 });
 
 test("getMachineReviewFindingDetail falls back to legacy explain fields when normalizationJson.hit missing", async () => {
@@ -650,6 +662,10 @@ test("normalizationJson contains unified hit evidence structure", () => {
   assert.equal(normalization.hit.locator.span.start, 5);
   assert.equal(normalization.hit.matrixEvidence.relation, "CO_OCCURRENCE");
   assert.deepEqual(normalization.hit.matrixEvidence.elements, { anchors: ["危险词"], contexts: ["步骤"] });
+  assert.equal(normalization.hit.ruleEvidence.ruleTrack, "ELEMENT_BASED");
+  assert.equal(normalization.hit.ruleEvidence.relation, "CO_OCCURRENCE");
+  assert.deepEqual(normalization.hit.ruleEvidence.elements, { anchors: ["危险词"], contexts: ["步骤"] });
+  assert.equal(typeof normalization.hit.ruleEvidence.conditions, "object");
 });
 
 test("list semantics stay authoritative while detector behavior remains unchanged", () => {
@@ -675,4 +691,8 @@ test("list semantics stay authoritative while detector behavior remains unchange
   assert.equal(normalization.hit.listEvidence.listType, "WHITELIST");
   assert.equal(normalization.hit.listEvidence.effect, "EXEMPT");
   assert.equal(normalization.hit.listEvidence.source, "metadata");
+  assert.equal(normalization.hit.ruleEvidence.ruleTrack, "AUTHORITATIVE_METADATA");
+  assert.equal(normalization.hit.ruleEvidence.listType, "WHITELIST");
+  assert.equal(normalization.hit.ruleEvidence.decisionSemantic, "EXEMPT");
+  assert.equal(normalization.hit.ruleEvidence.matchKey, "9780000000001");
 });

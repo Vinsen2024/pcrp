@@ -8,6 +8,11 @@ function firstNonEmpty(...values) {
   return null;
 }
 
+function toUpper(value) {
+  const text = firstNonEmpty(value);
+  return text ? text.toUpperCase() : null;
+}
+
 function resolveListIds(explain = {}) {
   const groupId = firstNonEmpty(
     explain.groupId,
@@ -61,6 +66,96 @@ export function deriveRuleMetaFromHit(hit) {
   }
 
   return { ruleType: "UNKNOWN", ruleId: null };
+}
+
+function normalizeScope(hit) {
+  const segmentIndex = hit?.explain?.segmentIndex ?? hit?.location?.segmentIndex;
+  if (segmentIndex != null) return "WINDOW";
+  if (hit?.location?.paragraph != null) return "PARAGRAPH";
+  if (hit?.location?.chapter != null || hit?.location?.page != null) return "SECTION";
+  return "UNKNOWN";
+}
+
+function normalizeListType(raw) {
+  const value = toUpper(raw);
+  if (value === "WHITE" || value === "WHITELIST") return "WHITELIST";
+  if (value === "BLACK" || value === "BLACKLIST") return "BLACKLIST";
+  return value || null;
+}
+
+export function buildRuleEvidenceFromHit(hit) {
+  const ruleMeta = deriveRuleMetaFromHit(hit);
+  const explain = hit?.explain || {};
+  const ruleType = String(ruleMeta?.ruleType || "UNKNOWN").toUpperCase();
+
+  if (ruleType === "LIST") {
+    const { groupId } = resolveListIds(explain);
+    const listType = normalizeListType(explain.listType);
+    const decisionSemantic = listType === "BLACKLIST" ? "DENY" : listType === "WHITELIST" ? "EXEMPT" : null;
+    return {
+      ruleId: ruleMeta.ruleId,
+      ruleType,
+      ruleTrack: "AUTHORITATIVE_METADATA",
+      semantics: decisionSemantic,
+      matchKey: firstNonEmpty(explain.matchKey, hit?.termMain),
+      listId: firstNonEmpty(explain.listId, groupId) || null,
+      listType,
+      decisionSemantic,
+      source: "METADATA",
+    };
+  }
+
+  if (ruleType === "MATRIX") {
+    const highlights = Array.isArray(explain.highlights) ? explain.highlights : [];
+    const anchors = [];
+    const contexts = [];
+    highlights.forEach((item, index) => {
+      if (!item?.term) return;
+      if (index === 0) anchors.push(String(item.term));
+      else contexts.push(String(item.term));
+    });
+    return {
+      ruleId: ruleMeta.ruleId,
+      ruleType,
+      ruleTrack: "ELEMENT_BASED",
+      semantics: explain.ruleName ?? null,
+      scope: normalizeScope(hit),
+      elements: {
+        anchors,
+        contexts,
+      },
+      relation: "CO_OCCURRENCE",
+      conditions: {
+        slop: explain.slop ?? null,
+        order: "ANY",
+        window: normalizeScope(hit),
+      },
+    };
+  }
+
+  if (["TERM", "ENTITY", "THEME", "COOC"].includes(ruleType)) {
+    return {
+      ruleId: ruleMeta.ruleId,
+      ruleType,
+      ruleTrack: "ELEMENT_BASED",
+      semantics: explain.ruleName ?? null,
+      scope: normalizeScope(hit),
+      elements: [firstNonEmpty(hit?.termMain, hit?.explain?.evidence?.entityId, hit?.explain?.evidence?.themeId)].filter(Boolean),
+      relation: "NONE",
+      conditions: null,
+    };
+  }
+
+  return {
+    ruleId: ruleMeta.ruleId,
+    ruleType,
+    ruleTrack: "ELEMENT_BASED",
+    semantics: null,
+    scope: normalizeScope(hit),
+    elements: [],
+    relation: "NONE",
+    conditions: null,
+  };
 }
 
 export default deriveRuleMetaFromHit;

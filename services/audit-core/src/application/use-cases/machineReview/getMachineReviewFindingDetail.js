@@ -46,6 +46,7 @@ function pickOffsetFromHit(hit) {
 }
 
 function buildExplainContextFromHit(hit) {
+  const ruleEvidence = asObject(hit?.ruleEvidence);
   const listEvidence = asObject(hit?.listEvidence);
   if (listEvidence) {
     return JSON.stringify({
@@ -57,6 +58,7 @@ function buildExplainContextFromHit(hit) {
       listId: listEvidence.listId ?? null,
       groupId: listEvidence.groupId ?? null,
       itemId: listEvidence.itemId ?? null,
+      ruleEvidence,
     });
   }
 
@@ -66,7 +68,12 @@ function buildExplainContextFromHit(hit) {
       elements: matrixEvidence.elements ?? { anchors: [], contexts: [] },
       relation: matrixEvidence.relation ?? null,
       conditions: matrixEvidence.conditions ?? null,
+      ruleEvidence,
     });
+  }
+
+  if (ruleEvidence) {
+    return JSON.stringify({ ruleEvidence });
   }
 
   const locator = asObject(hit?.locator);
@@ -113,6 +120,15 @@ function extractListEvidenceFromFinding(finding) {
     return {
       listType: normalizeListType(listEvidence.listType),
       raw: listEvidence,
+      hitEvidencePresent: true,
+    };
+  }
+
+  const ruleEvidence = asObject(hit?.ruleEvidence);
+  if (ruleEvidence && String(ruleEvidence.ruleType || "").toUpperCase() === "LIST") {
+    return {
+      listType: normalizeListType(ruleEvidence.listType),
+      raw: ruleEvidence,
       hitEvidencePresent: true,
     };
   }
