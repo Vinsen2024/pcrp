@@ -26,7 +26,8 @@ COPY services/audit-core/src services/audit-core/src
 COPY services/audit-core/scripts services/audit-core/scripts
 COPY services/extensions services/extensions
 
-RUN npm --prefix services/audit-core/server run prisma:generate
+RUN sed -i '/^[[:space:]]*url[[:space:]]*=[[:space:]]*env("DATABASE_URL")[[:space:]]*$/d' services/audit-core/server/prisma/schema.prisma \
+ && npm --prefix services/audit-core/server run prisma:generate
 
 # ===== build-time envs (关键) =====
 ARG VITE_BUILD_SHA=dev
