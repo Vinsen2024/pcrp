@@ -9,6 +9,12 @@ import {
   standardizeSegments,
   standardizeText,
 } from "../../src/domain/text/standardizeText.js";
+import {
+  __getHansConverterMode,
+  __setHansConverterForTest,
+  __resetHansConverterForTest,
+  hansToSimplified,
+} from "../../src/domain/text/hansConvert.js";
 import { buildNormalizationJsonFromHit } from "../../src/domain/machineReview/normalizationSchema.js";
 import { buildVariantRegex } from "../../src/domain/machineReview/rules.js";
 import { scanMachineReview as scanCore } from "../../src/domain/machineReview/scanCore.js";
@@ -39,6 +45,27 @@ test("A1 removes zero-width/control chars and normalizes newline", () => {
 test("A2 NFKC converts full-width text when enabled", () => {
   assert.equal(standardizeText("ＡＢＣ１２３"), "ＡＢＣ１２３");
   assert.equal(standardizeText("ＡＢＣ１２３", { enableNFKC: true }), "ABC123");
+});
+
+
+test("hans converter uses external mode when converter is available", () => {
+  __resetHansConverterForTest();
+  __setHansConverterForTest((input) => String(input).replaceAll("繁體", "繁体"));
+  const out = hansToSimplified("繁體");
+  assert.equal(out, "繁体");
+  assert.equal(__getHansConverterMode(), "external");
+  __resetHansConverterForTest();
+});
+
+test("hans converter falls back when external converter throws", () => {
+  __resetHansConverterForTest();
+  __setHansConverterForTest(() => {
+    throw new Error("boom");
+  });
+  const out = hansToSimplified("繁體");
+  assert.equal(out, "繁体");
+  assert.equal(__getHansConverterMode(), "fallback");
+  __resetHansConverterForTest();
 });
 
 test("A3 Hans conversion runs only when enabled", () => {

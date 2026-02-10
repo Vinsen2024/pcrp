@@ -23,6 +23,7 @@ const MAX_CACHE_TEXT_LEN = 2048;
 
 const require = createRequire(import.meta.url);
 let externalConverter = null;
+let lastMode = "fallback";
 
 function buildExternalConverter() {
   // 优先使用成熟依赖（若运行环境已安装，例如 opencc-js）；
@@ -40,6 +41,11 @@ function buildExternalConverter() {
     // dependency unavailable in current env; fallback enabled
   }
   return null;
+}
+
+function resolveExternalConverter() {
+  if (!externalConverter) externalConverter = buildExternalConverter();
+  return externalConverter;
 }
 
 function setCache(key, value) {
@@ -78,17 +84,20 @@ export function hansToSimplified(input) {
     if (cached) return cached;
   }
 
-  if (!externalConverter) externalConverter = buildExternalConverter();
+  const converter = resolveExternalConverter();
 
   let result = "";
-  if (externalConverter) {
+  if (converter) {
     try {
-      result = String(externalConverter(text));
+      result = String(converter(text));
+      lastMode = "external";
     } catch (_error) {
       result = fallbackConvert(text);
+      lastMode = "fallback";
     }
   } else {
     result = fallbackConvert(text);
+    lastMode = "fallback";
   }
 
   if (text.length <= MAX_CACHE_TEXT_LEN) {
@@ -97,4 +106,23 @@ export function hansToSimplified(input) {
   return result;
 }
 
-export default { hansToSimplified };
+export function __getHansConverterMode() {
+  return lastMode;
+}
+
+export function __setHansConverterForTest(converter) {
+  externalConverter = typeof converter === "function" ? converter : null;
+}
+
+export function __resetHansConverterForTest() {
+  externalConverter = null;
+  lastMode = "fallback";
+  CACHE.clear();
+}
+
+export default {
+  hansToSimplified,
+  __getHansConverterMode,
+  __setHansConverterForTest,
+  __resetHansConverterForTest,
+};
