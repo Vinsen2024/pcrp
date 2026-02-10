@@ -3847,7 +3847,7 @@ export function NewReviewPage() {
     try {
       const resolvedLanguage = metadataMode ? resolveMetaLanguage() : null
       const evidenceJson: Record<string, unknown> = {
-        source: 'MANUAL',
+        source: metadataMode ? 'METADATA_SELECTION' : 'MANUAL',
         dimension: manualRiskDimension,
         reasonCode: manualRiskReasonCode || null,
         elementType: metadataMode ? 'TERM' : manualEvidenceElementType,
@@ -3856,6 +3856,9 @@ export function NewReviewPage() {
       }
       if (metadataMode) {
         evidenceJson.language = resolvedLanguage
+        evidenceJson.fieldKey = metadataDraft?.fieldKey
+        evidenceJson.fieldLabel = metadataDraft?.fieldLabel
+        evidenceJson.selectionText = metadataDraft?.selectionText
       }
       const resp = await apiPost<{ riskFact?: RiskFact; item?: RiskFact; fact?: RiskFact }>(`/api/books/${bookId}/risk-facts`, {
         taskId,
