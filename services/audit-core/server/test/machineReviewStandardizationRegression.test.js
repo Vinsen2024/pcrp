@@ -207,6 +207,123 @@ test("getMachineReviewFindingDetail is compatible with historical null normaliza
   assert.equal(result.item.normalizationJson, null);
 });
 
+
+
+test("getMachineReviewFindingDetail prefers normalizationJson.hit over legacy explain fields", async () => {
+  const deps = {
+    machineReviewFindingRepo: {
+      async findById() {
+        return {
+          id: 2,
+          jobId: 3,
+          taskId: 4,
+          source: "METADATA",
+          field: "isbn",
+          dimension: "LIST",
+          term: "9780000000001",
+          variant: null,
+          context: "legacy-context-should-not-win",
+          chapter: "legacy-chapter",
+          page: "legacy-page",
+          paragraph: "legacy-paragraph",
+          offsetStart: 1,
+          offsetEnd: 2,
+          normalizationJson: {
+            hit: {
+              locator: {
+                span: null,
+                offset: { startOffset: 100, endOffset: 120 },
+                snippet: "metadata snippet",
+                location: {
+                  chapter: null,
+                  page: null,
+                  paragraph: null,
+                },
+              },
+              listEvidence: {
+                authoritativeRule: true,
+                listType: "WHITELIST",
+                effect: "EXEMPT",
+                matchKey: "9780000000001",
+                source: "metadata",
+                listId: 7,
+                groupId: 7,
+                itemId: 9,
+              },
+            },
+          },
+          ruleId: "list:7:9",
+          ruleType: "LIST",
+          rulesetHash: "a".repeat(64),
+          createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          job: {
+            id: 3,
+            effectiveAt: new Date("2026-01-01T00:00:00.000Z"),
+            rulesetHash: "a".repeat(64),
+          },
+        };
+      },
+    },
+  };
+
+  const result = await getMachineReviewFindingDetail({
+    deps,
+    req: { params: { id: "2" } },
+  });
+
+  assert.equal(result.item.offsetStart, 100);
+  assert.equal(result.item.offsetEnd, 120);
+  const parsedContext = JSON.parse(result.item.context);
+  assert.equal(parsedContext.authoritativeRule, true);
+  assert.equal(parsedContext.listType, "WHITELIST");
+  assert.equal(parsedContext.decisionSemantic, "EXEMPT");
+  assert.equal(parsedContext.matchKey, "9780000000001");
+});
+
+test("getMachineReviewFindingDetail falls back to legacy explain fields when normalizationJson.hit missing", async () => {
+  const deps = {
+    machineReviewFindingRepo: {
+      async findById() {
+        return {
+          id: 5,
+          jobId: 6,
+          taskId: 7,
+          source: "TEXT",
+          field: "summary_content",
+          dimension: "SENSITIVE",
+          term: "foo",
+          variant: "bar",
+          context: "legacy-context-ok",
+          chapter: "legacy-chapter",
+          page: "legacy-page",
+          paragraph: "legacy-paragraph",
+          offsetStart: 11,
+          offsetEnd: 15,
+          normalizationJson: { matchSource: "PRIMARY" },
+          ruleId: "term:foo",
+          ruleType: "TERM",
+          rulesetHash: null,
+          createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          job: null,
+        };
+      },
+    },
+  };
+
+  const result = await getMachineReviewFindingDetail({
+    deps,
+    req: { params: { id: "5" } },
+  });
+
+  assert.equal(result.item.context, "legacy-context-ok");
+  assert.equal(result.item.chapter, "legacy-chapter");
+  assert.equal(result.item.page, "legacy-page");
+  assert.equal(result.item.paragraph, "legacy-paragraph");
+  assert.equal(result.item.offsetStart, 11);
+  assert.equal(result.item.offsetEnd, 15);
+});
+
+
 test("idempotency key/hash keep stable for same raw input", () => {
   const rawSegments = [
     {
