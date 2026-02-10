@@ -14,9 +14,10 @@
     "seed": "node prisma/seed.js",
     "seed:reset": "node prisma/seed.reset.js",
     "seed:assessment": "node scripts/dev_seed_assessment.js",
-    "db:push": "npx prisma db push --config ./prisma.config.ts"
+    "db:push": "npx prisma db push --schema ./prisma/schema.prisma --config ./prisma.config.ts"
   },
   "dependencies": {
+    "@prisma/adapter-pg": "^7.3.0",
     "@prisma/client": "^7.3.0",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
@@ -24,12 +25,11 @@
     "express": "^4.22.1",
     "jsonwebtoken": "^9.0.2",
     "multer": "^1.4.5-lts.1",
+    "pg": "^8.13.1",
+    "prisma": "^7.3.0",
     "uuid": "^9.0.1",
     "ws": "^8.18.0",
-    "xlsx": "^0.18.5",
-    "@prisma/adapter-pg": "file:./vendor/prisma-adapter-pg-7.3.0.tgz",
-    "pg": "^8.11.5",
-    "prisma": "^7.3.0"
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "nodemon": "^3.1.4"
