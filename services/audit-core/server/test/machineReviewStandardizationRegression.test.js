@@ -44,7 +44,11 @@ test("A2 NFKC converts full-width text when enabled", () => {
 test("A3 Hans conversion runs only when enabled", () => {
   assert.equal(standardizeText("繁體"), "繁體");
   assert.equal(standardizeText("繁體", { enableHans: true }), "繁体");
-  assert.equal(standardizeText("電腦軟體", { enableHans: true }), "电脑软件");
+  assert.equal(standardizeText("電腦", { enableHans: true }), "电脑");
+  assert.equal(standardizeText("軟體", { enableHans: true }), "软件");
+  assert.equal(standardizeText("檔案", { enableHans: true }), "档案");
+  assert.equal(standardizeText("網路", { enableHans: true }), "网络");
+  assert.equal(standardizeText("電腦軟體與網路檔案", { enableHans: true }), "电脑软件与网络档案");
 });
 
 test("standardizeSegments returns cloned items and preserves segmentIndex", () => {
@@ -216,4 +220,15 @@ test("scan hit parity between OFF(regex-gap) and ON(gapfold)", () => {
   });
   assert.equal(off.hits.length, 1);
   assert.equal(on.hits.length, 1);
+});
+
+
+test("hans conversion smoke on long text", () => {
+  const text = "電腦軟體與網路檔案".repeat(1200);
+  const start = Date.now();
+  const out = standardizeText(text, { enableHans: true });
+  const duration = Date.now() - start;
+  assert.equal(typeof out, "string");
+  assert.equal(out.includes("电脑软件与网络档案"), true);
+  assert.equal(duration < 5000, true);
 });
