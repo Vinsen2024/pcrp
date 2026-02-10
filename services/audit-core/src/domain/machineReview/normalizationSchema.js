@@ -189,6 +189,36 @@ function buildMatrixEvidence(hit) {
   };
 }
 
+
+function resolveMatchKind(hit) {
+  const source = normalizeMatchSource(hit);
+  if (source === "ALIAS") return "ALIAS";
+  if (source === "VARIANT") return "VARIANT";
+  if (source === "CODE") return "EXACT";
+  if (source === "MATRIX") return "NORMALIZED";
+  if (source === "COOCCUR") return "NORMALIZED";
+  if (source === "LIST") return "EXACT";
+  if (source === "PRIMARY") return "EXACT";
+  return "NORMALIZED";
+}
+
+function resolveMatchLanguage(hit) {
+  const explain = hit?.explain || {};
+  return explain?.evidence?.language
+    ?? explain?.language
+    ?? hit?.language
+    ?? null;
+}
+
+function buildHitMatch(hit) {
+  return {
+    matchKind: resolveMatchKind(hit),
+    matchedText: normalizeMatchedText(hit),
+    canonical: normalizeCanonical(hit),
+    language: resolveMatchLanguage(hit),
+  };
+}
+
 function buildHitEvidence(hit) {
   return {
     evidenceKind: "LEXICAL",
@@ -197,6 +227,7 @@ function buildHitEvidence(hit) {
     matrixEvidence: buildMatrixEvidence(hit),
     evidenceScore: null,
     evidencePayload: null,
+    match: buildHitMatch(hit),
   };
 }
 

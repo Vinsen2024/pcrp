@@ -20,6 +20,7 @@ import { buildNormalizationJsonFromHit } from "../../src/domain/machineReview/no
 import { buildVariantRegex } from "../../src/domain/machineReview/rules.js";
 import { scanMachineReview as scanCore } from "../../src/domain/machineReview/scanCore.js";
 import { getMachineReviewFindingDetail } from "../../src/application/use-cases/machineReview/getMachineReviewFindingDetail.js";
+import { resolveSensitiveLibrarySnapshot } from "../../src/application/use-cases/machineReview/sensitiveLibrarySnapshot.js";
 import { detectListByIsbn } from "../../src/domain/machineReview/detectors/detectListByIsbn.js";
 
 function normalizeSegmentsForIdempotency(segments) {
@@ -172,6 +173,63 @@ test("strategyVersion appends nfkc/hans flags", () => {
 
   __resetHansConverterForTest();
 });
+
+test("resolveSensitiveLibrarySnapshot normalizes TERM/ENTITY/THEME with unified element fields", async () => {
+  const deps = {
+    sensitiveLibraryRepo: {
+      async findActivePublishedRelease() {
+        return {
+          configVersion: "v-elements-1",
+          terms: [{ id: 1, term: "炸药", language: "zh-Hans", enabled: true }],
+          cooccurrences: [{ id: 2, anchor: "炸药", companions: ["制作"], enabled: true }],
+          entities: [{ id: 3, type: "PUBLISHER", name: "人民出版社", aliases: ["人民 社"], enabled: true }],
+          themes: [{ id: 4, code: "T-A", name: "危险主题", enabled: true }],
+          lists: { groups: [], items: [] },
+          publishedAt: new Date("2026-01-01T00:00:00.000Z"),
+        };
+      },
+    },
+  };
+
+  const snapshot = await resolveSensitiveLibrarySnapshot(deps, 1);
+  assert.equal(snapshot.terms[0].elementKind, "TERM");
+  assert.equal(snapshot.terms[0].canonical, "炸药");
+  assert.equal(Array.isArray(snapshot.terms[0].aliases), true);
+  assert.equal(snapshot.terms[0].variantGenerated, true);
+  assert.equal(Array.isArray(snapshot.terms[0].synonyms), true);
+
+  assert.equal(snapshot.entities[0].elementKind, "ENTITY");
+  assert.equal(snapshot.entities[0].canonical, "人民出版社");
+  assert.deepEqual(snapshot.entities[0].aliases, ["人民 社"]);
+  assert.equal(Array.isArray(snapshot.entities[0].synonyms), true);
+
+  assert.equal(snapshot.themes[0].elementKind, "THEME");
+  assert.equal(snapshot.themes[0].canonical, "危险主题");
+  assert.deepEqual(snapshot.themes[0].aliases, []);
+  assert.equal(Array.isArray(snapshot.themes[0].synonyms), true);
+});
+
+test("buildNormalizationJsonFromHit adds hit.match explanation fields without changing legacy values", () => {
+  const hit = {
+    type: "SINGLE",
+    termMain: "炸药",
+    termCompanions: ["炸 药"],
+    explain: {
+      evidence: { matchedText: "炸 药", language: "zh-Hans" },
+    },
+  };
+
+  const normalization = buildNormalizationJsonFromHit(hit);
+  assert.equal(normalization.matchSource, "VARIANT");
+  assert.equal(normalization.matchedText, "炸 药");
+  assert.equal(normalization.canonical, "炸药");
+
+  assert.equal(normalization.hit.match.matchKind, "VARIANT");
+  assert.equal(normalization.hit.match.matchedText, "炸 药");
+  assert.equal(normalization.hit.match.canonical, "炸药");
+  assert.equal(normalization.hit.match.language, "zh-Hans");
+});
+
 
 test("getMachineReviewFindingDetail is compatible with historical null normalizationJson", async () => {
   const deps = {
