@@ -41,9 +41,10 @@ test("A2 NFKC converts full-width text when enabled", () => {
   assert.equal(standardizeText("ＡＢＣ１２３", { enableNFKC: true }), "ABC123");
 });
 
-test.skip("A3 Hans conversion placeholder keeps no-op behavior when converter unavailable", () => {
-  const input = "繁體字";
-  assert.equal(standardizeText(input, { enableHans: true }), input);
+test("A3 Hans conversion runs only when enabled", () => {
+  assert.equal(standardizeText("繁體"), "繁體");
+  assert.equal(standardizeText("繁體", { enableHans: true }), "繁体");
+  assert.equal(standardizeText("電腦軟體", { enableHans: true }), "电脑软件");
 });
 
 test("standardizeSegments returns cloned items and preserves segmentIndex", () => {
@@ -87,6 +88,7 @@ test("metadata alias hit keeps matchedBy and matchSource", () => {
 
   assert.equal(normalization.matchedBy, "ALIAS");
   assert.equal(normalization.matchSource, "ALIAS");
+  assert.deepEqual(normalization.standardizeFlags, { nfkc: false, hans: false, gapfold: false });
 });
 
 test("strategyVersion appends nfkc/hans flags", () => {
@@ -98,10 +100,13 @@ test("strategyVersion appends nfkc/hans flags", () => {
     buildNormalizationJsonFromHit(hit, { enableNFKC: true, enableHans: true }).strategyVersion,
     "norm-v1+nfkc+hans"
   );
-  assert.equal(
-    buildNormalizationJsonFromHit(hit, { enableNFKC: true, enablePunctGapFold: true }).strategyVersion,
-    "norm-v1+nfkc+gapfold"
-  );
+  const withGap = buildNormalizationJsonFromHit(hit, { enableNFKC: true, enablePunctGapFold: true });
+  assert.equal(withGap.strategyVersion, "norm-v1+nfkc+gapfold");
+
+  const withHans = buildNormalizationJsonFromHit({ ...hit, explain: { evidence: { matchedText: "繁體-電腦" } } }, { enableHans: true, enablePunctGapFold: true });
+  assert.equal(withHans.strategyVersion, "norm-v1+hans+gapfold");
+  assert.equal(withHans.standardizeFlags.hans, true);
+  assert.equal(withHans.standardizedTextSample, "繁体电脑");
 });
 
 test("getMachineReviewFindingDetail is compatible with historical null normalizationJson", async () => {
@@ -206,7 +211,7 @@ test("scan hit parity between OFF(regex-gap) and ON(gapfold)", () => {
   });
   const on = scanCore({
     ...base,
-    segments: [{ source: "TEXT", text: standardizeText("这里有炸-药", { enablePunctGapFold: true }) }],
+    segments: [{ source: "TEXT", text: standardizeText("这里有炸-藥與電腦", { enablePunctGapFold: true, enableHans: true }) }],
     options: { mode: "terms", enablePunctGapFold: true },
   });
   assert.equal(off.hits.length, 1);

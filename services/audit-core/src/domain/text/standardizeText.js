@@ -1,14 +1,11 @@
+import { hansToSimplified } from "./hansConvert.js";
+
 const ZERO_WIDTH_RE = /[\uFEFF\u200B\u200C\u200D\u2060\u180E]/g;
 const CONTROL_RE = /[\u0000-\u0008\u000B-\u000C\u000E-\u001F\u007F]/g;
 const PUNCT_GAP_FOLD_RE = /[\s_\-·•/\|:;，。！？、()\[\]{}<>《》“”‘’~`!@#$%^&*+=]+/g;
 
 function collapseWhitespace(input) {
   return input.replace(/\s+/g, " ");
-}
-
-function convertToHans(input) {
-  // TODO(text): wire a real Traditional->Simplified conversion library when available.
-  return input;
 }
 
 export function standardizeText(value, options = {}) {
@@ -29,7 +26,7 @@ export function standardizeText(value, options = {}) {
   }
 
   if (enableHans) {
-    text = convertToHans(text);
+    text = hansToSimplified(text);
   }
 
   if (enablePunctGapFold) {

@@ -1,3 +1,5 @@
+import { standardizeText } from "../text/standardizeText.js";
+
 const MATCH_SOURCE_VALUES = new Set([
   "PRIMARY",
   "ALIAS",
@@ -83,6 +85,22 @@ function normalizeMatchedBy(hit) {
   return matchedBy == null ? null : String(matchedBy);
 }
 
+function buildStandardizeFlags(options = {}) {
+  return {
+    nfkc: options?.enableNFKC === true,
+    hans: options?.enableHans === true,
+    gapfold: options?.enablePunctGapFold === true,
+  };
+}
+
+function buildStandardizedTextSample(hit, options = {}) {
+  const matchedText = normalizeMatchedText(hit);
+  if (typeof matchedText !== "string" || !matchedText) return null;
+  const sample = standardizeText(matchedText, options);
+  if (!sample) return null;
+  return sample.length > 80 ? `${sample.slice(0, 80)}…` : sample;
+}
+
 function buildStrategyVersion(options = {}) {
   let version = "norm-v1";
   if (options?.enableNFKC) version += "+nfkc";
@@ -108,5 +126,7 @@ export function buildNormalizationJsonFromHit(hit, options = {}) {
     canonical: normalizeCanonical(hit),
     rule: normalizeRule(hit),
     strategyVersion: buildStrategyVersion(options),
+    standardizeFlags: buildStandardizeFlags(options),
+    standardizedTextSample: buildStandardizedTextSample(hit, options),
   };
 }
