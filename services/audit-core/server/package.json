@@ -7,17 +7,17 @@
     "dev": "nodemon src/index.js",
     "start": "./prisma/init-db.sh && node src/index.js",
     "build": "echo \"server is JS (no build step)\"",
-    "postinstall": "npx prisma@5.22.0 generate --schema ./prisma/schema.prisma",
-    "prisma:generate": "npx prisma@5.22.0 generate --schema ./prisma/schema.prisma",
-    "prisma:migrate": "npx prisma@5.22.0 migrate dev",
-    "prisma:deploy": "npx prisma@5.22.0 migrate deploy",
+    "postinstall": "npx prisma generate --schema ./prisma/schema.prisma",
+    "prisma:generate": "npx prisma generate --schema ./prisma/schema.prisma",
+    "prisma:migrate": "npx prisma migrate dev",
+    "prisma:deploy": "npx prisma migrate deploy",
     "seed": "node prisma/seed.js",
     "seed:reset": "node prisma/seed.reset.js",
     "seed:assessment": "node scripts/dev_seed_assessment.js",
-    "db:push": "npx prisma@5.22.0 db push"
+    "db:push": "npx prisma db push"
   },
   "dependencies": {
-    "@prisma/client": "^5.22.0",
+    "@prisma/client": "^7.3.0",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "cos-nodejs-sdk-v5": "^2.15.0",
@@ -30,6 +30,6 @@
   },
   "devDependencies": {
     "nodemon": "^3.1.4",
-    "prisma": "^5.22.0"
+    "prisma": "^7.3.0"
   }
 }
