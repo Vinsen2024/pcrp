@@ -27,6 +27,8 @@ const defaultMachineConfig: MachineReviewConfig = {
   autoRun: true,
   quota: 9999,
   usedCount: 0,
+  textStandardizeEnableNFKC: false,
+  textStandardizeEnableHansConversion: false,
   updatedAt: '',
 }
 
@@ -149,6 +151,8 @@ export function ConfigCenterPage() {
         enabled: machineConfig.enabled,
         autoRun: machineConfig.autoRun,
         quota: machineConfig.quota,
+        textStandardizeEnableNFKC: machineConfig.textStandardizeEnableNFKC === true,
+        textStandardizeEnableHansConversion: machineConfig.textStandardizeEnableHansConversion === true,
       })
       setMachineConfig({ ...defaultMachineConfig, ...resp })
       setOk('机审配置已保存')
@@ -300,6 +304,31 @@ export function ConfigCenterPage() {
                   <div style={{ marginTop: 8 }}>
                     {machineConfig.updatedAt ? String(machineConfig.updatedAt).slice(0, 19).replace('T', ' ') : '-'}
                   </div>
+                </div>
+                <div style={{ gridColumn: '1 / -1', marginTop: 4 }}>
+                  <div className="small" style={{ fontWeight: 700 }}>标准化配置（S2灰度）</div>
+                </div>
+                <div>
+                  <div className="small">textStandardizeEnableNFKC</div>
+                  <label className="row" style={{ marginTop: 6 }}>
+                    <input
+                      type="checkbox"
+                      checked={machineConfig.textStandardizeEnableNFKC === true}
+                      onChange={(e) => setMachineConfig((prev) => ({ ...prev, textStandardizeEnableNFKC: e.target.checked }))}
+                    />
+                    <span>启用 NFKC 归一化（A2）</span>
+                  </label>
+                </div>
+                <div>
+                  <div className="small">textStandardizeEnableHansConversion</div>
+                  <label className="row" style={{ marginTop: 6 }}>
+                    <input
+                      type="checkbox"
+                      checked={machineConfig.textStandardizeEnableHansConversion === true}
+                      onChange={(e) => setMachineConfig((prev) => ({ ...prev, textStandardizeEnableHansConversion: e.target.checked }))}
+                    />
+                    <span>启用简繁归一（A3）</span>
+                  </label>
                 </div>
                 <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>
                   <button className="primary" disabled={savingMachine || loadingMachine} onClick={saveMachine}>

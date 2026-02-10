@@ -18,7 +18,7 @@ import { buildNormalizationJsonFromHit } from "../../../domain/machineReview/nor
 import { detectListByIsbn } from "../../../domain/machineReview/detectors/detectListByIsbn.js";
 import { detectEntitiesFromMetadata } from "../../../domain/machineReview/detectors/detectEntitiesFromMetadata.js";
 import { detectThemesFromMetadata } from "../../../domain/machineReview/detectors/detectThemesFromMetadata.js";
-import { ensureConfig, resolveMatrixRules } from "./helpers.js";
+import { ensureConfig, getStandardizeOptions, resolveMatrixRules } from "./helpers.js";
 import { resolveSensitiveLibrarySnapshot } from "./sensitiveLibrarySnapshot.js";
 import { standardizeSegments, standardizeText } from "../../../domain/text/standardizeText.js";
 
@@ -96,7 +96,7 @@ function validateSegments(rawSegments) {
   return null;
 }
 
-function toFindingFromHit({ hit, jobId, taskId, useMatrix }) {
+function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions }) {
   const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
   const spanEnd = Number.isFinite(Number(hit?.span?.end)) ? Number(hit.span.end) : null;
   const explain = hit?.explain;
@@ -140,7 +140,7 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix }) {
     paragraph,
     offsetStart: spanStart,
     offsetEnd: spanEnd,
-    normalizationJson: buildNormalizationJsonFromHit(hit),
+    normalizationJson: buildNormalizationJsonFromHit(hit, standardizeOptions),
   };
 }
 
@@ -336,7 +336,7 @@ async function loadTaskBook(deps, task) {
   return deps.bookRepo.findBookByIsbn({ isbn: task.isbn });
 }
 
-function buildStructuredMetadata(book) {
+function buildStructuredMetadata(book, standardizeOptions = {}) {
   if (!book) {
     return {
       title: "",
@@ -347,12 +347,12 @@ function buildStructuredMetadata(book) {
       themes: [],
     };
   }
-  const author = standardizeText(book.author || "");
+  const author = standardizeText(book.author || "", standardizeOptions);
   return {
-    title: standardizeText(book.title || ""),
+    title: standardizeText(book.title || "", standardizeOptions),
     subtitle: "",
     contributors: author ? [{ role: "AUTHOR", name: author }] : [],
-    publisher: standardizeText(book.publisher || ""),
+    publisher: standardizeText(book.publisher || "", standardizeOptions),
     series: "",
     themes: [],
   };
@@ -417,8 +417,9 @@ export async function scanMachineReview({ deps, req }) {
   const segmentValidationError = validateSegments(segments);
   if (segmentValidationError) return segmentValidationError;
 
+  const standardizeOptions = await getStandardizeOptions(deps);
   const normalizedSegments = normalizeSegmentsForIdempotency(segments);
-  const standardizedSegments = standardizeSegments(segments);
+  const standardizedSegments = standardizeSegments(segments, standardizeOptions);
   const textStats = computeTextStats(normalizedSegments);
   if (textStats.error) return textStats.error;
   const totalTextLen = textStats.totalTextLen;
@@ -426,7 +427,7 @@ export async function scanMachineReview({ deps, req }) {
   const task = await deps.taskRepo.findTaskById({ id: Number(taskId) });
   if (!task) return { status: 404, body: { error: "task not found" } };
   const book = await loadTaskBook(deps, task);
-  const structuredMetadata = buildStructuredMetadata(book);
+  const structuredMetadata = buildStructuredMetadata(book, standardizeOptions);
 
   const entitlement = req.user?.tenantId
     ? await deps.tenantEntitlementRepo.findByTenantAndFeature({
@@ -724,7 +725,7 @@ export async function scanMachineReview({ deps, req }) {
 
   try {
     const findings = scanResult.hits
-      .map((hit) => toFindingFromHit({ hit, jobId: job.id, taskId: task.id, useMatrix }))
+      .map((hit) => toFindingFromHit({ hit, jobId: job.id, taskId: task.id, useMatrix, standardizeOptions }))
       .filter((finding) => finding.term);
 
     const summary = {

@@ -28,6 +28,22 @@ test("standardizeText trims and collapses whitespace", () => {
   assert.equal(standardizeText("  ABC  ", { lowercase: true }), "abc");
 });
 
+test("A1 removes zero-width/control chars and normalizes newline", () => {
+  const input = "\uFEFFa\u200Bb\u0007c\r\nd\r\te\n";
+  const standardized = standardizeText(input);
+  assert.equal(standardized, "abc d e");
+});
+
+test("A2 NFKC converts full-width text when enabled", () => {
+  assert.equal(standardizeText("ＡＢＣ１２３"), "ＡＢＣ１２３");
+  assert.equal(standardizeText("ＡＢＣ１２３", { enableNFKC: true }), "ABC123");
+});
+
+test.skip("A3 Hans conversion placeholder keeps no-op behavior when converter unavailable", () => {
+  const input = "繁體字";
+  assert.equal(standardizeText(input, { enableHans: true }), input);
+});
+
 test("standardizeSegments returns cloned items and preserves segmentIndex", () => {
   const raw = [{ source: "text", text: "  foo\n bar  ", segmentIndex: 7, page: "  12  " }];
   const standardized = standardizeSegments(raw);
@@ -69,6 +85,17 @@ test("metadata alias hit keeps matchedBy and matchSource", () => {
 
   assert.equal(normalization.matchedBy, "ALIAS");
   assert.equal(normalization.matchSource, "ALIAS");
+});
+
+test("strategyVersion appends nfkc/hans flags", () => {
+  const hit = { termMain: "foo", explain: {} };
+  assert.equal(buildNormalizationJsonFromHit(hit).strategyVersion, "norm-v1");
+  assert.equal(buildNormalizationJsonFromHit(hit, { enableNFKC: true }).strategyVersion, "norm-v1+nfkc");
+  assert.equal(buildNormalizationJsonFromHit(hit, { enableHans: true }).strategyVersion, "norm-v1+hans");
+  assert.equal(
+    buildNormalizationJsonFromHit(hit, { enableNFKC: true, enableHans: true }).strategyVersion,
+    "norm-v1+nfkc+hans"
+  );
 });
 
 test("getMachineReviewFindingDetail is compatible with historical null normalizationJson", async () => {
@@ -128,7 +155,7 @@ test("idempotency key/hash keep stable for same raw input", () => {
     segmentsHash: beforeHash,
   });
 
-  const standardized = standardizeSegments(rawSegments);
+  const standardized = standardizeSegments(rawSegments, { enableNFKC: true, enableHans: true });
   assert.equal(standardized[0].text, "Foo Bar");
 
   const afterNormalized = normalizeSegmentsForIdempotency(rawSegments);

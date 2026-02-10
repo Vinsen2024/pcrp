@@ -693,6 +693,8 @@ model MachineReviewConfig {
   autoRun   Boolean  @default(true)
   quota     Int      @default(0)
   usedCount Int      @default(0)
+  textStandardizeEnableNFKC Boolean @default(false)
+  textStandardizeEnableHansConversion Boolean @default(false)
   updatedAt DateTime @updatedAt
 }
 

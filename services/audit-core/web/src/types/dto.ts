@@ -190,6 +190,8 @@ export type MachineReviewConfig = {
   autoRun: boolean
   quota: number
   usedCount: number
+  textStandardizeEnableNFKC?: boolean
+  textStandardizeEnableHansConversion?: boolean
   updatedAt: string
 }
 

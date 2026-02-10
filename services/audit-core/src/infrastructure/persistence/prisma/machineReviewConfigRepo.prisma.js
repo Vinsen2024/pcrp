@@ -5,7 +5,7 @@ export function createMachineReviewConfigRepo(prisma) {
     },
     async createDefault() {
       return prisma.machineReviewConfig.create({
-        data: { enabled: true, autoRun: true, quota: 0, usedCount: 0 }
+        data: { enabled: true, autoRun: true, quota: 0, usedCount: 0, textStandardizeEnableNFKC: false, textStandardizeEnableHansConversion: false }
       });
     },
     async updateById({ id, data }) {

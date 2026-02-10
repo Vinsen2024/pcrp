@@ -12,6 +12,7 @@ import { detectEntitiesFromMetadata } from "../../../domain/machineReview/detect
 import { detectThemesFromMetadata } from "../../../domain/machineReview/detectors/detectThemesFromMetadata.js";
 import { buildNormalizationJsonFromHit } from "../../../domain/machineReview/normalizationSchema.js";
 import { resolvePlatformSensitiveLibrarySnapshot } from "./platformSensitiveLibrarySnapshot.js";
+import { getStandardizeOptions } from "../machineReview/helpers.js";
 import { standardizeSegments, standardizeText } from "../../../domain/text/standardizeText.js";
 
 const BILLING_WINDOW_MS = 60 * 1000;
@@ -95,7 +96,7 @@ function validateSegments(rawSegments) {
 }
 
 
-function toFindingFromPlatformHit(hit) {
+function toFindingFromPlatformHit(hit, standardizeOptions) {
   const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
   const spanEnd = Number.isFinite(Number(hit?.span?.end)) ? Number(hit.span.end) : null;
   const companions = Array.isArray(hit?.termCompanions) ? hit.termCompanions : [];
@@ -130,7 +131,7 @@ function toFindingFromPlatformHit(hit) {
     paragraph,
     offsetStart: spanStart,
     offsetEnd: spanEnd,
-    normalizationJson: buildNormalizationJsonFromHit(hit),
+    normalizationJson: buildNormalizationJsonFromHit(hit, standardizeOptions),
   };
 }
 
@@ -384,7 +385,7 @@ async function loadTaskBook(deps, task) {
   return deps.bookRepo.findBookByIsbn({ isbn: task.isbn });
 }
 
-function buildStructuredMetadata(book) {
+function buildStructuredMetadata(book, standardizeOptions = {}) {
   if (!book) {
     return {
       title: "",
@@ -395,12 +396,12 @@ function buildStructuredMetadata(book) {
       themes: [],
     };
   }
-  const author = standardizeText(book.author || "");
+  const author = standardizeText(book.author || "", standardizeOptions);
   return {
-    title: standardizeText(book.title || ""),
+    title: standardizeText(book.title || "", standardizeOptions),
     subtitle: "",
     contributors: author ? [{ role: "AUTHOR", name: author }] : [],
-    publisher: standardizeText(book.publisher || ""),
+    publisher: standardizeText(book.publisher || "", standardizeOptions),
     series: "",
     themes: [],
   };
@@ -415,7 +416,8 @@ function buildMetadataHits({ metadata, snapshot }) {
 export async function scanPlatformMachineReview({ deps, req }) {
   const startedAt = Date.now();
   const { taskId, segments, triggeredBy } = req.body || {};
-  const standardizedSegments = standardizeSegments(segments);
+  const standardizeOptions = await getStandardizeOptions(deps);
+  const standardizedSegments = standardizeSegments(segments, standardizeOptions);
   if (!taskId || standardizedSegments.length === 0) {
     return { status: 400, body: { error: "taskId and segments are required" } };
   }
@@ -501,7 +503,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
     options: { mode: "matrix" },
   });
   const book = await loadTaskBook(deps, task);
-  const metadata = buildStructuredMetadata(book);
+  const metadata = buildStructuredMetadata(book, standardizeOptions);
   const listHit = detectListByIsbn(task.isbn, librarySnapshot.lists);
   const listSignals = buildListSignalHits({ listHit, configVersion: librarySnapshot.configVersion });
   const metadataHits = buildMetadataHits({ metadata, snapshot: librarySnapshot });
@@ -674,7 +676,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
     throw error;
   }
 
-  const findings = scanResult.hits.map((hit) => toFindingFromPlatformHit(hit)).filter((f) => f.term);
+  const findings = scanResult.hits.map((hit) => toFindingFromPlatformHit(hit, standardizeOptions)).filter((f) => f.term);
   const signals = buildSignals({ findings, isbn: task.isbn });
 
   if (findings.length > 0) {

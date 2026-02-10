@@ -83,6 +83,13 @@ function normalizeMatchedBy(hit) {
   return matchedBy == null ? null : String(matchedBy);
 }
 
+function buildStrategyVersion(options = {}) {
+  let version = "norm-v1";
+  if (options?.enableNFKC) version += "+nfkc";
+  if (options?.enableHans) version += "+hans";
+  return version;
+}
+
 function normalizeRule(hit) {
   const explain = hit?.explain || {};
   return {
@@ -92,13 +99,13 @@ function normalizeRule(hit) {
   };
 }
 
-export function buildNormalizationJsonFromHit(hit) {
+export function buildNormalizationJsonFromHit(hit, options = {}) {
   return {
     matchSource: normalizeMatchSource(hit),
     matchedText: normalizeMatchedText(hit),
     matchedBy: normalizeMatchedBy(hit),
     canonical: normalizeCanonical(hit),
     rule: normalizeRule(hit),
-    strategyVersion: "norm-v1",
+    strategyVersion: buildStrategyVersion(options),
   };
 }
