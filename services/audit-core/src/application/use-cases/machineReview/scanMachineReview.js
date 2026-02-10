@@ -20,6 +20,7 @@ import { detectEntitiesFromMetadata } from "../../../domain/machineReview/detect
 import { detectThemesFromMetadata } from "../../../domain/machineReview/detectors/detectThemesFromMetadata.js";
 import { ensureConfig, resolveMatrixRules } from "./helpers.js";
 import { resolveSensitiveLibrarySnapshot } from "./sensitiveLibrarySnapshot.js";
+import { standardizeSegments, standardizeText } from "../../../domain/text/standardizeText.js";
 
 const IDEMPOTENCY_WINDOW_MS = 10 * 60 * 1000;
 
@@ -346,12 +347,12 @@ function buildStructuredMetadata(book) {
       themes: [],
     };
   }
-  const author = String(book.author || "").trim();
+  const author = standardizeText(book.author || "");
   return {
-    title: String(book.title || ""),
+    title: standardizeText(book.title || ""),
     subtitle: "",
     contributors: author ? [{ role: "AUTHOR", name: author }] : [],
-    publisher: String(book.publisher || ""),
+    publisher: standardizeText(book.publisher || ""),
     series: "",
     themes: [],
   };
@@ -417,6 +418,7 @@ export async function scanMachineReview({ deps, req }) {
   if (segmentValidationError) return segmentValidationError;
 
   const normalizedSegments = normalizeSegmentsForIdempotency(segments);
+  const standardizedSegments = standardizeSegments(segments);
   const textStats = computeTextStats(normalizedSegments);
   if (textStats.error) return textStats.error;
   const totalTextLen = textStats.totalTextLen;
@@ -513,7 +515,7 @@ export async function scanMachineReview({ deps, req }) {
   const scanResult = scanCore({
     tenantId,
     provider: SCAN_PROVIDER.LOCAL,
-    segments,
+    segments: standardizedSegments,
     rulesSnapshot,
     options: { mode: useMatrix ? "matrix" : "terms" },
   });

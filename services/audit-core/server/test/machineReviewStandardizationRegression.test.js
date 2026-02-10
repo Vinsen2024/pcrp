@@ -1,0 +1,146 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  createIdempotencyKey,
+  hashNormalizedSegments,
+  normalizeFieldName,
+} from "../../src/domain/machineReview/scanCore.js";
+import {
+  standardizeSegments,
+  standardizeText,
+} from "../../src/domain/text/standardizeText.js";
+import { buildNormalizationJsonFromHit } from "../../src/domain/machineReview/normalizationSchema.js";
+import { getMachineReviewFindingDetail } from "../../src/application/use-cases/machineReview/getMachineReviewFindingDetail.js";
+
+function normalizeSegmentsForIdempotency(segments) {
+  return (Array.isArray(segments) ? segments : []).map((segment) => ({
+    field: normalizeFieldName(segment?.field),
+    source: String(segment?.source || "TEXT").toUpperCase(),
+    text: String(segment?.text || ""),
+    chapter: segment?.chapter == null ? null : String(segment.chapter),
+    page: segment?.page == null ? null : String(segment.page),
+    paragraph: segment?.paragraph == null ? null : String(segment.paragraph),
+  }));
+}
+
+test("standardizeText trims and collapses whitespace", () => {
+  assert.equal(standardizeText("  A\n\t B   C  "), "A B C");
+  assert.equal(standardizeText("  ABC  ", { lowercase: true }), "abc");
+});
+
+test("standardizeSegments returns cloned items and preserves segmentIndex", () => {
+  const raw = [{ source: "text", text: "  foo\n bar  ", segmentIndex: 7, page: "  12  " }];
+  const standardized = standardizeSegments(raw);
+
+  assert.notEqual(standardized[0], raw[0]);
+  assert.equal(standardized[0].segmentIndex, 7);
+  assert.equal(standardized[0].source, "TEXT");
+  assert.equal(standardized[0].text, "foo bar");
+  assert.equal(standardized[0].page, "12");
+});
+
+test("variant hit fills normalization with matchedText and VARIANT source", () => {
+  const hit = {
+    termMain: "炸药",
+    termCompanions: ["炸 药"],
+    location: { value: "炸 药" },
+    explain: { ruleId: "R1", ruleName: "variant-rule", ruleType: null },
+  };
+  const normalization = buildNormalizationJsonFromHit(hit);
+
+  assert.equal(normalization.canonical, "炸药");
+  assert.equal(normalization.matchedText, "炸 药");
+  assert.equal(normalization.matchSource, "VARIANT");
+  assert.equal(normalization.strategyVersion, "norm-v1");
+});
+
+test("metadata alias hit keeps matchedBy and matchSource", () => {
+  const hit = {
+    termMain: "人民出版社",
+    explain: {
+      matchedBy: "ALIAS",
+      ruleId: "ENTITY_1",
+      ruleName: "publisher",
+      ruleType: "ENTITY",
+    },
+    location: { value: "人民 出版社" },
+  };
+  const normalization = buildNormalizationJsonFromHit(hit);
+
+  assert.equal(normalization.matchedBy, "ALIAS");
+  assert.equal(normalization.matchSource, "ALIAS");
+});
+
+test("getMachineReviewFindingDetail is compatible with historical null normalizationJson", async () => {
+  const deps = {
+    machineReviewFindingRepo: {
+      async findById() {
+        return {
+          id: 1,
+          jobId: 2,
+          taskId: 3,
+          source: "TEXT",
+          field: null,
+          dimension: "SENSITIVE",
+          term: "foo",
+          variant: null,
+          context: null,
+          chapter: null,
+          page: null,
+          paragraph: null,
+          offsetStart: null,
+          offsetEnd: null,
+          normalizationJson: null,
+          createdAt: new Date("2026-01-01T00:00:00.000Z"),
+        };
+      },
+    },
+  };
+
+  const result = await getMachineReviewFindingDetail({
+    deps,
+    req: { params: { id: "1" } },
+  });
+
+  assert.equal(result.item.normalizationJson, null);
+});
+
+test("idempotency key/hash keep stable for same raw input", () => {
+  const rawSegments = [
+    {
+      field: "正文",
+      source: "text",
+      text: "  Foo\nBar  ",
+      chapter: " 1 ",
+      page: "  2",
+      paragraph: " 3 ",
+      segmentIndex: 99,
+    },
+  ];
+
+  const beforeNormalized = normalizeSegmentsForIdempotency(rawSegments);
+  const beforeHash = hashNormalizedSegments(beforeNormalized);
+  const beforeKey = createIdempotencyKey({
+    tenantId: 10,
+    taskId: 20,
+    provider: "LOCAL",
+    configVersion: "v1",
+    segmentsHash: beforeHash,
+  });
+
+  const standardized = standardizeSegments(rawSegments);
+  assert.equal(standardized[0].text, "Foo Bar");
+
+  const afterNormalized = normalizeSegmentsForIdempotency(rawSegments);
+  const afterHash = hashNormalizedSegments(afterNormalized);
+  const afterKey = createIdempotencyKey({
+    tenantId: 10,
+    taskId: 20,
+    provider: "LOCAL",
+    configVersion: "v1",
+    segmentsHash: afterHash,
+  });
+
+  assert.equal(beforeHash, afterHash);
+  assert.equal(beforeKey, afterKey);
+});

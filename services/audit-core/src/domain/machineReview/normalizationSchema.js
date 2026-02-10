@@ -20,6 +20,8 @@ function normalizeMatchSource(hit) {
     explain.evidence?.matchSource,
     explain.ruleType,
     explain.evidence?.ruleType,
+    explain.matchedBy,
+    explain.evidence?.matchedBy,
     hit?.type,
   ];
 
@@ -29,6 +31,8 @@ function normalizeMatchSource(hit) {
       return normalized;
     }
   }
+
+  if (Array.isArray(hit?.termCompanions) && hit.termCompanions.length > 0) return "VARIANT";
 
   return "UNKNOWN";
 }
@@ -71,7 +75,11 @@ function normalizeCanonical(hit) {
 
 function normalizeMatchedBy(hit) {
   const explain = hit?.explain || {};
-  const matchedBy = explain.entity?.matchedBy ?? explain.theme?.matchedBy ?? null;
+  const matchedBy = explain.matchedBy
+    ?? explain.evidence?.matchedBy
+    ?? explain.entity?.matchedBy
+    ?? explain.theme?.matchedBy
+    ?? null;
   return matchedBy == null ? null : String(matchedBy);
 }
 

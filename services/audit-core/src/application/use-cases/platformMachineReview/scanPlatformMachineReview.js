@@ -12,6 +12,7 @@ import { detectEntitiesFromMetadata } from "../../../domain/machineReview/detect
 import { detectThemesFromMetadata } from "../../../domain/machineReview/detectors/detectThemesFromMetadata.js";
 import { buildNormalizationJsonFromHit } from "../../../domain/machineReview/normalizationSchema.js";
 import { resolvePlatformSensitiveLibrarySnapshot } from "./platformSensitiveLibrarySnapshot.js";
+import { standardizeSegments, standardizeText } from "../../../domain/text/standardizeText.js";
 
 const BILLING_WINDOW_MS = 60 * 1000;
 const IDEMPOTENCY_WINDOW_MS = 10 * 60 * 1000;
@@ -93,19 +94,6 @@ function validateSegments(rawSegments) {
   return null;
 }
 
-function normalizeSegments(segments) {
-  if (!Array.isArray(segments)) return [];
-  return segments
-    .map((segment) => ({
-      source: String(segment?.source || "TEXT").toUpperCase(),
-      field: normalizeFieldName(segment?.field),
-      text: String(segment?.text || ""),
-      chapter: segment?.chapter ? String(segment.chapter) : null,
-      page: segment?.page ? String(segment.page) : null,
-      paragraph: segment?.paragraph ? String(segment.paragraph) : null,
-    }))
-    .filter((segment) => segment.text);
-}
 
 function toFindingFromPlatformHit(hit) {
   const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
@@ -407,12 +395,12 @@ function buildStructuredMetadata(book) {
       themes: [],
     };
   }
-  const author = String(book.author || "").trim();
+  const author = standardizeText(book.author || "");
   return {
-    title: String(book.title || ""),
+    title: standardizeText(book.title || ""),
     subtitle: "",
     contributors: author ? [{ role: "AUTHOR", name: author }] : [],
-    publisher: String(book.publisher || ""),
+    publisher: standardizeText(book.publisher || ""),
     series: "",
     themes: [],
   };
@@ -427,8 +415,8 @@ function buildMetadataHits({ metadata, snapshot }) {
 export async function scanPlatformMachineReview({ deps, req }) {
   const startedAt = Date.now();
   const { taskId, segments, triggeredBy } = req.body || {};
-  const normalizedSegments = normalizeSegments(segments);
-  if (!taskId || normalizedSegments.length === 0) {
+  const standardizedSegments = standardizeSegments(segments);
+  if (!taskId || standardizedSegments.length === 0) {
     return { status: 400, body: { error: "taskId and segments are required" } };
   }
 
@@ -450,7 +438,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
   const hasMatrix = groups.length > 0 && activeVersion;
   const hasLibrary = Boolean(librarySnapshot?.configVersion);
   if (!hasMatrix && !hasLibrary) {
-    const scanResult = buildEmptyPlatformScanResult({ tenantCode, segments: normalizedSegments, dryRun });
+    const scanResult = buildEmptyPlatformScanResult({ tenantCode, segments: standardizedSegments, dryRun });
     const scanResultHash = computeScanResultHash(scanResult);
     const durationMs = Date.now() - startedAt;
     logScan({
@@ -508,7 +496,7 @@ export async function scanPlatformMachineReview({ deps, req }) {
   const scanResult = scanCore({
     tenantId: tenantCode,
     provider: SCAN_PROVIDER.PLATFORM,
-    segments: normalizedSegments,
+    segments: standardizedSegments,
     rulesSnapshot,
     options: { mode: "matrix" },
   });
