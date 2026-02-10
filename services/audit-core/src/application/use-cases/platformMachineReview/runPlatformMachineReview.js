@@ -4,6 +4,8 @@ import { detectListByIsbn } from "../../../domain/machineReview/detectors/detect
 import { detectEntitiesFromMetadata } from "../../../domain/machineReview/detectors/detectEntitiesFromMetadata.js";
 import { detectThemesFromMetadata } from "../../../domain/machineReview/detectors/detectThemesFromMetadata.js";
 import { buildNormalizationJsonFromHit } from "../../../domain/machineReview/normalizationSchema.js";
+import { deriveRuleMetaFromHit } from "../../../domain/machineReview/findingRuleMeta.js";
+import { computeRulesetHash } from "../../../domain/machineReview/rulesetHash.js";
 import { resolvePlatformSensitiveLibrarySnapshot } from "./platformSensitiveLibrarySnapshot.js";
 import { getStandardizeOptions } from "../machineReview/helpers.js";
 
@@ -27,7 +29,7 @@ function normalizeSegments(segments) {
     .filter((segment) => segment.text);
 }
 
-function toFindingFromPlatformHit(hit, standardizeOptions) {
+function toFindingFromPlatformHit(hit, standardizeOptions, rulesetHash) {
   const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
   const spanEnd = Number.isFinite(Number(hit?.span?.end)) ? Number(hit.span.end) : null;
   const companions = Array.isArray(hit?.termCompanions) ? hit.termCompanions : [];
@@ -38,6 +40,8 @@ function toFindingFromPlatformHit(hit, standardizeOptions) {
   const chapter = hit?.location?.chapter != null ? String(hit.location.chapter) : null;
   const page = hit?.location?.page != null ? String(hit.location.page) : null;
   const paragraph = hit?.location?.paragraph != null ? String(hit.location.paragraph) : null;
+
+  const ruleMeta = deriveRuleMetaFromHit(hit);
 
   const evidence = {
     origin: "PLATFORM",
@@ -63,6 +67,9 @@ function toFindingFromPlatformHit(hit, standardizeOptions) {
     offsetStart: spanStart,
     offsetEnd: spanEnd,
     normalizationJson: buildNormalizationJsonFromHit(hit, standardizeOptions),
+    ruleId: ruleMeta.ruleId,
+    ruleType: ruleMeta.ruleType,
+    rulesetHash,
   };
 }
 
@@ -245,6 +252,12 @@ export async function runPlatformMachineReview({ deps, req }) {
     return { status: 200, body: { ok: true, jobId: null, totalHits: 0, findingsCount: 0, charged: false } };
   }
 
+  const effectiveAt = new Date();
+  const rulesetHash = computeRulesetHash({
+    sensitiveSnapshot: librarySnapshot,
+    matrixRules: hasMatrix ? { scope: "platform", version: activeVersion?.ruleVersion || null, groups } : null,
+  });
+
   const job = await deps.machineReviewJobRepo.create({
     data: {
       taskId: task.id,
@@ -253,6 +266,8 @@ export async function runPlatformMachineReview({ deps, req }) {
       ruleVersion: librarySnapshot.configVersion || activeVersion?.ruleVersion || null,
       model: "PLATFORM_RISK_FACTORS",
       startedAt: new Date(),
+      effectiveAt,
+      rulesetHash,
     },
   });
 
@@ -285,7 +300,9 @@ export async function runPlatformMachineReview({ deps, req }) {
   scanResult.hits = sortHitsWithPriority([...listSignals, ...metadataHits, ...scanResult.hits]);
   recomputeSummary(scanResult);
 
-  const findings = scanResult.hits.map((hit) => toFindingFromPlatformHit(hit, standardizeOptions)).filter((f) => f.term);
+  const findings = scanResult.hits
+    .map((hit) => toFindingFromPlatformHit(hit, standardizeOptions, rulesetHash))
+    .filter((f) => f.term);
   const signals = buildSignals({ findings, isbn: task.isbn });
 
   if (findings.length > 0) {

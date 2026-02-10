@@ -636,6 +636,8 @@ model MachineReviewJob {
   status      String // PENDING / RUNNING / DONE / FAILED
   triggeredBy String
   ruleVersion String?
+  effectiveAt DateTime  @default(now())
+  rulesetHash String?   @db.VarChar(64)
   model       String?
   idempotencyKey String?
   summary     String?
@@ -667,6 +669,9 @@ model MachineReviewFinding {
   offsetStart Int?
   offsetEnd   Int?
   normalizationJson Json?
+  ruleId      String?  @db.VarChar(128)
+  ruleType    String?  @db.VarChar(32)
+  rulesetHash String?  @db.VarChar(64)
   createdAt   DateTime @default(now())
 
   job       MachineReviewJob        @relation(fields: [jobId], references: [id])

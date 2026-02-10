@@ -28,7 +28,17 @@ export async function getMachineReviewFindingDetail({ deps, req }) {
       offsetStart: finding.offsetStart,
       offsetEnd: finding.offsetEnd,
       normalizationJson: finding.normalizationJson ?? null,
+      ruleId: finding.ruleId ?? null,
+      ruleType: finding.ruleType ?? null,
+      rulesetHash: finding.rulesetHash ?? null,
       createdAt: finding.createdAt,
+      job: finding.job
+        ? {
+            id: finding.job.id,
+            effectiveAt: finding.job.effectiveAt ?? null,
+            rulesetHash: finding.job.rulesetHash ?? null,
+          }
+        : null,
     },
   };
 }

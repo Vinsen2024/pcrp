@@ -15,6 +15,8 @@ import {
 import { SCAN_PROVIDER, incrementSummary } from "../../../domain/machineReview/dto.js";
 import { decisionEvaluator } from "../../../domain/machineReview/decisionEvaluator.js";
 import { buildNormalizationJsonFromHit } from "../../../domain/machineReview/normalizationSchema.js";
+import { deriveRuleMetaFromHit } from "../../../domain/machineReview/findingRuleMeta.js";
+import { computeRulesetHash } from "../../../domain/machineReview/rulesetHash.js";
 import { detectListByIsbn } from "../../../domain/machineReview/detectors/detectListByIsbn.js";
 import { detectEntitiesFromMetadata } from "../../../domain/machineReview/detectors/detectEntitiesFromMetadata.js";
 import { detectThemesFromMetadata } from "../../../domain/machineReview/detectors/detectThemesFromMetadata.js";
@@ -96,7 +98,7 @@ function validateSegments(rawSegments) {
   return null;
 }
 
-function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions }) {
+function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions, rulesetHash }) {
   const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
   const spanEnd = Number.isFinite(Number(hit?.span?.end)) ? Number(hit.span.end) : null;
   const explain = hit?.explain;
@@ -125,6 +127,7 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions })
   const dimensionFromExplain = useMatrix
     ? hit?.explain?.ruleName
     : hit?.explain?.evidence?.dimension;
+  const ruleMeta = deriveRuleMetaFromHit(hit);
 
   return {
     jobId,
@@ -141,6 +144,9 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions })
     offsetStart: spanStart,
     offsetEnd: spanEnd,
     normalizationJson: buildNormalizationJsonFromHit(hit, standardizeOptions),
+    ruleId: ruleMeta.ruleId,
+    ruleType: ruleMeta.ruleType,
+    rulesetHash,
   };
 }
 
@@ -490,6 +496,11 @@ export async function scanMachineReview({ deps, req }) {
       }
     : resolvedSensitiveSnapshot;
 
+  const rulesetHash = computeRulesetHash({
+    sensitiveSnapshot: useMatrix ? null : resolvedSensitiveSnapshot,
+    matrixRules: useMatrix ? matrixRules : null,
+  });
+
   const metadataHits = buildMetadataHits({
     metadata: structuredMetadata,
     snapshot: resolvedSensitiveSnapshot,
@@ -654,6 +665,8 @@ export async function scanMachineReview({ deps, req }) {
         model: model ? String(model) : null,
         idempotencyKey,
         startedAt: new Date(),
+        effectiveAt: new Date(),
+        rulesetHash,
       },
     });
   } catch (error) {
@@ -725,7 +738,14 @@ export async function scanMachineReview({ deps, req }) {
 
   try {
     const findings = scanResult.hits
-      .map((hit) => toFindingFromHit({ hit, jobId: job.id, taskId: task.id, useMatrix, standardizeOptions }))
+      .map((hit) => toFindingFromHit({
+        hit,
+        jobId: job.id,
+        taskId: task.id,
+        useMatrix,
+        standardizeOptions,
+        rulesetHash,
+      }))
       .filter((finding) => finding.term);
 
     const summary = {

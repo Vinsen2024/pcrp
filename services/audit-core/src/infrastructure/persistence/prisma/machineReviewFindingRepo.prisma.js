@@ -8,7 +8,18 @@ export function createMachineReviewFindingRepo(prisma) {
       });
     },
     async findById({ id }) {
-      return prisma.machineReviewFinding.findUnique({ where: { id } });
+      return prisma.machineReviewFinding.findUnique({
+        where: { id },
+        include: {
+          job: {
+            select: {
+              id: true,
+              effectiveAt: true,
+              rulesetHash: true,
+            },
+          },
+        },
+      });
     },
     async createMany({ data }) {
       await prisma.machineReviewFinding.createMany({ data });

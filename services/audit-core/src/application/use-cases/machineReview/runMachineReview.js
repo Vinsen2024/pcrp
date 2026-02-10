@@ -7,10 +7,12 @@ import {
 import { scanMachineReview } from "../../../domain/machineReview/scanCore.js";
 import { SCAN_PROVIDER } from "../../../domain/machineReview/dto.js";
 import { buildNormalizationJsonFromHit } from "../../../domain/machineReview/normalizationSchema.js";
+import { deriveRuleMetaFromHit } from "../../../domain/machineReview/findingRuleMeta.js";
+import { computeRulesetHash } from "../../../domain/machineReview/rulesetHash.js";
 import { ensureConfig, getStandardizeOptions, resolveMatrixRules } from "./helpers.js";
 import { resolveSensitiveLibrarySnapshot } from "./sensitiveLibrarySnapshot.js";
 
-function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions }) {
+function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions, rulesetHash }) {
   const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
   const spanEnd = Number.isFinite(Number(hit?.span?.end)) ? Number(hit.span.end) : null;
   const explain = hit?.explain;
@@ -39,6 +41,7 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions })
   const dimensionFromExplain = useMatrix
     ? hit?.explain?.ruleName
     : hit?.explain?.evidence?.dimension;
+  const ruleMeta = deriveRuleMetaFromHit(hit);
 
   return {
     jobId,
@@ -55,6 +58,9 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions })
     offsetStart: spanStart,
     offsetEnd: spanEnd,
     normalizationJson: buildNormalizationJsonFromHit(hit, standardizeOptions),
+    ruleId: ruleMeta.ruleId,
+    ruleType: ruleMeta.ruleType,
+    rulesetHash,
   };
 }
 
@@ -117,6 +123,17 @@ export async function runMachineReview({ deps, req }) {
   const tenantPatterns = await loadTenantPatternData(tenantId);
   const patternSnapshot = computePatternsSnapshot(tenantPatterns);
 
+  const useMatrix = matrixEnabled && matrixGroups.length > 0;
+  const resolvedSensitiveSnapshot = await resolveSensitiveLibrarySnapshot(deps, tenantId);
+  const effectiveAt = new Date();
+  if (!effectiveRuleVersion && resolvedSensitiveSnapshot.configVersion) {
+    effectiveRuleVersion = resolvedSensitiveSnapshot.configVersion;
+  }
+  const rulesetHash = computeRulesetHash({
+    sensitiveSnapshot: resolvedSensitiveSnapshot,
+    matrixRules: useMatrix ? matrixRules : null,
+  });
+
   const job = await deps.machineReviewJobWriteRepo.createJob({
     data: {
       taskId: task.id,
@@ -125,14 +142,24 @@ export async function runMachineReview({ deps, req }) {
       ruleVersion: effectiveRuleVersion,
       model: model ? String(model) : null,
       startedAt: new Date(),
+      effectiveAt,
+      rulesetHash,
     },
   });
 
   try {
-    const useMatrix = matrixEnabled && matrixGroups.length > 0;
     const sensitiveSnapshot = useMatrix
-      ? { configVersion: effectiveRuleVersion, terms: [], cooccurrences: [], source: "matrix", publishedAt: null }
-      : await resolveSensitiveLibrarySnapshot(deps, tenantId);
+      ? {
+          configVersion: effectiveRuleVersion,
+          terms: [],
+          cooccurrences: [],
+          lists: resolvedSensitiveSnapshot.lists,
+          entities: resolvedSensitiveSnapshot.entities,
+          themes: resolvedSensitiveSnapshot.themes,
+          source: "matrix",
+          publishedAt: resolvedSensitiveSnapshot.publishedAt,
+        }
+      : resolvedSensitiveSnapshot;
     if (!effectiveRuleVersion && sensitiveSnapshot.configVersion) {
       effectiveRuleVersion = sensitiveSnapshot.configVersion;
     }
@@ -165,7 +192,14 @@ export async function runMachineReview({ deps, req }) {
     });
 
     const findings = scanResult.hits
-      .map((hit) => toFindingFromHit({ hit, jobId: job.id, taskId: task.id, useMatrix, standardizeOptions }))
+      .map((hit) => toFindingFromHit({
+        hit,
+        jobId: job.id,
+        taskId: task.id,
+        useMatrix,
+        standardizeOptions,
+        rulesetHash,
+      }))
       .filter((finding) => finding.term);
 
     const summary = {
