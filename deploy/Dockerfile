@@ -17,7 +17,7 @@ COPY services/audit-core/server/package*.json services/audit-core/server/
 COPY services/audit-core/server/prisma services/audit-core/server/prisma
 
 RUN npm --prefix services/audit-core/web install --legacy-peer-deps
-RUN npm --prefix services/audit-core/server install --legacy-peer-deps
+RUN npm --prefix services/audit-core/server install --legacy-peer-deps --ignore-scripts
 
 # copy sources
 COPY services/audit-core/web services/audit-core/web
@@ -25,6 +25,8 @@ COPY services/audit-core/server services/audit-core/server
 COPY services/audit-core/src services/audit-core/src
 COPY services/audit-core/scripts services/audit-core/scripts
 COPY services/extensions services/extensions
+
+RUN npm --prefix services/audit-core/server run prisma:generate
 
 # ===== build-time envs (关键) =====
 ARG VITE_BUILD_SHA=dev
@@ -37,10 +39,6 @@ ENV VITE_ENABLE_ASSESSMENT=$VITE_ENABLE_ASSESSMENT
 
 # build web (Vite 在这里读取 import.meta.env)
 RUN npm --prefix services/audit-core/web run build
-
-# generate prisma client (pin)
-RUN cd services/audit-core/server \
- && npx prisma@5.22.0 generate --schema prisma/schema.prisma
 
 
 ############################
