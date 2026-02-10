@@ -112,6 +112,7 @@ function toFindingFromPlatformHit(hit, standardizeOptions, rulesetHash) {
   const paragraph = hit?.location?.paragraph != null ? String(hit.location.paragraph) : null;
 
   const ruleMeta = deriveRuleMetaFromHit(hit);
+  const normalizationJson = buildNormalizationJsonFromHit(hit, standardizeOptions);
 
   const evidence = {
     origin: "PLATFORM",
@@ -136,7 +137,7 @@ function toFindingFromPlatformHit(hit, standardizeOptions, rulesetHash) {
     paragraph,
     offsetStart: spanStart,
     offsetEnd: spanEnd,
-    normalizationJson: buildNormalizationJsonFromHit(hit, standardizeOptions),
+    normalizationJson,
     ruleId: ruleMeta.ruleId,
     ruleType: ruleMeta.ruleType,
     rulesetHash,
@@ -308,10 +309,18 @@ function buildScanResponse({ taskId, jobId, scanResult, includeLegacy, legacyMet
   return { status: 200, body };
 }
 
+function normalizeAuthoritativeListType(value) {
+  const raw = String(value || "").trim().toUpperCase();
+  if (raw === "WHITE" || raw === "WHITELIST") return "WHITELIST";
+  if (raw === "BLACK" || raw === "BLACKLIST") return "BLACKLIST";
+  return raw || null;
+}
+
 function buildListSignalHits({ listHit, configVersion }) {
   if (!listHit?.matched) return [];
   const matchedGroups = Array.isArray(listHit.groups) ? listHit.groups : [];
   const listLevel = listHit.listType === "WHITE" ? "LOW" : "HIGH";
+  const authoritativeListType = normalizeAuthoritativeListType(listHit.listType);
   const explainMatchedGroups = matchedGroups.map((group) => ({
     groupId: group.groupId,
     groupName: group.groupName,
@@ -338,7 +347,11 @@ function buildListSignalHits({ listHit, configVersion }) {
       ruleId: `LIST_GROUP_${group.groupId}`,
       ruleName: group.groupName,
       ruleType: "LIST",
-      listType: listHit.listType,
+      listType: authoritativeListType,
+      authoritativeRule: true,
+      source: "METADATA",
+      decisionSemantic: authoritativeListType === "BLACKLIST" ? "DENY" : authoritativeListType === "WHITELIST" ? "EXEMPT" : null,
+      matchKey: listHit.isbn,
       matchedGroups: explainMatchedGroups,
       configVersion: configVersion ?? null,
     },

@@ -110,6 +110,96 @@ function buildStrategyVersion(options = {}) {
   return version;
 }
 
+
+function mapAuthoritativeListType(raw) {
+  const value = toUpper(raw);
+  if (value === "WHITE" || value === "WHITELIST") return "WHITELIST";
+  if (value === "BLACK" || value === "BLACKLIST") return "BLACKLIST";
+  return value || null;
+}
+
+function buildLocator(hit) {
+  const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
+  const spanEnd = Number.isFinite(Number(hit?.span?.end)) ? Number(hit.span.end) : null;
+  const hasSpan = spanStart != null && spanEnd != null;
+  const snippet = typeof hit?.snippet === "string" && hit.snippet ? hit.snippet : null;
+  const location = hit?.location && typeof hit.location === "object"
+    ? {
+        source: hit.location.source ?? null,
+        field: hit.location.field ?? null,
+        chapter: hit.location.chapter ?? null,
+        page: hit.location.page ?? null,
+        paragraph: hit.location.paragraph ?? null,
+        segmentIndex: hit.location.segmentIndex ?? null,
+      }
+    : null;
+  return {
+    span: hasSpan ? { start: spanStart, end: spanEnd } : null,
+    offset: hasSpan ? { startOffset: spanStart, endOffset: spanEnd } : null,
+    snippet,
+    location,
+    sourceScope: location?.segmentIndex != null ? "WINDOW" : "PARAGRAPH",
+    locatorLevel: hasSpan ? "SPAN" : "PARAGRAPH",
+  };
+}
+
+function buildListEvidence(hit) {
+  const explain = hit?.explain || {};
+  const firstGroup = Array.isArray(explain.matchedGroups) && explain.matchedGroups.length > 0
+    ? explain.matchedGroups[0]
+    : null;
+  if (toUpper(explain.ruleType) !== "LIST" && toUpper(hit?.type) !== "LIST_SIGNAL") return null;
+
+  const listType = mapAuthoritativeListType(explain.listType);
+  return {
+    authoritativeRule: true,
+    listId: firstGroup?.groupId ?? null,
+    listType,
+    matchKey: hit?.termMain ?? null,
+    source: "metadata",
+    effect: listType === "BLACKLIST" ? "DENY" : listType === "WHITELIST" ? "EXEMPT" : null,
+    groupId: firstGroup?.groupId ?? null,
+    itemId: firstGroup?.itemId ?? null,
+  };
+}
+
+function buildMatrixEvidence(hit) {
+  const explain = hit?.explain || {};
+  const isMatrix = toUpper(explain.ruleType) === "MATRIX"
+    || (toUpper(hit?.type) === "COMPOSITE" && explain?.ruleId != null);
+  if (!isMatrix) return null;
+
+  const highlights = Array.isArray(explain.highlights) ? explain.highlights : [];
+  const anchors = [];
+  const contexts = [];
+  highlights.forEach((item, index) => {
+    if (!item?.term) return;
+    if (index === 0) anchors.push(item.term);
+    else contexts.push(item.term);
+  });
+
+  return {
+    elements: { anchors, contexts },
+    relation: "CO_OCCURRENCE",
+    conditions: {
+      slop: explain.slop ?? null,
+      order: "ANY",
+      window: explain.segmentIndex != null ? "WINDOW" : "PARAGRAPH",
+    },
+  };
+}
+
+function buildHitEvidence(hit) {
+  return {
+    evidenceKind: "LEXICAL",
+    locator: buildLocator(hit),
+    listEvidence: buildListEvidence(hit),
+    matrixEvidence: buildMatrixEvidence(hit),
+    evidenceScore: null,
+    evidencePayload: null,
+  };
+}
+
 function normalizeRule(hit) {
   const explain = hit?.explain || {};
   return {
@@ -134,5 +224,6 @@ export function buildNormalizationJsonFromHit(hit, options = {}) {
     hansEngine,
     standardizeFlags: buildStandardizeFlags(options),
     standardizedTextSample,
+    hit: buildHitEvidence(hit),
   };
 }

@@ -129,6 +129,8 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions, r
     ? hit?.explain?.ruleName
     : hit?.explain?.evidence?.dimension;
   const ruleMeta = deriveRuleMetaFromHit(hit);
+  // Evidence fields are normalized into normalizationJson.hit and should be read from there first.
+  const normalizationJson = buildNormalizationJsonFromHit(hit, standardizeOptions);
 
   return {
     jobId,
@@ -144,7 +146,7 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions, r
     paragraph,
     offsetStart: spanStart,
     offsetEnd: spanEnd,
-    normalizationJson: buildNormalizationJsonFromHit(hit, standardizeOptions),
+    normalizationJson,
     ruleId: ruleMeta.ruleId,
     ruleType: ruleMeta.ruleType,
     rulesetHash,
@@ -267,10 +269,18 @@ function parseIncludeDecision(req) {
   return String(req.query?.includeDecision || "") === "1";
 }
 
+function normalizeAuthoritativeListType(value) {
+  const raw = String(value || "").trim().toUpperCase();
+  if (raw === "WHITE" || raw === "WHITELIST") return "WHITELIST";
+  if (raw === "BLACK" || raw === "BLACKLIST") return "BLACKLIST";
+  return raw || null;
+}
+
 function buildListSignalHits({ listHit, configVersion }) {
   if (!listHit?.matched) return [];
   const matchedGroups = Array.isArray(listHit.groups) ? listHit.groups : [];
   const listLevel = listHit.listType === "WHITE" ? "LOW" : "HIGH";
+  const authoritativeListType = normalizeAuthoritativeListType(listHit.listType);
   const explainMatchedGroups = matchedGroups.map((group) => ({
     groupId: group.groupId,
     groupName: group.groupName,
@@ -297,7 +307,11 @@ function buildListSignalHits({ listHit, configVersion }) {
       ruleId: `LIST_GROUP_${group.groupId}`,
       ruleName: group.groupName,
       ruleType: "LIST",
-      listType: listHit.listType,
+      listType: authoritativeListType,
+      authoritativeRule: true,
+      source: "METADATA",
+      decisionSemantic: authoritativeListType === "BLACKLIST" ? "DENY" : authoritativeListType === "WHITELIST" ? "EXEMPT" : null,
+      matchKey: listHit.isbn,
       matchedGroups: explainMatchedGroups,
       configVersion: configVersion ?? null,
     },

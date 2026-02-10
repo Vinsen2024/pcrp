@@ -20,6 +20,7 @@ import { buildNormalizationJsonFromHit } from "../../src/domain/machineReview/no
 import { buildVariantRegex } from "../../src/domain/machineReview/rules.js";
 import { scanMachineReview as scanCore } from "../../src/domain/machineReview/scanCore.js";
 import { getMachineReviewFindingDetail } from "../../src/application/use-cases/machineReview/getMachineReviewFindingDetail.js";
+import { detectListByIsbn } from "../../src/domain/machineReview/detectors/detectListByIsbn.js";
 
 function normalizeSegmentsForIdempotency(segments) {
   return (Array.isArray(segments) ? segments : []).map((segment) => ({
@@ -290,4 +291,53 @@ test("hans conversion smoke on long text", () => {
   assert.equal(typeof out, "string");
   assert.equal(out.includes("电脑软件与网络档案"), true);
   assert.equal(duration < 5000, true);
+});
+
+
+test("normalizationJson contains unified hit evidence structure", () => {
+  const hit = {
+    type: "COMPOSITE",
+    termMain: "危险词",
+    span: { start: 5, end: 11 },
+    snippet: "示例危险词上下文",
+    location: { source: "TEXT", field: "summary_content", segmentIndex: 0 },
+    explain: {
+      ruleId: "g-1",
+      ruleType: "MATRIX",
+      slop: 30,
+      highlights: [{ term: "危险词" }, { term: "步骤" }],
+      segmentIndex: 0,
+    },
+  };
+
+  const normalization = buildNormalizationJsonFromHit(hit);
+  assert.equal(normalization.hit.evidenceKind, "LEXICAL");
+  assert.equal(normalization.hit.locator.span.start, 5);
+  assert.equal(normalization.hit.matrixEvidence.relation, "CO_OCCURRENCE");
+  assert.deepEqual(normalization.hit.matrixEvidence.elements, { anchors: ["危险词"], contexts: ["步骤"] });
+});
+
+test("list semantics stay authoritative while detector behavior remains unchanged", () => {
+  const lists = {
+    groups: [{ id: 1, groupName: "白名单", listType: "WHITE", enabled: true }],
+    items: [{ id: 10, groupId: 1, matchType: "ISBN", matchValue: "9780000000001", enabled: true }],
+  };
+  const listHit = detectListByIsbn("9780000000001", lists);
+  assert.equal(listHit.listType, "WHITE");
+
+  const normalization = buildNormalizationJsonFromHit({
+    type: "LIST_SIGNAL",
+    termMain: "9780000000001",
+    location: { source: "METADATA", field: "isbn" },
+    explain: {
+      ruleType: "LIST",
+      listType: "WHITELIST",
+      matchedGroups: [{ groupId: 1, itemId: 10 }],
+    },
+  });
+
+  assert.equal(normalization.hit.listEvidence.authoritativeRule, true);
+  assert.equal(normalization.hit.listEvidence.listType, "WHITELIST");
+  assert.equal(normalization.hit.listEvidence.effect, "EXEMPT");
+  assert.equal(normalization.hit.listEvidence.source, "metadata");
 });

@@ -43,6 +43,8 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions, r
     ? hit?.explain?.ruleName
     : hit?.explain?.evidence?.dimension;
   const ruleMeta = deriveRuleMetaFromHit(hit);
+  // Evidence fields are normalized into normalizationJson.hit and should be read from there first.
+  const normalizationJson = buildNormalizationJsonFromHit(hit, standardizeOptions);
 
   return {
     jobId,
@@ -58,7 +60,7 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions, r
     paragraph,
     offsetStart: spanStart,
     offsetEnd: spanEnd,
-    normalizationJson: buildNormalizationJsonFromHit(hit, standardizeOptions),
+    normalizationJson,
     ruleId: ruleMeta.ruleId,
     ruleType: ruleMeta.ruleType,
     rulesetHash,
