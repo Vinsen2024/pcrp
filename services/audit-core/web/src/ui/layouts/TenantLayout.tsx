@@ -7,8 +7,11 @@ export function TenantLayout() {
   const navigate = useNavigate()
   const me = getStoredUser()
   const devLike = isDevLikeEnv()
-  const isAdmin = !!me?.role && ['ADMIN', 'TENANT_ADMIN'].includes(me.role)
-  const isTenantUser = !!me?.role && !isAdmin
+  const isPlatformAdmin = me?.role === 'ADMIN'
+  const isTenantAdmin = me?.role === 'TENANT_ADMIN'
+  const isTenantMember = !!me?.role && ['REVIEWER', 'REVIEW_LEAD', 'REVIEW_FINAL'].includes(me.role)
+  const canViewReviewTasks = isTenantAdmin || isTenantMember
+  const canViewDashboardAndAccount = isTenantMember
   const [toasts, setToasts] = useState<Array<{ id: number; message: string; variant: 'success' | 'error' | 'info' }>>([])
 
   useEffect(() => {
@@ -51,7 +54,7 @@ export function TenantLayout() {
           <button className="ghostButton" onClick={logout} style={{ marginTop: 10, width: '100%' }}>
             Sign out
           </button>
-          {me?.role === 'ADMIN' && (
+          {isPlatformAdmin && (
             <button
               className="ghostButton"
               onClick={() => navigate('/app/debug/entrypoints')}
@@ -62,7 +65,7 @@ export function TenantLayout() {
           )}
         </div>
 
-        {isAdmin && (
+        {(isPlatformAdmin || isTenantAdmin) && (
           <>
             <div className="navSection">组织与个人用户</div>
             <NavLink to="/app/dashboard" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
@@ -82,7 +85,20 @@ export function TenantLayout() {
           </>
         )}
 
-        {isTenantUser && (
+        {canViewDashboardAndAccount && (
+          <>
+            <NavLink to="/app/dashboard" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">仪表盘</span>
+              <span className="navSub">统计数据</span>
+            </NavLink>
+            <NavLink to="/app/account" className={({ isActive }) => `navitem ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">账号管理</span>
+              <span className="navSub">本人账号信息</span>
+            </NavLink>
+          </>
+        )}
+
+        {canViewReviewTasks && (
           <div className="navGroup">
             <div className="navGroupTitle">审读任务</div>
             <NavLink to="/app/order/new" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
@@ -111,6 +127,9 @@ export function TenantLayout() {
             <div className="navGroupTitle">敏感元素库</div>
             <NavLink to="/app/admin/sensitive/terms" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
               <span className="navTitle">敏感词</span>
+            </NavLink>
+            <NavLink to="/app/admin/sensitive/pending" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+              <span className="navTitle">待处理敏感元素</span>
             </NavLink>
             <NavLink to="/app/admin/sensitive/entities" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
               <span className="navTitle">敏感主体</span>
