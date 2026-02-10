@@ -26,7 +26,8 @@ COPY services/audit-core/src services/audit-core/src
 COPY services/audit-core/scripts services/audit-core/scripts
 COPY services/extensions services/extensions
 
-RUN npm --prefix services/audit-core/server run prisma:generate
+RUN sed -i '/^[[:space:]]*url[[:space:]]*=[[:space:]]*env("DATABASE_URL")[[:space:]]*$/d' services/audit-core/server/prisma/schema.prisma \
+ && npm --prefix services/audit-core/server run prisma:generate
 
 # ===== build-time envs (关键) =====
 ARG VITE_BUILD_SHA=dev
@@ -63,12 +64,14 @@ RUN sed -i 's/\r$//' ./prisma/init-db.sh && chmod +x ./prisma/init-db.sh
 
 ENV npm_config_ignore_scripts=true
 RUN npm config set registry https://registry.npmmirror.com \
- && npm install --omit=dev --legacy-peer-deps --no-audit --no-fund \
- && npm install express prisma@5.22.0 --omit=dev --legacy-peer-deps --no-audit --no-fund
+ && npm install --omit=dev --legacy-peer-deps --no-audit --no-fund
 
 # prisma engines
 COPY --from=builder /app/services/audit-core/server/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/services/audit-core/server/node_modules/@prisma ./node_modules/@prisma
+COPY --from=builder /app/services/audit-core/server/node_modules/prisma ./node_modules/prisma
+RUN mkdir -p ./node_modules/.bin \
+ && ln -sf ../prisma/build/index.js ./node_modules/.bin/prisma
 
 # copy runtime code
 COPY --from=builder /app/services/audit-core/server/src ./src
