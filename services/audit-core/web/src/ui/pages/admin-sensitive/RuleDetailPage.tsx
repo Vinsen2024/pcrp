@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
+  createRule,
   disableRule,
   fastPublishRule,
   getRuleDetail,
@@ -24,6 +25,33 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 function asList(value: unknown) {
   return Array.isArray(value) ? value : []
+}
+
+function dispatchToast(message: string, variant: 'success' | 'error' | 'info' = 'info') {
+  window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }))
+}
+
+function statusTagStyle(status: string) {
+  if (status === 'ACTIVE') return { background: '#dcfce7', color: '#166534' }
+  if (status === 'READY') return { background: '#fef3c7', color: '#92400e' }
+  if (status === 'DISABLED') return { background: '#fee2e2', color: '#991b1b' }
+  return { background: '#e5e7eb', color: '#374151' }
+}
+
+function canEdit(item: RuleView | null) {
+  if (!item) return false
+  const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
+  return ['DRAFT', 'READY'].includes(status) && ['TERM', 'MATRIX'].includes(item.ruleType)
+}
+
+function canDisable(item: RuleView | null) {
+  if (!item) return false
+  const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
+  return ['TERM', 'MATRIX'].includes(item.ruleType) && status !== 'DISABLED'
+}
+
+function copyDraftId(ruleId: string) {
+  return `${ruleId}:draft-copy:${Date.now()}`
 }
 
 export function RuleDetailPage() {
@@ -102,8 +130,6 @@ export function RuleDetailPage() {
     }
   }, [item])
 
-  const editable = item?.ruleType === 'TERM' || item?.ruleType === 'MATRIX'
-
   function normalizeLines(text: string) {
     return text
       .split(/\r?\n/)
@@ -113,7 +139,7 @@ export function RuleDetailPage() {
   }
 
   async function handleSaveDraft() {
-    if (!item) return
+    if (!item || !canEdit(item)) return
     setSaving(true)
     setError('')
     setMessage('')
@@ -137,6 +163,7 @@ export function RuleDetailPage() {
       await loadDetail()
     } catch (err: any) {
       setError(err?.message || '保存失败')
+      dispatchToast(err?.message || '保存失败', 'error')
     } finally {
       setSaving(false)
     }
@@ -148,10 +175,11 @@ export function RuleDetailPage() {
     setError('')
     try {
       await markRuleReady(item.ruleId)
-      setMessage('已设为 READY，等待 ruleset 发布。')
+      setMessage('已设为 READY，等待发布规则集后生效。')
       await loadDetail()
     } catch (err: any) {
       setError(err?.message || '操作失败')
+      dispatchToast(err?.message || '操作失败', 'error')
     } finally {
       setSaving(false)
     }
@@ -163,10 +191,14 @@ export function RuleDetailPage() {
     setError('')
     try {
       const result = await fastPublishRule(item.ruleId)
-      setMessage(`快速发布完成：rulesetHash=${result.rulesetHash}，effectiveAt=${result.effectiveAt}`)
+      const shortHash = String(result.rulesetHash || '').slice(0, 8)
+      const tip = `快速发布成功：${shortHash} · ${result.effectiveAt}`
+      setMessage(tip)
+      dispatchToast(tip, 'success')
       await loadDetail()
     } catch (err: any) {
       setError(err?.message || '快速发布失败')
+      dispatchToast(err?.message || '快速发布失败', 'error')
     } finally {
       setSaving(false)
     }
@@ -178,14 +210,66 @@ export function RuleDetailPage() {
     setError('')
     try {
       await disableRule(item.ruleId)
-      setMessage('已停用规则（DISABLED），需下次发布 ruleset 才会从生效集移出。')
+      setMessage('已停用规则（DISABLED），当前线上是否生效请以“线上生效”字段为准。')
       await loadDetail()
     } catch (err: any) {
       setError(err?.message || '停用失败')
+      dispatchToast(err?.message || '停用失败', 'error')
     } finally {
       setSaving(false)
     }
   }
+
+  async function handleCopyDraft() {
+    if (!item || !['TERM', 'MATRIX'].includes(item.ruleType)) return
+    setSaving(true)
+    setError('')
+    try {
+      if (item.ruleType === 'TERM') {
+        await createRule({
+          ruleId: copyDraftId(item.ruleId),
+          ruleType: 'TERM',
+          canonical: termCanonical || item.summary,
+          language: termLanguage || 'ZH',
+          summary: `${item.summary}（草稿副本）`,
+        })
+      }
+      if (item.ruleType === 'MATRIX') {
+        await createRule({
+          ruleId: copyDraftId(item.ruleId),
+          ruleType: 'MATRIX',
+          anchors: normalizeLines(anchorsText),
+          contexts: normalizeLines(contextsText),
+          slop: Number.isFinite(Number(slop)) ? Number(slop) : null,
+          summary: `${item.summary}（草稿副本）`,
+        })
+      }
+      setMessage('已复制为新草稿，请在列表中继续编辑。')
+      dispatchToast('已复制为草稿', 'success')
+    } catch (err: any) {
+      setError(err?.message || '复制失败')
+      dispatchToast(err?.message || '复制失败', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleRestoreDraft() {
+    if (!item) return
+    setSaving(true)
+    setError('')
+    try {
+      await updateRule(item.ruleId, { status: 'DRAFT' })
+      setMessage('已恢复为 DRAFT。')
+      await loadDetail()
+    } catch {
+      setMessage('当前后端不支持直接恢复同 ID 草稿，请使用“复制为草稿”撤销停用意图。')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const status = String(item?.ruleStatus || 'ACTIVE').toUpperCase()
 
   return (
     <div>
@@ -213,13 +297,19 @@ export function RuleDetailPage() {
       {item && (
         <>
           <div className="card">
-            <div className="sectionTitle">基础信息</div>
+            <div className="sectionTitle">基础信息（双状态）</div>
             <div className="small" style={{ marginTop: 8 }}>ruleId: {item.ruleId}</div>
             <div className="small">ruleType: {item.ruleType}</div>
             <div className="small">ruleTrack: {item.ruleTrack}</div>
-            <div className="small">状态: {item.ruleStatus || 'ACTIVE'}</div>
-            <div className="small">是否在生效集: {item.isInActiveRuleset ? '是' : '否'}</div>
+            <div className="small">草稿状态: <span className="tag" style={statusTagStyle(status)}>{status}</span></div>
+            <div className="small">线上生效: {item.isInActiveRuleset ? '是' : '否'}</div>
             <div className="small">未发布变更: {item.hasUnpublishedChanges ? '是' : '否'}</div>
+            {status === 'DISABLED' && item.isInActiveRuleset && (
+              <div className="small" style={{ color: '#b91c1c', marginTop: 6 }}>已停用（待发布），当前线上仍生效，发布规则集后才会移除</div>
+            )}
+            {status === 'READY' && (
+              <div className="small" style={{ color: '#92400e', marginTop: 6 }}>已加入待发布变更，发布后生效</div>
+            )}
             <div className="small">lastPublishedAt: {item.lastPublishedAt || '—'}</div>
             <div className="small">effectiveAt: {item.effectiveAt || '—'}</div>
             <div className="small">rulesetHash: {item.rulesetHash || '—'}</div>
@@ -230,18 +320,18 @@ export function RuleDetailPage() {
             )}
           </div>
 
-          {editable && (
+          {(item.ruleType === 'TERM' || item.ruleType === 'MATRIX') && (
             <div className="card">
               <div className="sectionTitle">规则定义（结构化编辑）</div>
               <div className="small muted" style={{ marginTop: 6 }}>提示：保存/停用/设为待发布不会立刻影响机审，需发布 ruleset 后生效。</div>
               <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
-                <input placeholder="summary" value={summary} onChange={(e) => setSummary(e.target.value)} style={{ minWidth: 320 }} />
+                <input placeholder="summary" value={summary} onChange={(e) => setSummary(e.target.value)} style={{ minWidth: 320 }} disabled={!canEdit(item)} />
               </div>
 
               {item.ruleType === 'TERM' && (
                 <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
-                  <input placeholder="canonical" value={termCanonical} onChange={(e) => setTermCanonical(e.target.value)} style={{ minWidth: 260 }} />
-                  <select value={termLanguage} onChange={(e) => setTermLanguage(e.target.value)}>
+                  <input placeholder="canonical" value={termCanonical} onChange={(e) => setTermCanonical(e.target.value)} style={{ minWidth: 260 }} disabled={!canEdit(item)} />
+                  <select value={termLanguage} onChange={(e) => setTermLanguage(e.target.value)} disabled={!canEdit(item)}>
                     <option value="ZH">ZH</option>
                     <option value="EN">EN</option>
                   </select>
@@ -250,17 +340,32 @@ export function RuleDetailPage() {
 
               {item.ruleType === 'MATRIX' && (
                 <div style={{ marginTop: 8 }}>
-                  <textarea rows={3} placeholder="anchors，每行一个" value={anchorsText} onChange={(e) => setAnchorsText(e.target.value)} style={{ width: '100%' }} />
-                  <textarea rows={3} placeholder="contexts，每行一个" value={contextsText} onChange={(e) => setContextsText(e.target.value)} style={{ width: '100%', marginTop: 8 }} />
-                  <input placeholder="slop" value={slop} onChange={(e) => setSlop(e.target.value)} style={{ marginTop: 8 }} />
+                  <textarea rows={3} placeholder="anchors，每行一个" value={anchorsText} onChange={(e) => setAnchorsText(e.target.value)} style={{ width: '100%' }} disabled={!canEdit(item)} />
+                  <textarea rows={3} placeholder="contexts，每行一个" value={contextsText} onChange={(e) => setContextsText(e.target.value)} style={{ width: '100%', marginTop: 8 }} disabled={!canEdit(item)} />
+                  <input placeholder="slop" value={slop} onChange={(e) => setSlop(e.target.value)} style={{ marginTop: 8 }} disabled={!canEdit(item)} />
                 </div>
               )}
 
               <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
-                <button onClick={handleSaveDraft} disabled={saving}>保存草稿</button>
-                <button onClick={handleReady} disabled={saving}>设为待发布</button>
-                <button onClick={handleFastPublish} disabled={saving}>快速发布</button>
-                <button onClick={handleDisable} disabled={saving}>停用</button>
+                {canEdit(item) && (
+                  <>
+                    <button onClick={handleSaveDraft} disabled={saving}>保存草稿</button>
+                    <button onClick={handleReady} disabled={saving}>设为待发布</button>
+                    <button onClick={handleFastPublish} disabled={saving}>快速发布</button>
+                  </>
+                )}
+                {status === 'ACTIVE' && (
+                  <>
+                    <button onClick={handleCopyDraft} disabled={saving}>复制为草稿</button>
+                    <button onClick={handleDisable} disabled={saving || !canDisable(item)}>停用</button>
+                  </>
+                )}
+                {status === 'DISABLED' && (
+                  <>
+                    <button onClick={handleRestoreDraft} disabled={saving}>恢复为 DRAFT</button>
+                    <button onClick={handleCopyDraft} disabled={saving}>复制为草稿</button>
+                  </>
+                )}
               </div>
             </div>
           )}

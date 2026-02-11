@@ -7,12 +7,42 @@ import {
   getRules,
   markRuleReady,
   publishRuleset,
+  updateRule,
   type RuleView,
 } from '../../../api/machineReviewRules'
 
 const RULE_TRACK_OPTIONS = ['', 'ELEMENT_BASED', 'AUTHORITATIVE_METADATA'] as const
 const RULE_TYPE_OPTIONS = ['', 'TERM', 'ENTITY', 'THEME', 'MATRIX', 'LIST'] as const
 const LIST_TYPE_OPTIONS = ['', 'BLACKLIST', 'WHITELIST'] as const
+
+function statusTagStyle(status: string) {
+  if (status === 'ACTIVE') return { background: '#dcfce7', color: '#166534' }
+  if (status === 'READY') return { background: '#fef3c7', color: '#92400e' }
+  if (status === 'DISABLED') return { background: '#fee2e2', color: '#991b1b' }
+  return { background: '#e5e7eb', color: '#374151' }
+}
+
+function dispatchToast(message: string, variant: 'success' | 'error' | 'info' = 'info') {
+  window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }))
+}
+
+function canEdit(rule: RuleView) {
+  const status = String(rule.ruleStatus || 'ACTIVE').toUpperCase()
+  return ['DRAFT', 'READY'].includes(status) && ['TERM', 'MATRIX'].includes(rule.ruleType)
+}
+
+function canDisable(rule: RuleView) {
+  return ['TERM', 'MATRIX'].includes(rule.ruleType) && String(rule.ruleStatus || 'ACTIVE').toUpperCase() !== 'DISABLED'
+}
+
+function hasPendingChange(rule: RuleView) {
+  const status = String(rule.ruleStatus || 'ACTIVE').toUpperCase()
+  return Boolean(rule.hasUnpublishedChanges) || status === 'READY' || status === 'DISABLED'
+}
+
+function buildDraftCopyId(rule: RuleView) {
+  return `${rule.ruleId}:draft-copy:${Date.now()}`
+}
 
 export function RuleListPage() {
   const navigate = useNavigate()
@@ -38,6 +68,7 @@ export function RuleListPage() {
   const [newSlop, setNewSlop] = useState('30')
 
   const showListType = useMemo(() => ruleType === 'LIST' || ruleTrack === 'AUTHORITATIVE_METADATA', [ruleType, ruleTrack])
+  const hasPendingChanges = useMemo(() => items.some((item) => hasPendingChange(item)), [items])
 
   async function load() {
     setLoading(true)
@@ -106,7 +137,7 @@ export function RuleListPage() {
     }
   }
 
-  async function handleAction(action: 'ready' | 'disable' | 'fastPublish', rule: RuleView) {
+  async function handleAction(action: 'ready' | 'disable' | 'fastPublish' | 'copyDraft' | 'restoreDraft', rule: RuleView) {
     try {
       setError('')
       setMessage('')
@@ -116,26 +147,71 @@ export function RuleListPage() {
       }
       if (action === 'disable') {
         await disableRule(rule.ruleId)
-        setMessage(`已停用 ${rule.ruleId}（DISABLED，需下次发布才移出生效规则集）。`)
+        setMessage(`已停用 ${rule.ruleId}（DISABLED，需发布规则集后才会从线上移除）。`)
       }
       if (action === 'fastPublish') {
         const result = await fastPublishRule(rule.ruleId)
-        setMessage(`快速发布完成：rulesetHash=${result.rulesetHash}，effectiveAt=${result.effectiveAt}`)
+        const shortHash = String(result.rulesetHash || '').slice(0, 8)
+        const tip = `快速发布成功：${shortHash} · ${result.effectiveAt}`
+        setMessage(tip)
+        dispatchToast(tip, 'success')
+      }
+      if (action === 'copyDraft') {
+        if (rule.ruleType === 'TERM') {
+          const elements = Array.isArray((rule.ruleEvidence as any)?.elements) ? (rule.ruleEvidence as any).elements : []
+          const first = elements[0] || {}
+          await createRule({
+            ruleId: buildDraftCopyId(rule),
+            ruleType: 'TERM',
+            canonical: String(first.canonical || rule.summary || '').trim(),
+            language: String(first.language || 'ZH'),
+            summary: `${rule.summary}（草稿副本）`,
+          })
+        }
+        if (rule.ruleType === 'MATRIX') {
+          const elements = ((rule.ruleEvidence as any)?.elements || {}) as any
+          const anchors = Array.isArray(elements.anchors) ? elements.anchors : []
+          const contexts = Array.isArray(elements.contexts) ? elements.contexts : []
+          const conditions = ((rule.ruleEvidence as any)?.conditions || {}) as any
+          await createRule({
+            ruleId: buildDraftCopyId(rule),
+            ruleType: 'MATRIX',
+            anchors,
+            contexts,
+            slop: Number.isFinite(Number(conditions.slop)) ? Number(conditions.slop) : null,
+            summary: `${rule.summary}（草稿副本）`,
+          })
+        }
+        setMessage(`已复制 ${rule.ruleId} 为新草稿。`)
+      }
+      if (action === 'restoreDraft') {
+        try {
+          await updateRule(rule.ruleId, { status: 'DRAFT' })
+          setMessage(`已将 ${rule.ruleId} 恢复为 DRAFT。`)
+        } catch {
+          setMessage(`当前后端不支持直接恢复同 ID 草稿，已建议使用“复制为草稿”。`)
+        }
       }
       await load()
     } catch (err: any) {
       setError(err?.message || '操作失败')
+      dispatchToast(err?.message || '操作失败', 'error')
     }
   }
 
   async function handlePublishRuleset() {
+    if (!hasPendingChanges) return
     try {
       setError('')
       const result = await publishRuleset({})
-      setMessage(`规则集发布完成：rulesetHash=${result.rulesetHash}，effectiveAt=${result.effectiveAt}`)
+      const shortHash = String(result.rulesetHash || '').slice(0, 8)
+      const tip = `规则集发布完成：${shortHash} · ${result.effectiveAt}`
+      setMessage(tip)
+      dispatchToast(tip, 'success')
       await load()
     } catch (err: any) {
       setError(err?.message || '发布失败')
+      dispatchToast(err?.message || '发布失败', 'error')
     }
   }
 
@@ -148,10 +224,14 @@ export function RuleListPage() {
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button onClick={load}>刷新</button>
-          <button onClick={handlePublishRuleset}>发布规则集</button>
+          <button onClick={handlePublishRuleset} disabled={!hasPendingChanges} title={hasPendingChanges ? '发布待发布变更' : '暂无待发布变更'}>
+            发布规则集
+          </button>
           <button className="primary" onClick={() => setShowCreate((prev) => !prev)}>新增规则</button>
         </div>
       </div>
+
+      {!hasPendingChanges && <div className="small muted" style={{ marginBottom: 8 }}>暂无待发布变更</div>}
 
       {message && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{message}</div>}
       {error && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{error}</div>}
@@ -237,46 +317,70 @@ export function RuleListPage() {
               <tr>
                 <th>规则层 / 类型</th>
                 <th>Rule ID</th>
-                <th>状态</th>
-                <th>生效集</th>
+                <th>双状态</th>
                 <th>判定逻辑摘要</th>
                 <th>操作</th>
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => (
-                <tr key={item.ruleId}>
-                  <td>
-                    <span className="tag" style={{ marginRight: 6 }}>过滤规则</span>
-                    <span className="tag" style={{ marginRight: 6 }}>{item.ruleType}</span>
-                    <span className="tag muted">{item.ruleTrack}</span>
-                  </td>
-                  <td>
-                    <Link to={`/app/admin/sensitive/rules/${encodeURIComponent(item.ruleId)}`}>{item.ruleId}</Link>
-                  </td>
-                  <td>
-                    <span className="tag" style={{ marginRight: 6 }}>{item.ruleStatus || 'ACTIVE'}</span>
-                    {item.hasUnpublishedChanges ? <span className="tag" style={{ background: '#fff7ed', color: '#b45309' }}>未发布</span> : <span className="tag muted">已发布</span>}
-                  </td>
-                  <td>{item.isInActiveRuleset ? '在生效集' : '未在生效集'}</td>
-                  <td>{item.summary}</td>
-                  <td>
-                    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                      <button className="ghostButton" onClick={() => navigate(`/app/admin/sensitive/rules/${encodeURIComponent(item.ruleId)}`)}>编辑</button>
-                      {(item.ruleType === 'TERM' || item.ruleType === 'MATRIX') && (
-                        <>
-                          <button className="ghostButton" onClick={() => handleAction('ready', item)}>设为待发布</button>
-                          <button className="ghostButton" onClick={() => handleAction('fastPublish', item)}>快速发布</button>
-                          <button className="ghostButton" onClick={() => handleAction('disable', item)}>停用</button>
-                        </>
+              {items.map((item) => {
+                const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
+                return (
+                  <tr key={item.ruleId}>
+                    <td>
+                      <span className="tag" style={{ marginRight: 6 }}>过滤规则</span>
+                      <span className="tag" style={{ marginRight: 6 }}>{item.ruleType}</span>
+                      <span className="tag muted">{item.ruleTrack}</span>
+                    </td>
+                    <td>
+                      <Link to={`/app/admin/sensitive/rules/${encodeURIComponent(item.ruleId)}`}>{item.ruleId}</Link>
+                    </td>
+                    <td>
+                      <div className="small">
+                        草稿状态：<span className="tag" style={{ ...statusTagStyle(status), marginRight: 6 }}>{status}</span>
+                      </div>
+                      <div className="small">线上生效：{item.isInActiveRuleset ? '是' : '否'}</div>
+                      <div className="small">未发布变更：{item.hasUnpublishedChanges ? '是' : '否'}</div>
+                      {status === 'DISABLED' && item.isInActiveRuleset && (
+                        <div className="small" style={{ color: '#b91c1c' }}>已停用（待发布），当前线上仍生效，发布规则集后才会移除</div>
                       )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                      {status === 'READY' && (
+                        <div className="small" style={{ color: '#92400e' }}>已加入待发布变更，发布后生效</div>
+                      )}
+                    </td>
+                    <td>{item.summary}</td>
+                    <td>
+                      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                        <button className="ghostButton" onClick={() => navigate(`/app/admin/sensitive/rules/${encodeURIComponent(item.ruleId)}`)}>
+                          {canEdit(item) ? '编辑' : '查看'}
+                        </button>
+
+                        {canEdit(item) && <button className="ghostButton" onClick={() => handleAction('ready', item)}>设为待发布</button>}
+
+                        {(item.ruleType === 'TERM' || item.ruleType === 'MATRIX') && status === 'ACTIVE' && (
+                          <button className="ghostButton" onClick={() => handleAction('copyDraft', item)}>复制为草稿</button>
+                        )}
+
+                        {(item.ruleType === 'TERM' || item.ruleType === 'MATRIX') && status === 'DISABLED' && (
+                          <>
+                            <button className="ghostButton" onClick={() => handleAction('restoreDraft', item)}>恢复为 DRAFT</button>
+                            <button className="ghostButton" onClick={() => handleAction('copyDraft', item)}>复制为草稿</button>
+                          </>
+                        )}
+
+                        {(item.ruleType === 'TERM' || item.ruleType === 'MATRIX') && ['DRAFT', 'READY'].includes(status) && (
+                          <button className="ghostButton" onClick={() => handleAction('fastPublish', item)}>快速发布</button>
+                        )}
+
+                        {canDisable(item) && <button className="ghostButton" onClick={() => handleAction('disable', item)}>停用</button>}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
               {items.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="small muted">暂无规则</td>
+                  <td colSpan={5} className="small muted">暂无规则</td>
                 </tr>
               )}
             </tbody>
