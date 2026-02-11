@@ -4,24 +4,51 @@ import { createManualTask } from "../../src/application/use-cases/reviewTasks/cr
 import { runMachineReview } from "../../src/application/use-cases/machineReview/runMachineReview.js";
 import { submitMachineReviewFeedback } from "../../src/application/use-cases/machineReview/submitMachineReviewFeedback.js";
 import { listMachineReviewFindings } from "../../src/application/use-cases/machineReview/listMachineReviewFindings.js";
-import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { execSync } from "child_process";
 import bcrypt from "bcryptjs";
 
-function createPrismaClient() {
+let PrismaClientCtor = null;
+
+async function loadPrismaClientCtor() {
+  if (PrismaClientCtor) return PrismaClientCtor;
+  const mod = await import("@prisma/client");
+  PrismaClientCtor = mod.PrismaClient;
+  return PrismaClientCtor;
+}
+
+async function createPrismaClient() {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is required");
+  const PrismaClient = await loadPrismaClientCtor();
   const { Pool } = pg;
   const adapter = new PrismaPg(new Pool({ connectionString }));
   return new PrismaClient({ adapter });
 }
 
 let prisma = null;
+let prismaMajorVersion = null;
 
 async function initPrismaClient() {
-  prisma = createPrismaClient();
+  prisma = await createPrismaClient();
+}
+
+function resolvePrismaMajorVersion() {
+  if (prismaMajorVersion != null) return prismaMajorVersion;
+  try {
+    const output = execSync("npx prisma -v", {
+      cwd: new URL("..", import.meta.url),
+      stdio: "pipe",
+      encoding: "utf-8",
+    });
+    const matched = String(output || "").match(/\bprisma\s*:\s*(\d+)\./i);
+    const major = matched ? Number.parseInt(matched[1], 10) : NaN;
+    prismaMajorVersion = Number.isFinite(major) ? major : 0;
+  } catch {
+    prismaMajorVersion = 0;
+  }
+  return prismaMajorVersion;
 }
 
 function ensureSafeEnvAndDbPush() {
@@ -30,8 +57,11 @@ function ensureSafeEnvAndDbPush() {
     throw new Error("禁止在生产环境执行 assessment seed 脚本（可通过 ALLOW_ASSESSMENT_SEED_IN_PROD=1 在受控环境覆盖）");
   }
 
-  const cmd = "npx prisma db push --schema=prisma/schema.prisma --config=./prisma.config.ts";
-  const genCmd = "npx prisma generate --schema=prisma/schema.prisma --config=./prisma.config.ts";
+  const prismaMajor = resolvePrismaMajorVersion();
+  const pushArgs = ["npx prisma db push", "--schema=prisma/schema.prisma"];
+  if (prismaMajor > 0 && prismaMajor < 7) pushArgs.push("--skip-generate");
+  const cmd = pushArgs.join(" ");
+  const genCmd = "npx prisma generate --schema=prisma/schema.prisma --no-hints";
   console.log(`[assessment-seed] running: ${cmd}`);
   try {
     const output = execSync(cmd, {
