@@ -178,3 +178,30 @@ export async function ensureTermElement(payload: {
   const resp = await apiPost<{ ok: true; created: boolean; item: TermElementCandidate }>(`/api/machine-review/elements/terms/ensure`, payload)
   return { created: Boolean(resp.created), item: resp.item }
 }
+
+
+export type RulesetHistoryRuleItem = {
+  ruleId: string
+  ruleType: string
+  ruleTrack: string
+  ruleName: string
+  publishedAt?: string | null
+}
+
+export type RulesetHistoryItem = {
+  rulesetHash: string
+  publishedAt?: string | null
+  isActive: boolean
+  ruleCount: number
+  rules: RulesetHistoryRuleItem[]
+}
+
+export async function getRulesetHistory(limit = 20): Promise<{ activeRulesetHash: string | null; items: RulesetHistoryItem[] }> {
+  const query = new URLSearchParams()
+  query.set('limit', String(limit))
+  const resp = await apiGet<{ activeRulesetHash?: string | null; items?: RulesetHistoryItem[] }>(`/api/machine-review/rulesets/history?${query.toString()}`)
+  return {
+    activeRulesetHash: resp?.activeRulesetHash ?? null,
+    items: Array.isArray(resp?.items) ? resp.items : [],
+  }
+}

@@ -66,6 +66,7 @@ export function RuleListPage() {
   const [ruleType, setRuleType] = useState('')
   const [listType, setListType] = useState('')
   const [q, setQ] = useState('')
+  const [activeTab, setActiveTab] = useState<'all' | 'running' | 'pending' | 'disabled'>('all')
 
   const [showCreate, setShowCreate] = useState(false)
   const [createStep, setCreateStep] = useState<1 | 2>(1)
@@ -638,4 +639,3 @@ export function RuleListPage() {
 }
 
 export default RuleListPage
-  const [activeTab, setActiveTab] = useState<'all' | 'running' | 'pending' | 'disabled'>('all')

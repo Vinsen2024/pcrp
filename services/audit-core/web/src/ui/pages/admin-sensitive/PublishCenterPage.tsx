@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { apiGet } from '../../../api/client'
-import { getActiveRuleset, getRules } from '../../../api/machineReviewRules'
+import { getActiveRuleset, getRules, getRulesetHistory, type RulesetHistoryItem } from '../../../api/machineReviewRules'
 import type { SensitiveLibraryReleaseItem } from '../../../types/dto'
 
 export function PublishCenterPage() {
@@ -11,8 +11,8 @@ export function PublishCenterPage() {
   const [ruleExecutionHash, setRuleExecutionHash] = useState<string | null>(null)
   const [ruleEffectiveAt, setRuleEffectiveAt] = useState<string | null>(null)
   const [pendingRuleCount, setPendingRuleCount] = useState(0)
-  const [releaseHistory, setReleaseHistory] = useState<SensitiveLibraryReleaseItem[]>([])
-  const [selectedRelease, setSelectedRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
+  const [releaseHistory, setReleaseHistory] = useState<RulesetHistoryItem[]>([])
+  const [selectedRelease, setSelectedRelease] = useState<RulesetHistoryItem | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -20,11 +20,11 @@ export function PublishCenterPage() {
       setLoading(true)
       setError('')
       try {
-        const [releaseResp, activeRuleset, rules, releasesResp] = await Promise.all([
+        const [releaseResp, activeRuleset, rules, rulesetHistory] = await Promise.all([
           apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active'),
           getActiveRuleset(),
           getRules({}),
-          apiGet<{ ok: true; items: SensitiveLibraryReleaseItem[] }>('/api/admin/sensitive/releases?page=1&pageSize=100'),
+          getRulesetHistory(30),
         ])
         if (cancelled) return
         setElementActive(releaseResp.item)
@@ -35,13 +35,7 @@ export function PublishCenterPage() {
           return Boolean(item.hasUnpublishedChanges) || status === 'READY' || (status === 'DISABLED' && item.isInActiveRuleset)
         }).length
         setPendingRuleCount(pending)
-        const halfYearAgo = Date.now() - 180 * 24 * 60 * 60 * 1000
-        const published = (Array.isArray(releasesResp?.items) ? releasesResp.items : []).filter((item) => {
-          if (String(item.status || '').toUpperCase() !== 'PUBLISHED') return false
-          const ts = item.publishedAt ? new Date(item.publishedAt).getTime() : 0
-          return ts >= halfYearAgo
-        })
-        setReleaseHistory(published)
+        setReleaseHistory(Array.isArray(rulesetHistory.items) ? rulesetHistory.items : [])
       } catch (err: any) {
         if (cancelled) return
         setError(err?.message || '加载发布中心失败')
@@ -118,22 +112,22 @@ export function PublishCenterPage() {
       </div>
 
       <div className="card">
-        <div className="sectionTitle">发布历史（近半年）</div>
+        <div className="sectionTitle">规则发布历史（近半年）</div>
         <table style={{ marginTop: 10 }}>
           <thead>
             <tr>
-              <th style={{ width: 220 }}>版本号</th>
+              <th style={{ width: 220 }}>执行版本号</th>
               <th style={{ width: 100 }}>规则数</th>
               <th style={{ width: 180 }}>发布时间</th>
-              <th style={{ width: 180 }}>失效时间</th>
+              <th style={{ width: 180 }}>失效状态</th>
               <th style={{ width: 160 }}>操作</th>
             </tr>
           </thead>
           <tbody>
             {releaseHistory.map((item) => (
-              <tr key={item.id}>
-                <td>{item.configVersion || `release#${item.id}`}</td>
-                <td>{(item.terms?.length || 0) + (item.cooccurrences?.length || 0) + (item.entities?.length || 0) + (item.themes?.length || 0) + (item.lists?.items?.length || 0)}</td>
+              <tr key={item.rulesetHash}>
+                <td>{item.rulesetHash}</td>
+                <td>{item.ruleCount}</td>
                 <td>{formatTime(item.publishedAt)}</td>
                 <td>{item.isActive ? '当前生效' : '已失效'}</td>
                 <td>
@@ -152,14 +146,30 @@ export function PublishCenterPage() {
 
       {selectedRelease && (
         <div className="card" style={{ borderColor: '#bfdbfe', background: '#eff6ff' }}>
-          <div className="sectionTitle">版本详情：{selectedRelease.configVersion || `release#${selectedRelease.id}`}</div>
+          <div className="sectionTitle">版本详情：{selectedRelease.rulesetHash}</div>
           <div className="small" style={{ marginTop: 8 }}>发布时间：{formatTime(selectedRelease.publishedAt)}</div>
-          <div className="small">发布人：{selectedRelease.publishedByName || '—'}</div>
           <div className="small">失效状态：{selectedRelease.isActive ? '当前生效' : '已失效'}</div>
-          <div className="small" style={{ marginTop: 8 }}>规则清单（快照规模）</div>
-          <div className="small muted">
-            terms: {selectedRelease.terms?.length || 0} · cooccurrence: {selectedRelease.cooccurrences?.length || 0} · entities: {selectedRelease.entities?.length || 0} · themes: {selectedRelease.themes?.length || 0} · list items: {selectedRelease.lists?.items?.length || 0}
-          </div>
+          <div className="small" style={{ marginTop: 8 }}>规则明细（{selectedRelease.ruleCount}）</div>
+          <table style={{ marginTop: 8 }}>
+            <thead>
+              <tr>
+                <th>规则ID</th>
+                <th>规则名</th>
+                <th>类型/轨道</th>
+                <th>发布时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              {selectedRelease.rules.map((rule) => (
+                <tr key={rule.ruleId}>
+                  <td>{rule.ruleId}</td>
+                  <td>{rule.ruleName || '—'}</td>
+                  <td>{rule.ruleType} / {rule.ruleTrack}</td>
+                  <td>{formatTime(rule.publishedAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
           <div style={{ marginTop: 10 }}>
             <button onClick={() => setSelectedRelease(null)}>关闭详情</button>
           </div>

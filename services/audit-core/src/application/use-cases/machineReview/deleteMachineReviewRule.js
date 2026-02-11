@@ -8,6 +8,14 @@ export async function deleteMachineReviewRule({ deps, req }) {
   if (!existing) return { status: 404, error: 'rule draft not found' }
 
   const status = String(existing.status || '').toUpperCase()
+  const usageCount = deps?.machineReviewFindingRepo?.countByRuleId
+    ? await deps.machineReviewFindingRepo.countByRuleId({ tenantId, ruleId })
+    : 0
+
+  if (['ACTIVE', 'READY'].includes(status) && usageCount > 0) {
+    return { status: 409, error: 'enabled rule already used by machine review cannot be deleted' }
+  }
+
   if (status !== 'DRAFT') {
     return { status: 409, error: 'only DRAFT rules can be deleted' }
   }
