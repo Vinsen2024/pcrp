@@ -353,6 +353,28 @@ export function createSensitiveListRepo(prisma) {
       return row ? toItemDto(row) : null;
     },
 
+
+    async listAllItemsForConflictCheck({ tenantId }) {
+      const safeTenantId = requireTenantId(tenantId);
+      const rows = await prisma.sensitiveListItem.findMany({
+        where: { tenantId: safeTenantId, matchType: MATCH_TYPE },
+        select: {
+          groupId: true,
+          matchValue: true,
+          group: {
+            select: {
+              id: true,
+              listType: true,
+            },
+          },
+        },
+      });
+      return rows.map((row) => ({
+        listId: row.group?.id ?? row.groupId,
+        listType: row.group?.listType ?? null,
+        matchKey: row.matchValue,
+      }));
+    },
     async getEnabledListSnapshot(tenantId) {
       const groups = await prisma.sensitiveListGroup.findMany({
         where: { tenantId: Number(tenantId), enabled: true },

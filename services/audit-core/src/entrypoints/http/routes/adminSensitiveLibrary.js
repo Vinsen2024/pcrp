@@ -2,6 +2,7 @@ import express from "express";
 import crypto from "crypto";
 import { requireRoleAny } from "../middleware/auth.js";
 import { validateDimensionReason } from "./riskDimensionValidation.js";
+import { findGlobalConflictSamples } from "../../../application/use-cases/machineReview/listMutualExclusion.js";
 
 const router = express.Router();
 
@@ -87,6 +88,26 @@ async function buildSnapshot(deps, tenantId) {
     tenantId != null ? deps.sensitiveThemeRepo.getEnabledSnapshot({ tenantId }) : [],
   ]);
   return { terms, cooccurrences, lists, entities, themes };
+}
+
+
+function collectPublishedListEntries(releases) {
+  const rows = [];
+  (Array.isArray(releases) ? releases : []).forEach((release) => {
+    const groups = Array.isArray(release?.lists?.groups) ? release.lists.groups : [];
+    const items = Array.isArray(release?.lists?.items) ? release.lists.items : [];
+    const groupIndex = new Map(groups.map((group) => [Number(group.id), group]));
+    items.forEach((item) => {
+      const group = groupIndex.get(Number(item?.groupId));
+      if (!group) return;
+      rows.push({
+        listId: group.id,
+        listType: group.listType,
+        matchKey: item?.matchValue,
+      });
+    });
+  });
+  return rows;
 }
 
 function handleRouteError(res, error, fallbackMessage) {
@@ -564,6 +585,24 @@ router.post("/releases/:id/publish", async (req, res) => {
   const id = Number(req.params.id);
   const configVersion = generateConfigVersion();
   try {
+    const [draftEntries, publishedReleases] = await Promise.all([
+      deps.sensitiveListRepo.listAllItemsForConflictCheck({ tenantId }),
+      deps.sensitiveLibraryRepo.listPublishedReleases({ tenantId }),
+    ]);
+    const conflictSamples = findGlobalConflictSamples({
+      draftEntries,
+      publishedEntries: collectPublishedListEntries(publishedReleases),
+    });
+    if (conflictSamples.length > 0) {
+      return res.status(409).json({
+        ok: false,
+        code: "LIST_MUTUAL_EXCLUSION_CONFLICT",
+        message: "黑白名单存在冲突 ISBN，发布失败",
+        conflictCount: conflictSamples.length,
+        conflictSamples,
+      });
+    }
+
     const snapshot = await buildSnapshot(deps, tenantId);
     const published = await deps.sensitiveLibraryRepo.publishDraftRelease({
       tenantId,

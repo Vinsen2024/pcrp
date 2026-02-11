@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiDelete, apiGet, apiPost } from '../../../api/client'
+import { getToken } from '../../../utils/auth'
 import type { Paged, SensitiveLibraryPreview, SensitiveLibraryReleaseItem } from '../../../types/dto'
 
 type ReleasesResponse = Paged<SensitiveLibraryReleaseItem> & { ok: true }
@@ -42,6 +43,7 @@ export function SensitiveReleasesPage() {
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
   const [publishing, setPublishing] = useState(false)
+  const [publishConflicts, setPublishConflicts] = useState<Array<{ matchKey: string; conflictListId: number; conflictListType: string }>>([])
   const [activatingId, setActivatingId] = useState<number | null>(null)
   const [deactivatingId, setDeactivatingId] = useState<number | null>(null)
   const [discardingDraft, setDiscardingDraft] = useState(false)
@@ -146,9 +148,24 @@ export function SensitiveReleasesPage() {
     setPublishing(true)
     setErr('')
     setOk('')
+    setPublishConflicts([])
     try {
-      const resp = await apiPost<{ ok: true; item: SensitiveLibraryReleaseItem }>(`/api/admin/sensitive/releases/${currentDraft.id}/publish`, {})
-      setOk(`发布成功，Active 已切换至 configVersion=${resp.item.configVersion}。需重新 scan 才生效。`)
+      const token = getToken()
+      const resp = await fetch(`/api/admin/sensitive/releases/${currentDraft.id}/publish`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({}),
+      })
+      const payload = await resp.json()
+      if (!resp.ok || payload?.ok === false) {
+        setPublishConflicts(Array.isArray(payload?.conflictSamples) ? payload.conflictSamples : [])
+        throw new Error(payload?.message || '发布失败')
+      }
+
+      setOk(`发布成功，Active 已切换至 configVersion=${payload.item.configVersion}。需重新 scan 才生效。`)
       setPreview(null)
       await load(1)
     } catch (error: any) {
@@ -232,6 +249,31 @@ export function SensitiveReleasesPage() {
 
       {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
       {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
+      {publishConflicts.length > 0 && (
+        <div className="card" style={{ borderColor: '#f59e0b' }}>
+          <div className="sectionTitle">发布冲突明细</div>
+          <div style={{ overflow: 'auto', marginTop: 8 }}>
+            <table className="table" style={{ minWidth: 420 }}>
+              <thead>
+                <tr>
+                  <th>ISBN</th>
+                  <th>冲突清单ID</th>
+                  <th>冲突清单类型</th>
+                </tr>
+              </thead>
+              <tbody>
+                {publishConflicts.slice(0, 100).map((sample, idx) => (
+                  <tr key={`${sample.matchKey}-${sample.conflictListId}-${idx}`}>
+                    <td>{sample.matchKey}</td>
+                    <td>{sample.conflictListId}</td>
+                    <td>{sample.conflictListType}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {draft && (
         <div className="card">

@@ -1,6 +1,7 @@
 import express from "express";
 import { requireRoleAny } from "../middleware/auth.js";
 import { buildError, ensureTenant } from "../../../application/use-cases/assets/helpers.js";
+import { importMachineReviewListItems } from "../../../application/use-cases/machineReview/importMachineReviewListItems.js";
 
 const router = express.Router();
 
@@ -216,17 +217,15 @@ router.post("/items/batch", async (req, res) => {
   }
   const reason = req.body?.reason == null ? null : String(req.body.reason).trim() || null;
   try {
-    const result = await deps.sensitiveListRepo.createManyItems({
+    const result = await importMachineReviewListItems({
+      deps,
       tenantId,
-      items: matchValues.map((isbn) => ({
-        groupId,
-        matchType,
-        matchValue: isbn,
-        reason,
-        enabled: req.body?.enabled !== false,
-      })),
+      listId: groupId,
+      matchValuesText: matchValues.join("\n"),
+      reason,
+      enabled: req.body?.enabled !== false,
     });
-    return res.json({ ok: true, count: result.count, matchValues });
+    return res.json({ ok: true, ...result });
   } catch (error) {
     if (isUniqueConstraintError(error)) {
       return res.status(409).json({ ok: false, message: "该清单条目元素已存在" });

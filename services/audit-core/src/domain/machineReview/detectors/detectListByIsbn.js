@@ -27,10 +27,43 @@ function buildGroupIndex(groups) {
   return index;
 }
 
+function buildSafeGroupIndex(groups, items) {
+  const groupIndex = buildGroupIndex(groups);
+  const itemList = Array.isArray(items) ? items : [];
+  const isbnTypes = new Map();
+
+  itemList.forEach((item) => {
+    if (item?.enabled === false) return;
+    const matchType = String(item?.matchType || MATCH_TYPE).trim().toUpperCase();
+    if (matchType !== MATCH_TYPE) return;
+    const isbn = normalizeIsbn(item?.matchValue);
+    if (!isbn) return;
+    const group = groupIndex.get(Number(item.groupId));
+    if (!group) return;
+    if (!isbnTypes.has(isbn)) isbnTypes.set(isbn, new Set());
+    isbnTypes.get(isbn).add(group.listType);
+  });
+
+  isbnTypes.forEach((types, isbn) => {
+    if (types.has("BLACK") && types.has("WHITE")) {
+      console.error("[detectListByIsbn] list conflict detected in snapshot, skipping isbn", {
+        matchKey: isbn,
+        listTypes: Array.from(types),
+      });
+    }
+  });
+
+  return { groupIndex, isbnTypes };
+}
+
 function collectMatches({ isbn, lists }) {
-  const groupIndex = buildGroupIndex(lists?.groups);
-  const matches = [];
   const items = Array.isArray(lists?.items) ? lists.items : [];
+  const { groupIndex, isbnTypes } = buildSafeGroupIndex(lists?.groups, items);
+  const detectedTypes = isbnTypes.get(isbn);
+  if (detectedTypes && detectedTypes.has("BLACK") && detectedTypes.has("WHITE")) {
+    return [];
+  }
+  const matches = [];
   items.forEach((item) => {
     if (item?.enabled === false) return;
     const matchType = String(item?.matchType || MATCH_TYPE).trim().toUpperCase();

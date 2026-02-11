@@ -10,6 +10,8 @@ import { runMachineReview } from "../../../application/use-cases/machineReview/r
 import { scanMachineReview } from "../../../application/use-cases/machineReview/scanMachineReview.js";
 import { listMachineReviewRules } from "../../../application/use-cases/machineReview/listMachineReviewRules.js";
 import { getMachineReviewRuleDetail } from "../../../application/use-cases/machineReview/getMachineReviewRuleDetail.js";
+import { importMachineReviewListItems } from "../../../application/use-cases/machineReview/importMachineReviewListItems.js";
+import { validateMachineReviewListPublish } from "../../../application/use-cases/machineReview/validateMachineReviewListPublish.js";
 
 const router = express.Router();
 
@@ -31,6 +33,52 @@ router.get("/jobs", asyncHandler(async (req, res) => {
   return res.json(payload);
 }));
 
+
+
+router.post("/lists/:id/items/import", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const tenantId = req.user?.tenantId || null;
+  if (!tenantId) return res.status(400).json({ ok: false, error: "tenantId is required" });
+  const role = String(req.user?.role || "");
+  if (!["ADMIN", "TENANT_ADMIN"].includes(role)) {
+    return res.status(403).json({ ok: false, error: "forbidden" });
+  }
+
+  const listId = Number(req.params.id);
+  const result = await importMachineReviewListItems({
+    deps,
+    tenantId,
+    listId,
+    matchValuesText: req.body?.matchValuesText,
+    reason: req.body?.reason == null ? null : String(req.body.reason).trim() || null,
+    enabled: req.body?.enabled !== false,
+  });
+  return res.json({ ok: true, ...result });
+}));
+
+router.post("/lists/:id/publish", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const tenantId = req.user?.tenantId || null;
+  if (!tenantId) return res.status(400).json({ ok: false, error: "tenantId is required" });
+  const role = String(req.user?.role || "");
+  if (!["ADMIN", "TENANT_ADMIN"].includes(role)) {
+    return res.status(403).json({ ok: false, error: "forbidden" });
+  }
+
+  const listId = Number(req.params.id);
+  const result = await validateMachineReviewListPublish({ deps, tenantId, listId });
+  if (!result.ok) {
+    return res.status(409).json({
+      ok: false,
+      code: "LIST_MUTUAL_EXCLUSION_CONFLICT",
+      message: "黑白名单存在冲突 ISBN，发布失败",
+      conflictCount: result.conflictCount,
+      conflictSamples: result.conflictSamples,
+    });
+  }
+
+  return res.json({ ok: true, ...result });
+}));
 
 router.get("/rules", asyncHandler(async (req, res) => {
   const deps = req.deps;

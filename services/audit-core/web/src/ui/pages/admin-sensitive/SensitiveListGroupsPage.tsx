@@ -289,11 +289,20 @@ function parseBatchIsbns(text: string) {
   return Array.from(new Set(values))
 }
 
+type ImportResult = {
+  importedCount: number
+  skippedDuplicatesCount: number
+  invalidCount: number
+  conflictCount: number
+  conflictSamples?: Array<{ matchKey: string; conflictListId: number; conflictListType: string }>
+}
+
 function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
   const [data, setData] = useState<ItemsResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
+  const [importResult, setImportResult] = useState<ImportResult | null>(null)
   const [page, setPage] = useState(1)
   const [isbnQuery, setIsbnQuery] = useState('')
   const [reason, setReason] = useState('')
@@ -350,15 +359,21 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
     setSaving(true)
     setErr('')
     setOk('')
+    setImportResult(null)
     try {
-      const resp = await apiPost<{ ok: true; count: number }>('/api/admin/sensitive/lists/items/batch', {
-        groupId: group.id,
-        matchType: 'ISBN',
+      const resp = await apiPost<{ ok: true } & ImportResult>(`/api/machine-review/lists/${group.id}/items/import`, {
         matchValuesText: values.join('\n'),
         reason: reason.trim() || null,
         enabled,
       })
-      setOk(values.length === 1 ? '条目已新增' : `批量创建完成：${resp.count} 条`)
+      setImportResult({
+        importedCount: resp.importedCount,
+        skippedDuplicatesCount: resp.skippedDuplicatesCount,
+        invalidCount: resp.invalidCount,
+        conflictCount: resp.conflictCount,
+        conflictSamples: resp.conflictSamples || [],
+      })
+      setOk(values.length === 1 ? '导入完成' : `导入完成：${resp.importedCount} 条`)
       setBatchValuesText('')
       await load(1)
     } catch (error: any) {
@@ -434,6 +449,37 @@ function ListItemsPanel({ group, publishedItemIds }: ListItemsPanelProps) {
         </div>
         {err && <div className="small page-error" style={{ marginTop: 8 }}>{err}</div>}
         {ok && <div className="small" style={{ marginTop: 8, color: '#0f766e' }}>{ok}</div>}
+        {importResult && (
+          <div className="card" style={{ marginTop: 12, borderColor: importResult.conflictCount > 0 ? '#f59e0b' : '#e5e7eb' }}>
+            <div className="sectionTitle">导入结果</div>
+            <div className="small" style={{ marginTop: 6 }}>成功导入数量：{importResult.importedCount}</div>
+            <div className="small">重复数量：{importResult.skippedDuplicatesCount}</div>
+            <div className="small">非法 ISBN 数量：{importResult.invalidCount}</div>
+            <div className="small" style={{ color: importResult.conflictCount > 0 ? '#b45309' : '#374151' }}>冲突数量：{importResult.conflictCount}</div>
+            {importResult.conflictCount > 0 && (
+              <div style={{ overflow: 'auto', marginTop: 8 }}>
+                <table className="table" style={{ minWidth: 420 }}>
+                  <thead>
+                    <tr>
+                      <th>ISBN</th>
+                      <th>冲突清单类型</th>
+                      <th>冲突清单ID</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(importResult.conflictSamples || []).slice(0, 50).map((sample, idx) => (
+                      <tr key={`${sample.matchKey}-${sample.conflictListId}-${idx}`}>
+                        <td>{sample.matchKey}</td>
+                        <td>{sample.conflictListType}</td>
+                        <td>{sample.conflictListId}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
       </div>
       {err && <div className="small page-error" style={{ marginBottom: 8 }}>{err}</div>}
       {loading && <div className="small">加载中…</div>}
