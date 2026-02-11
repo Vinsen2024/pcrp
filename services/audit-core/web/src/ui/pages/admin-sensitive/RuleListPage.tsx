@@ -298,7 +298,7 @@ export function RuleListPage() {
           <button id="publish-ruleset-btn" onClick={handlePublishRuleset} disabled={!hasPendingChanges} title={hasPendingChanges ? '发布待发布变更' : '暂无待发布变更'}>
             发布规则集
           </button>
-          <button className="primary" onClick={() => setShowCreate((prev) => !prev)}>新增规则</button>
+          <button className="primary" onClick={() => setShowCreate((prev) => !prev)}>{showCreate ? "收起草稿入口" : "新增草稿"}</button>
         </div>
       </div>
 
@@ -326,7 +326,7 @@ export function RuleListPage() {
 
       {showCreate && (
         <div className="card" style={{ marginBottom: 12 }}>
-          <div className="sectionTitle">规则创建向导（两步）</div>
+          <div className="sectionTitle">草稿入口：规则创建向导（两步）</div>
           {createStep === 1 && (
             <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
               <select value={newType} onChange={(e) => setNewType(e.target.value as 'TERM' | 'MATRIX')}>

@@ -27,9 +27,6 @@ const emptyForm: ThemeFormState = {
   reasonCode: '',
   level: 'MEDIUM',
   enabled: true,
-  aliasesText: '',
-  variantsText: '',
-  synonymsText: '',
 }
 
 export function SensitiveThemesPage() {
@@ -116,9 +113,6 @@ export function SensitiveThemesPage() {
       reasonCode: item.reasonCode || '',
       level: item.level,
       enabled: item.enabled,
-      aliasesText: Array.isArray((item as any).aliases) ? (item as any).aliases.join('\n') : '',
-      variantsText: Array.isArray((item as any).variants) ? (item as any).variants.join('\n') : '',
-      synonymsText: Array.isArray((item as any).synonyms) ? (item as any).synonyms.join('\n') : '',
     })
     setOk('')
     setErr('')
@@ -133,9 +127,6 @@ export function SensitiveThemesPage() {
       reasonCode: form.reasonCode || null,
       level: form.level,
       enabled: form.enabled,
-      aliasesText: form.aliasesText,
-      variantsText: form.variantsText,
-      synonymsText: form.synonymsText,
     }
     if (!payload.code || !payload.name) {
       setErr('请填写 code 与 name')
@@ -273,18 +264,6 @@ export function SensitiveThemesPage() {
             />
           </label>
           <label>
-            <div className="small muted">aliases（每行一个）</div>
-            <textarea value={form.aliasesText} onChange={(e) => setForm((prev) => ({ ...prev, aliasesText: e.target.value }))} rows={3} />
-          </label>
-          <label>
-            <div className="small muted">variants（每行一个）</div>
-            <textarea value={form.variantsText} onChange={(e) => setForm((prev) => ({ ...prev, variantsText: e.target.value }))} rows={3} />
-          </label>
-          <label style={{ gridColumn: '1 / span 2' }}>
-            <div className="small muted">synonyms（每行一个）</div>
-            <textarea value={form.synonymsText} onChange={(e) => setForm((prev) => ({ ...prev, synonymsText: e.target.value }))} rows={3} />
-          </label>
-          <label>
             <div className="small muted">敏感等级</div>
             <select value={form.level} onChange={(e) => setForm((prev) => ({ ...prev, level: e.target.value as SensitiveLevel }))}>
               {LEVEL_OPTIONS.map((level) => (
@@ -327,6 +306,15 @@ export function SensitiveThemesPage() {
                   <td>
                     <div style={{ fontWeight: 600 }}>{item.name}</div>
                     {item.description && <div className="small muted">{item.description}</div>}
+                    {Array.isArray((item as any).aliases) && (item as any).aliases.length > 0 && (
+                      <div className="small muted">aliases: {(item as any).aliases.slice(0, 3).join(' / ')}</div>
+                    )}
+                    {Array.isArray((item as any).variants) && (item as any).variants.length > 0 && (
+                      <div className="small muted">variants: {(item as any).variants.slice(0, 3).join(' / ')}</div>
+                    )}
+                    {Array.isArray((item as any).synonyms) && (item as any).synonyms.length > 0 && (
+                      <div className="small muted">synonyms: {(item as any).synonyms.slice(0, 3).join(' / ')}</div>
+                    )}
                   </td>
                   <td>{item.code}</td>
                   <td>{item.dimension || '-'}</td>
