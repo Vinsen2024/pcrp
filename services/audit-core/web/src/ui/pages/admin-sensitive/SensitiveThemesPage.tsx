@@ -275,6 +275,7 @@ export function SensitiveThemesPage() {
               rows={3}
             />
           </label>
+          <div className="small muted" style={{ gridColumn: '1 / span 2', marginTop: 4 }}>词形扩展（机审归一化）</div>
           <label style={{ gridColumn: '1 / span 2' }}>
             <div className="small muted">aliases（每行一个）</div>
             <textarea value={form.aliasesText} onChange={(e) => setForm((prev) => ({ ...prev, aliasesText: e.target.value }))} rows={2} />
@@ -330,15 +331,9 @@ export function SensitiveThemesPage() {
                   <td>
                     <div style={{ fontWeight: 600 }}>{item.name}</div>
                     {item.description && <div className="small muted">{item.description}</div>}
-                    {Array.isArray((item as any).aliases) && (item as any).aliases.length > 0 && (
-                      <div className="small muted">aliases: {(item as any).aliases.slice(0, 3).join(' / ')}</div>
-                    )}
-                    {Array.isArray((item as any).variants) && (item as any).variants.length > 0 && (
-                      <div className="small muted">variants: {(item as any).variants.slice(0, 3).join(' / ')}</div>
-                    )}
-                    {Array.isArray((item as any).synonyms) && (item as any).synonyms.length > 0 && (
-                      <div className="small muted">synonyms: {(item as any).synonyms.slice(0, 3).join(' / ')}</div>
-                    )}
+                    <div className="small muted">aliases: {Array.isArray((item as any).aliases) && (item as any).aliases.length > 0 ? (item as any).aliases.slice(0, 3).join(' / ') : '—'}</div>
+                    <div className="small muted">variants: {Array.isArray((item as any).variants) && (item as any).variants.length > 0 ? (item as any).variants.slice(0, 3).join(' / ') : '—'}</div>
+                    <div className="small muted">synonyms: {Array.isArray((item as any).synonyms) && (item as any).synonyms.length > 0 ? (item as any).synonyms.slice(0, 3).join(' / ') : '—'}</div>
                   </td>
                   <td>{item.code}</td>
                   <td>{item.dimension || '-'}</td>
