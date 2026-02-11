@@ -206,23 +206,32 @@ export function SensitiveListItemsPage() {
       <div className="pageHeader">
         <div>
           <div className="title">清单管理 · ISBN 条目</div>
-          <div className="small">仅支持 ISBN 精确匹配，命中后用于自动裁决提示。</div>
+          <div className="small">仅支持 ISBN 精确匹配，用于清单元素识别。</div>
+        </div>
+      </div>
+
+
+      <div className="card" style={{ marginBottom: 12, borderColor: '#dbeafe', background: '#f8fbff' }}>
+        <div className="sectionTitle">元素层说明</div>
+        <div className="small" style={{ marginTop: 6 }}>
+          此处管理的是【可识别的敏感元素】。元素的新增或修改不会直接改变机审判定，
+          需由过滤规则引用并在版本快照切换后才会被机审读取。
         </div>
       </div>
 
       <div className="card" style={{ marginBottom: 12 }}>
-        <div className="sectionTitle">当前生效版本</div>
+        <div className="sectionTitle">当前元素快照版本</div>
         <div className="small" style={{ marginTop: 6 }}>
-          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未发布'}`}
+          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未入快照'}`}
         </div>
         <div className="small muted" style={{ marginTop: 4 }}>
-          编辑/停用仅更新草稿，发布并设为 Active 后生效。
+          变更仅更新草稿，需在版本快照切换后被机审读取。
         </div>
       </div>
 
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="small">
-          清单变更需要发布并设为 Active 后才进入快照；生效后需重新 scan 才会生效。
+          清单变更在版本快照切换后被机审读取；请按既有流程执行扫描验证。
         </div>
       </div>
 
@@ -242,9 +251,9 @@ export function SensitiveListItemsPage() {
             <option value="false">仅停用</option>
           </select>
           <select value={publishedFilter} onChange={(e) => setPublishedFilter(e.target.value)}>
-            <option value="">是否发布</option>
-            <option value="true">已发布</option>
-            <option value="false">未发布</option>
+            <option value="">是否入快照</option>
+            <option value="true">已入快照</option>
+            <option value="false">未入快照</option>
           </select>
           <input value={matchValueFilter} onChange={(e) => setMatchValueFilter(e.target.value)} placeholder="搜索 ISBN" />
           <button onClick={() => loadItems(1)} disabled={loading}>
@@ -313,7 +322,7 @@ export function SensitiveListItemsPage() {
                 <th style={{ width: 70 }}>ID</th>
                 <th style={{ width: 260 }}>分组</th>
                 <th>ISBN</th>
-                <th style={{ width: 120 }}>已发布</th>
+                <th style={{ width: 120 }}>已入快照</th>
                 <th style={{ width: 180 }}>原因</th>
                 <th style={{ width: 100 }}>状态</th>
                 <th style={{ width: 220 }}>创建时间</th>
@@ -329,7 +338,7 @@ export function SensitiveListItemsPage() {
                     <td>{item.id}</td>
                     <td>{group ? `${group.name} · ${group.listType}` : `#${item.groupId}`}</td>
                     <td style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}>{item.matchValue}</td>
-                    <td>{activeItemIds.has(item.id) ? '已发布' : '-'}</td>
+                    <td>{activeItemIds.has(item.id) ? '已入快照' : '-'}</td>
                     <td>{item.reason || '-'}</td>
                     <td>{item.enabled ? '启用' : '停用'}</td>
                     <td>{new Date(item.createdAt).toLocaleString()}</td>

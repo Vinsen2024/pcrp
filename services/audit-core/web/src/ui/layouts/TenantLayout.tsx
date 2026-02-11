@@ -123,33 +123,39 @@ export function TenantLayout() {
         )}
 
         {me?.role && ['ADMIN', 'TENANT_ADMIN'].includes(me.role) && (
-          <div className="navGroup" style={{ marginTop: 12 }}>
-            <div className="navGroupTitle">敏感元素库</div>
-            <NavLink to="/app/admin/sensitive/terms" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">敏感词</span>
-            </NavLink>
-            <NavLink to="/app/admin/sensitive/pending" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">待处理敏感元素</span>
-            </NavLink>
-            <NavLink to="/app/admin/sensitive/entities" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">敏感主体</span>
-            </NavLink>
-            <NavLink to="/app/admin/sensitive/themes" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">敏感主题</span>
-            </NavLink>
-            <NavLink to="/app/admin/sensitive/lists/groups" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">清单</span>
-            </NavLink>
-            <NavLink to="/app/admin/sensitive/releases" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">版本发布</span>
-            </NavLink>
-            <NavLink to="/app/admin/sensitive/rules" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">过滤规则库</span>
-            </NavLink>
-            <NavLink to="/app/admin/sensitive/tester" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-              <span className="navTitle">机审测试器</span>
-            </NavLink>
-          </div>
+          <>
+            <div className="navGroup" style={{ marginTop: 12 }}>
+              <div className="navGroupTitle">敏感元素库（识别能力）</div>
+              <NavLink to="/app/admin/sensitive/terms" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+                <span className="navTitle">敏感词</span>
+              </NavLink>
+              <NavLink to="/app/admin/sensitive/pending" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+                <span className="navTitle">待处理敏感元素</span>
+              </NavLink>
+              <NavLink to="/app/admin/sensitive/entities" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+                <span className="navTitle">敏感主体</span>
+              </NavLink>
+              <NavLink to="/app/admin/sensitive/themes" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+                <span className="navTitle">敏感主题</span>
+              </NavLink>
+              <NavLink to="/app/admin/sensitive/lists/groups" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+                <span className="navTitle">清单</span>
+              </NavLink>
+              <NavLink to="/app/admin/sensitive/releases" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+                <span className="navTitle">版本快照</span>
+              </NavLink>
+              <NavLink to="/app/admin/sensitive/tester" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+                <span className="navTitle">机审测试器</span>
+              </NavLink>
+            </div>
+
+            <div className="navGroup" style={{ marginTop: 12 }}>
+              <div className="navGroupTitle">过滤规则库（判定逻辑）</div>
+              <NavLink to="/app/admin/sensitive/rules" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+                <span className="navTitle">过滤规则库</span>
+              </NavLink>
+            </div>
+          </>
         )}
       </aside>
 

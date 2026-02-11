@@ -68,11 +68,18 @@ export function RuleDetailPage() {
       <div className="pageHeader">
         <div>
           <div className="title">过滤规则详情</div>
-          <div className="small">只读展示 ruleEvidence 结构，不提供编辑能力。</div>
+          <div className="small">只读展示规则判定逻辑，不提供元素编辑或规则写入能力。</div>
         </div>
         <Link to="/app/admin/sensitive/rules">
           <button>返回列表</button>
         </Link>
+      </div>
+
+      <div className="card" style={{ marginBottom: 12, borderColor: '#fde68a', background: '#fffbeb' }}>
+        <div className="sectionTitle">规则职责说明</div>
+        <div className="small" style={{ marginTop: 6 }}>
+          过滤规则定义了在什么条件下判定内容违规或免审。规则的生效受版本快照切换控制，规则本身只描述判定逻辑。
+        </div>
       </div>
 
       {loading && <div className="card">加载中…</div>}
@@ -96,7 +103,7 @@ export function RuleDetailPage() {
 
           {listEvidence && (
             <div className="card">
-              <div className="sectionTitle">LIST 结构化证据</div>
+              <div className="sectionTitle">LIST 结构化证据（权威清单规则）</div>
               <div className="small" style={{ marginTop: 8 }}>listType: {listEvidence.listType}</div>
               <div className="small">decisionSemantic: {listEvidence.decisionSemantic}</div>
               <div className="small">matchKey: {listEvidence.matchKey}</div>
@@ -107,7 +114,7 @@ export function RuleDetailPage() {
 
           {matrixEvidence && (
             <div className="card">
-              <div className="sectionTitle">MATRIX 结构化证据</div>
+              <div className="sectionTitle">MATRIX 结构化证据（判定逻辑说明）</div>
               <div className="small" style={{ marginTop: 8 }}>relation: {matrixEvidence.relation}</div>
               <div className="small">elements:</div>
               <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{pretty(matrixEvidence.elements)}</pre>
@@ -117,7 +124,7 @@ export function RuleDetailPage() {
           )}
 
           <div className="card">
-            <div className="sectionTitle">ruleEvidence（原始）</div>
+            <div className="sectionTitle">ruleEvidence（判定逻辑原始数据）</div>
             <details style={{ marginTop: 8 }}>
               <summary className="small">展开 JSON</summary>
               <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{pretty(item.ruleEvidence)}</pre>

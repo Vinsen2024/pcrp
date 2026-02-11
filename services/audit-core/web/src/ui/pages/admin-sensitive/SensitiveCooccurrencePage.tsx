@@ -157,23 +157,32 @@ export function SensitiveCooccurrencePage() {
       <div className="pageHeader">
         <div>
           <div className="title">敏感元素库 · 组合要素</div>
-          <div className="small">anchor 与 companions 强区分展示，触发条件可一眼识别。</div>
+          <div className="small">维护组合识别元素（anchor/companions），用于规则引用。</div>
         </div>
         <div className="row">
           <button onClick={() => load(page)}>刷新</button>
         </div>
       </div>
 
+      <div className="card" style={{ marginBottom: 12, borderColor: '#dbeafe', background: '#f8fbff' }}>
+        <div className="sectionTitle">元素层说明</div>
+        <div className="small" style={{ marginTop: 6 }}>
+          此处管理的是【可识别的敏感元素】。元素的新增或修改不会直接改变机审判定，
+          需由过滤规则引用并在版本快照切换后才会被机审读取。
+        </div>
+      </div>
+
+
       {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
       {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
 
       <div className="card" style={{ marginBottom: 12 }}>
-        <div className="sectionTitle">当前生效版本</div>
+        <div className="sectionTitle">当前元素快照版本</div>
         <div className="small" style={{ marginTop: 6 }}>
-          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未发布'}`}
+          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未入快照'}`}
         </div>
         <div className="small muted" style={{ marginTop: 4 }}>
-          编辑/停用仅更新草稿，发布并设为 Active 后生效。
+          变更仅更新草稿，需在版本快照切换后被机审读取。
         </div>
       </div>
 
@@ -186,9 +195,9 @@ export function SensitiveCooccurrencePage() {
             <option value="false">停用</option>
           </select>
           <select value={published} onChange={(e) => setPublished(e.target.value)}>
-            <option value="">是否发布</option>
-            <option value="true">已发布</option>
-            <option value="false">未发布</option>
+            <option value="">是否入快照</option>
+            <option value="true">已入快照</option>
+            <option value="false">未入快照</option>
           </select>
           <button className="primary" onClick={() => load(1)}>筛选</button>
           <button
@@ -271,7 +280,7 @@ export function SensitiveCooccurrencePage() {
               <th>组合词</th>
               <th style={{ width: 90 }}>窗口</th>
               <th style={{ width: 120 }}>等级</th>
-              <th style={{ width: 120 }}>已发布</th>
+              <th style={{ width: 120 }}>已入快照</th>
               <th style={{ width: 120 }}>状态</th>
               <th style={{ width: 200 }}>操作</th>
             </tr>
@@ -293,7 +302,7 @@ export function SensitiveCooccurrencePage() {
                 </td>
                 <td>{item.slop ?? 60}</td>
                 <td><span className="badge">{item.level}</span></td>
-                <td><span className="badge">{activeCooccurrenceIds.has(item.id) ? '已发布' : '-'}</span></td>
+                <td><span className="badge">{activeCooccurrenceIds.has(item.id) ? '已入快照' : '-'}</span></td>
                 <td><span className="badge">{item.enabled ? '启用' : '停用'}</span></td>
                 <td>
                   <div className="row" style={{ gap: 8 }}>

@@ -171,23 +171,32 @@ export function SensitiveThemesPage() {
       <div className="pageHeader">
         <div>
           <div className="title">敏感元素库 · 敏感主题</div>
-          <div className="small">用于对图书分类、主题、丛书、系列等元数据进行风险识别。</div>
+          <div className="small">维护主题识别元素，用于规则逻辑引用与解释。</div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button onClick={load}>刷新</button>
         </div>
       </div>
 
+      <div className="card" style={{ marginBottom: 12, borderColor: '#dbeafe', background: '#f8fbff' }}>
+        <div className="sectionTitle">元素层说明</div>
+        <div className="small" style={{ marginTop: 6 }}>
+          此处管理的是【可识别的敏感元素】。元素的新增或修改不会直接改变机审判定，
+          需由过滤规则引用并在版本快照切换后才会被机审读取。
+        </div>
+      </div>
+
+
       {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
       {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
 
       <div className="card" style={{ marginBottom: 12 }}>
-        <div className="sectionTitle">当前生效版本</div>
+        <div className="sectionTitle">当前元素快照版本</div>
         <div className="small" style={{ marginTop: 6 }}>
-          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未发布'}`}
+          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未入快照'}`}
         </div>
         <div className="small muted" style={{ marginTop: 4 }}>
-          编辑/停用仅更新草稿，发布并设为 Active 后生效。
+          变更仅更新草稿，需在版本快照切换后被机审读取。
         </div>
       </div>
 
@@ -204,9 +213,9 @@ export function SensitiveThemesPage() {
             <option value="false">停用</option>
           </select>
           <select value={publishedFilter} onChange={(e) => setPublishedFilter(e.target.value)}>
-            <option value="">是否发布</option>
-            <option value="true">已发布</option>
-            <option value="false">未发布</option>
+            <option value="">是否入快照</option>
+            <option value="true">已入快照</option>
+            <option value="false">未入快照</option>
           </select>
         </div>
       </div>
@@ -288,7 +297,7 @@ export function SensitiveThemesPage() {
                 <th style={{ width: 140 }}>风险维度</th>
                 <th style={{ width: 140 }}>解释维度</th>
                 <th style={{ width: 120 }}>level</th>
-                <th style={{ width: 120 }}>已发布</th>
+                <th style={{ width: 120 }}>已入快照</th>
                 <th style={{ width: 120 }}>enabled</th>
                 <th style={{ width: 180 }}>操作</th>
               </tr>
@@ -304,7 +313,7 @@ export function SensitiveThemesPage() {
                   <td>{item.dimension || '-'}</td>
                   <td>{item.reasonCode || '-'}</td>
                   <td><span className={`badge level-${item.level.toLowerCase()}`}>{item.level}</span></td>
-                  <td><span className="badge">{activeThemeIds.has(item.id) ? '已发布' : '-'}</span></td>
+                  <td><span className="badge">{activeThemeIds.has(item.id) ? '已入快照' : '-'}</span></td>
                   <td>{item.enabled ? '启用' : '停用'}</td>
                   <td>
                     <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>

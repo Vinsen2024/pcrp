@@ -50,7 +50,7 @@ export function RuleListPage() {
       <div className="pageHeader">
         <div>
           <div className="title">过滤规则库</div>
-          <div className="small">只读展示当前生效规则（ELEMENT_BASED 与 LIST 权威清单规则）。</div>
+          <div className="small">只读展示过滤规则（判定逻辑），用于解释在何种条件下给出机审结论。</div>
         </div>
         <button onClick={load}>刷新</button>
       </div>
@@ -108,15 +108,16 @@ export function RuleListPage() {
           <table className="table" style={{ marginTop: 12 }}>
             <thead>
               <tr>
-                <th>Rule Type / Track</th>
+                <th>规则层 / 类型</th>
                 <th>Rule ID</th>
-                <th>Summary</th>
+                <th>判定逻辑摘要</th>
               </tr>
             </thead>
             <tbody>
               {items.map((item) => (
                 <tr key={item.ruleId} onClick={() => navigate(`/app/admin/sensitive/rules/${encodeURIComponent(item.ruleId)}`)} style={{ cursor: 'pointer' }}>
                   <td>
+                    <span className="tag" style={{ marginRight: 6 }}>过滤规则</span>
                     <span className="tag" style={{ marginRight: 6 }}>{item.ruleType}</span>
                     <span className="tag muted">{item.ruleTrack}</span>
                   </td>
