@@ -22,6 +22,12 @@ const RULE_TRACK_OPTIONS = ['', 'ELEMENT_BASED', 'AUTHORITATIVE_METADATA'] as co
 const RULE_TYPE_OPTIONS = ['', 'TERM', 'ENTITY', 'THEME', 'MATRIX', 'LIST'] as const
 const LIST_TYPE_OPTIONS = ['', 'BLACKLIST', 'WHITELIST'] as const
 const CREATE_LIST_TYPE_OPTIONS = ['BLOCKLIST', 'ALLOWLIST'] as const
+const TEXT_MATCH_MODE_OPTIONS = [
+  { value: 'WORD', label: '单词匹配' },
+  { value: 'PHRASE', label: '短语匹配' },
+  { value: 'UNORDERED_DISTANCE', label: '无序匹配+距离' },
+  { value: 'ORDERED_DISTANCE', label: '有序匹配+距离' },
+] as const
 
 function statusTagStyle(status: string) {
   if (status === 'ACTIVE') return { background: '#dcfce7', color: '#166534' }
@@ -76,7 +82,8 @@ export function RuleListPage() {
 
   const [showCreate, setShowCreate] = useState(false)
   const [createStep, setCreateStep] = useState<1 | 2>(1)
-  const [newType, setNewType] = useState<'TERM' | 'MATRIX' | 'LIST'>('TERM')
+  const [newRuleKind, setNewRuleKind] = useState<'TEXT' | 'FIELD'>('TEXT')
+  const [newTextMatchMode, setNewTextMatchMode] = useState<'WORD' | 'PHRASE' | 'UNORDERED_DISTANCE' | 'ORDERED_DISTANCE'>('WORD')
   const [newRuleId, setNewRuleId] = useState('')
   const [newCanonical, setNewCanonical] = useState('')
   const [newLanguage, setNewLanguage] = useState('ZH')
@@ -87,13 +94,12 @@ export function RuleListPage() {
   const [termSuggestLoading, setTermSuggestLoading] = useState(false)
   const [termCreatedHint, setTermCreatedHint] = useState('')
   const [newSummary, setNewSummary] = useState('')
-  const [newAnchors, setNewAnchors] = useState('')
   const [newContexts, setNewContexts] = useState('')
   const [newSlop, setNewSlop] = useState('30')
 
   const [newListType, setNewListType] = useState<'BLOCKLIST' | 'ALLOWLIST'>('BLOCKLIST')
   const [newMatchKey, setNewMatchKey] = useState('')
-  const [newScope, setNewScope] = useState<RuleScopeFieldKey[]>(['title'])
+  const [newScope, setNewScope] = useState<RuleScopeFieldKey[]>(['title', 'author', 'publisher', 'category', 'keywords', 'bookSummary', 'authorSummary', 'tocAbstract', 'other'])
   const [activeExecutionHash, setActiveExecutionHash] = useState<string | null>(null)
   const [activeEffectiveAt, setActiveEffectiveAt] = useState<string | null>(null)
   const [showTesterOverlay, setShowTesterOverlay] = useState(false)
@@ -147,15 +153,11 @@ export function RuleListPage() {
     const params = new URLSearchParams(location.search)
     if (params.get('create') !== '1') return
 
-    const prefillType = params.get('prefillType')
     const prefillCanonical = params.get('prefillCanonical') || ''
     const prefillLanguage = params.get('prefillLanguage') || 'ZH'
 
     setShowCreate(true)
     setCreateStep(2)
-    if (prefillType === 'TERM' || prefillType === 'MATRIX') {
-      setNewType(prefillType)
-    }
     if (prefillCanonical) {
       setNewCanonical(prefillCanonical)
       setQ(prefillCanonical)
@@ -169,7 +171,7 @@ export function RuleListPage() {
   useEffect(() => {
     let cancelled = false
     const keyword = newCanonical.trim()
-    if (newType !== 'TERM' || !keyword) {
+    if (newRuleKind !== 'TEXT' || !keyword) {
       setTermCandidates([])
       setTermSuggestLoading(false)
       return
@@ -189,7 +191,7 @@ export function RuleListPage() {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [newCanonical, newType])
+  }, [newCanonical, newRuleKind])
 
 
 
@@ -213,7 +215,20 @@ export function RuleListPage() {
         setError('请至少选择一个过滤范围（scope）')
         return
       }
-      if (newType === 'TERM') {
+      if (!newSummary.trim()) {
+        setError('请填写规则名')
+        return
+      }
+      if (newRuleKind === 'TEXT') {
+        const useMatrix = ['UNORDERED_DISTANCE', 'ORDERED_DISTANCE'].includes(newTextMatchMode)
+        if (!newCanonical.trim()) {
+          setError('请选择/输入敏感元素')
+          return
+        }
+        if (useMatrix && !newContexts.trim()) {
+          setError('距离匹配请至少填写一项上下文元素')
+          return
+        }
         const ensured = await ensureTermElement({
           term: newCanonical.trim(),
           language: newLanguage || undefined,
@@ -221,37 +236,56 @@ export function RuleListPage() {
           reasonCode: newReasonCode || null,
           level: newLevel,
         })
-        await createRule({
-          ruleId: newRuleId.trim() || undefined,
-          ruleType: 'TERM',
-          canonical: newCanonical.trim(),
-          elementId: ensured.item.elementId,
-          language: newLanguage || undefined,
-          summary: newSummary.trim() || undefined,
-          scope: newScope,
-        })
+        if (!useMatrix) {
+          await createRule({
+            ruleId: newRuleId.trim() || undefined,
+            ruleType: 'TERM',
+            canonical: newCanonical.trim(),
+            elementId: ensured.item.elementId,
+            language: newLanguage || undefined,
+            summary: newSummary.trim() || undefined,
+            matchMode: newTextMatchMode,
+            dimension1: newDimension,
+            dimension2: newReasonCode,
+            level: newLevel,
+            scope: newScope,
+          })
+        } else {
+          await createRule({
+            ruleId: newRuleId.trim() || undefined,
+            ruleType: 'MATRIX',
+            anchors: [{ canonical: newCanonical.trim() }],
+            contexts: normalizeLines(newContexts),
+            slop: Number.isFinite(Number(newSlop)) ? Number(newSlop) : null,
+            order: newTextMatchMode === 'ORDERED_DISTANCE' ? 'ORDERED' : 'ANY',
+            summary: newSummary.trim() || undefined,
+            matchMode: newTextMatchMode,
+            dimension1: newDimension,
+            dimension2: newReasonCode,
+            level: newLevel,
+            scope: newScope,
+          })
+        }
         if (ensured.created) {
           setTermCreatedHint(`元素库已新增：${ensured.item.term}（${ensured.item.elementId}）`)
         } else {
           setTermCreatedHint(`已复用元素库词条：${ensured.item.term}（${ensured.item.elementId}）`)
         }
-      } else if (newType === 'MATRIX') {
-        await createRule({
-          ruleId: newRuleId.trim() || undefined,
-          ruleType: 'MATRIX',
-          anchors: normalizeLines(newAnchors),
-          contexts: normalizeLines(newContexts),
-          slop: Number.isFinite(Number(newSlop)) ? Number(newSlop) : null,
-          summary: newSummary.trim() || undefined,
-          scope: newScope,
-        })
       } else {
+        if (!newMatchKey.trim()) {
+          setError('字段规则请填写匹配值')
+          return
+        }
         await createRule({
           ruleId: newRuleId.trim() || undefined,
           ruleType: 'LIST',
           listType: newListType,
           matchKey: newMatchKey.trim(),
           summary: newSummary.trim() || undefined,
+          matchMode: 'EXACT',
+          dimension1: newDimension,
+          dimension2: newReasonCode,
+          level: newLevel,
           scope: newScope,
         })
       }
@@ -260,7 +294,6 @@ export function RuleListPage() {
       setCreateStep(1)
       setNewRuleId('')
       setNewCanonical('')
-      setNewAnchors('')
       setNewContexts('')
       setNewSummary('')
       setTermCandidates([])
@@ -370,10 +403,9 @@ export function RuleListPage() {
           <div className="sectionTitle">草稿入口：规则创建向导（两步）</div>
           {createStep === 1 && (
             <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
-              <select value={newType} onChange={(e) => setNewType(e.target.value as 'TERM' | 'MATRIX')}>
-                <option value="TERM">TERM</option>
-                <option value="MATRIX">MATRIX</option>
-                <option value="LIST">LIST</option>
+              <select value={newRuleKind} onChange={(e) => setNewRuleKind(e.target.value as 'TEXT' | 'FIELD')}>
+                <option value="TEXT">文本规则</option>
+                <option value="FIELD">字段规则</option>
               </select>
               <button className="primary" onClick={() => setCreateStep(2)}>下一步</button>
             </div>
@@ -384,25 +416,33 @@ export function RuleListPage() {
                 <input placeholder="ruleId（可选）" value={newRuleId} onChange={(e) => setNewRuleId(e.target.value)} style={{ minWidth: 220 }} />
                 <input placeholder="规则名（必填）" value={newSummary} onChange={(e) => setNewSummary(e.target.value)} style={{ minWidth: 280 }} />
               </div>
-              {newType === 'TERM' && (
+              <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
+                <select value={newDimension} onChange={(e) => { setNewDimension(e.target.value); setNewReasonCode(GENERAL_REASON_CODE) }}>
+                  <option value="">敏感维度一级（选填）</option>
+                  {DIMENSION_OPTIONS.map((dimension) => (
+                    <option key={dimension} value={dimension}>{dimension}</option>
+                  ))}
+                </select>
+                <select value={newReasonCode} onChange={(e) => setNewReasonCode(e.target.value)}>
+                  <option value="">敏感维度二级（选填）</option>
+                  {getReasonOptions(newDimension || DIMENSION_OPTIONS[0]).map((reason) => (
+                    <option key={reason} value={reason}>{reason}</option>
+                  ))}
+                </select>
+                <select value={newLevel} onChange={(e) => setNewLevel(e.target.value as 'HIGH' | 'MEDIUM' | 'LOW')}>
+                  <option value="MEDIUM">敏感等级（选填）MEDIUM</option>
+                  <option value="HIGH">HIGH</option>
+                  <option value="LOW">LOW</option>
+                </select>
+              </div>
+              <div className="small muted" style={{ marginTop: 6 }}>命中的敏感维度与等级优先取规则配置，未填时回退到敏感元素。</div>
+              {newRuleKind === 'TEXT' && (
                 <div style={{ marginTop: 8 }}>
                   <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <select value={newTextMatchMode} onChange={(e) => setNewTextMatchMode(e.target.value as any)}>
+                      {TEXT_MATCH_MODE_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                    </select>
                     <input placeholder="canonical（元素）" value={newCanonical} onChange={(e) => setNewCanonical(e.target.value)} style={{ minWidth: 220 }} />
-                    <select value={newDimension} onChange={(e) => { setNewDimension(e.target.value); setNewReasonCode(GENERAL_REASON_CODE) }}>
-                      {DIMENSION_OPTIONS.map((dimension) => (
-                        <option key={dimension} value={dimension}>{dimension}</option>
-                      ))}
-                    </select>
-                    <select value={newReasonCode} onChange={(e) => setNewReasonCode(e.target.value)}>
-                      {getReasonOptions(newDimension).map((reason) => (
-                        <option key={reason} value={reason}>{reason}</option>
-                      ))}
-                    </select>
-                    <select value={newLevel} onChange={(e) => setNewLevel(e.target.value as 'HIGH' | 'MEDIUM' | 'LOW')}>
-                      <option value="HIGH">HIGH</option>
-                      <option value="MEDIUM">MEDIUM</option>
-                      <option value="LOW">LOW</option>
-                    </select>
                   </div>
                   <select value={newLanguage} onChange={(e) => setNewLanguage(e.target.value)}>
                     <option value="">自动识别（推荐）</option>
@@ -439,19 +479,18 @@ export function RuleListPage() {
                   )}
                 </div>
               )}
-              {newType === 'MATRIX' && (
+              {newRuleKind === 'TEXT' && ['UNORDERED_DISTANCE', 'ORDERED_DISTANCE'].includes(newTextMatchMode) && (
                 <div style={{ marginTop: 8 }}>
-                  <textarea rows={3} placeholder="anchors，每行一个（元素）" value={newAnchors} onChange={(e) => setNewAnchors(e.target.value)} style={{ width: '100%' }} />
-                  <textarea rows={3} placeholder="contexts，每行一个（元素）" value={newContexts} onChange={(e) => setNewContexts(e.target.value)} style={{ width: '100%', marginTop: 8 }} />
-                  <input placeholder="slop" value={newSlop} onChange={(e) => setNewSlop(e.target.value)} style={{ marginTop: 8 }} />
+                  <textarea rows={3} placeholder="上下文元素，每行一个（用于距离匹配）" value={newContexts} onChange={(e) => setNewContexts(e.target.value)} style={{ width: '100%', marginTop: 8 }} />
+                  <input placeholder="距离（slop）" value={newSlop} onChange={(e) => setNewSlop(e.target.value)} style={{ marginTop: 8 }} />
                 </div>
               )}
-              {newType === 'LIST' && (
+              {newRuleKind === 'FIELD' && (
                 <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
                   <select value={newListType} onChange={(e) => setNewListType(e.target.value as 'BLOCKLIST' | 'ALLOWLIST')}>
                     {CREATE_LIST_TYPE_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
                   </select>
-                  <input placeholder="matchKey（元素/关键词）" value={newMatchKey} onChange={(e) => setNewMatchKey(e.target.value)} style={{ minWidth: 260 }} />
+                  <input placeholder="字段值（完全匹配）" value={newMatchKey} onChange={(e) => setNewMatchKey(e.target.value)} style={{ minWidth: 260 }} />
                 </div>
               )}
               <div style={{ marginTop: 8 }}>

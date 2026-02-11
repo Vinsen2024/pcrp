@@ -14,6 +14,37 @@ function deriveRuleName(draft) {
   return String(draft?.id || '')
 }
 
+function deriveMatchMode(draft) {
+  const payload = draft?.payloadJson || {}
+  const ruleType = String(draft?.ruleType || '').toUpperCase()
+  const mode = String(payload?.matchMode || '').toUpperCase()
+  if (ruleType === 'TERM') {
+    if (mode === 'PHRASE') return '短语匹配'
+    if (mode === 'ORDERED_DISTANCE') return '有序匹配+距离'
+    if (mode === 'UNORDERED_DISTANCE') return '无序匹配+距离'
+    return '单词匹配'
+  }
+  if (ruleType === 'MATRIX') {
+    if (mode === 'ORDERED_DISTANCE') return '有序匹配+距离'
+    return '无序匹配+距离'
+  }
+  if (ruleType === 'LIST') return '字段完全匹配'
+  return '规则匹配'
+}
+
+function deriveElementCount(draft) {
+  const payload = draft?.payloadJson || {}
+  const ruleType = String(draft?.ruleType || '').toUpperCase()
+  if (ruleType === 'TERM') return payload?.canonical ? 1 : 0
+  if (ruleType === 'MATRIX') {
+    const anchors = Array.isArray(payload?.anchors) ? payload.anchors.length : 0
+    const contexts = Array.isArray(payload?.contexts) ? payload.contexts.length : 0
+    return anchors + contexts
+  }
+  if (ruleType === 'LIST') return payload?.matchKey ? 1 : 0
+  return 0
+}
+
 export async function listMachineReviewRulesetHistory({ deps, req }) {
   const tenantId = Number(req?.user?.tenantId || 0)
   if (!tenantId) return { status: 400, error: 'tenantId is required' }
@@ -57,6 +88,8 @@ export async function listMachineReviewRulesetHistory({ deps, req }) {
       ruleType: String(draft?.ruleType || '').toUpperCase(),
       ruleTrack: String(draft?.ruleTrack || '').toUpperCase(),
       ruleName: deriveRuleName(draft),
+      matchMode: deriveMatchMode(draft),
+      elementCount: deriveElementCount(draft),
       publishedAt: publishedAtIso,
     })
   }

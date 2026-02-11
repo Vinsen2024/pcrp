@@ -175,8 +175,8 @@ export function PublishCenterPage() {
                 <tr key={rule.ruleId}>
                   <td>{rule.ruleName || '—'}</td>
                   <td>{rule.ruleType}</td>
-                  <td>快照未记录</td>
-                  <td>快照未记录</td>
+                  <td>{rule.matchMode || '—'}</td>
+                  <td>{rule.elementCount == null ? '—' : rule.elementCount}</td>
                 </tr>
               ))}
             </tbody>

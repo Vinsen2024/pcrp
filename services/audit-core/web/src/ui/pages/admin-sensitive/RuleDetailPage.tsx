@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { RuleStatusLegend } from './RuleStatusLegend'
 import { RulePublishChecklist } from './RulePublishChecklist'
+import { RULE_SCOPE_FIELD_LABELS, type RuleScopeFieldKey } from '../review-new/modules/ruleScopeFields'
 import {
   createRule,
   deleteRule,
@@ -67,6 +68,11 @@ function canDeleteRule(item: RuleView | null) {
   if (!item) return false
   const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
   return ['DRAFT', 'READY'].includes(status) && !item.isInActiveRuleset && !item.lastPublishedAt
+}
+
+function displayScope(scope?: RuleScopeFieldKey[]) {
+  if (!Array.isArray(scope) || scope.length === 0) return '—'
+  return scope.map((key) => RULE_SCOPE_FIELD_LABELS[key] || key).join('、')
 }
 
 export function RuleDetailPage() {
@@ -328,7 +334,7 @@ export function RuleDetailPage() {
             <div className="small" style={{ marginTop: 8 }}>规则名：{item.ruleName || item.summary || item.ruleId}</div>
             <div className="small">规则类型：{item.ruleType}</div>
             <div className="small">匹配方式：{item.matchMode || '—'}</div>
-            <div className="small">过滤范围：{Array.isArray(item.scope) && item.scope.length > 0 ? item.scope.join('、') : '—'}</div>
+            <div className="small">过滤范围：{displayScope(item.scope)}</div>
             <div className="small">状态：<span className="tag" style={statusTagStyle(status)}>{displayStatus(status)}</span></div>
             <div className="small muted">ruleId: {item.ruleId}</div>
             <div className="small muted">ruleTrack: {item.ruleTrack}</div>

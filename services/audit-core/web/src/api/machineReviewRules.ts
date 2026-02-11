@@ -57,6 +57,10 @@ export async function createRule(payload: {
   elementId?: string
   language?: string
   summary?: string
+  matchMode?: 'WORD' | 'PHRASE' | 'UNORDERED_DISTANCE' | 'ORDERED_DISTANCE' | 'EXACT'
+  dimension1?: string
+  dimension2?: string
+  level?: 'HIGH' | 'MEDIUM' | 'LOW'
   anchors?: Array<Record<string, unknown>>
   contexts?: Array<Record<string, unknown>>
   slop?: number | null
@@ -185,6 +189,8 @@ export type RulesetHistoryRuleItem = {
   ruleType: string
   ruleTrack: string
   ruleName: string
+  matchMode?: string
+  elementCount?: number
   publishedAt?: string | null
 }
 
