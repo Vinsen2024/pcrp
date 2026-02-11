@@ -4,15 +4,24 @@ import { createManualTask } from "../../src/application/use-cases/reviewTasks/cr
 import { runMachineReview } from "../../src/application/use-cases/machineReview/runMachineReview.js";
 import { submitMachineReviewFeedback } from "../../src/application/use-cases/machineReview/submitMachineReviewFeedback.js";
 import { listMachineReviewFindings } from "../../src/application/use-cases/machineReview/listMachineReviewFindings.js";
-import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { execSync } from "child_process";
 import bcrypt from "bcryptjs";
 
-function createPrismaClient() {
+let PrismaClientCtor = null;
+
+async function loadPrismaClientCtor() {
+  if (PrismaClientCtor) return PrismaClientCtor;
+  const mod = await import("@prisma/client");
+  PrismaClientCtor = mod.PrismaClient;
+  return PrismaClientCtor;
+}
+
+async function createPrismaClient() {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is required");
+  const PrismaClient = await loadPrismaClientCtor();
   const { Pool } = pg;
   const adapter = new PrismaPg(new Pool({ connectionString }));
   return new PrismaClient({ adapter });
@@ -21,7 +30,7 @@ function createPrismaClient() {
 let prisma = null;
 
 async function initPrismaClient() {
-  prisma = createPrismaClient();
+  prisma = await createPrismaClient();
 }
 
 function ensureSafeEnvAndDbPush() {

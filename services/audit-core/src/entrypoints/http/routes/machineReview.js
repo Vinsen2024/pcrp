@@ -20,6 +20,7 @@ import { publishMachineReviewRuleFast } from "../../../application/use-cases/mac
 import { publishMachineReviewRuleset } from "../../../application/use-cases/machineReview/publishMachineReviewRuleset.js";
 import { listElementRuleReferences, listRuleElementReferences } from "../../../application/use-cases/machineReview/ruleReferences.js";
 import { queryMachineReviewFindingsAudit } from "../../../application/use-cases/machineReview/queryMachineReviewFindingsAudit.js";
+import { validateDimensionReason } from "./riskDimensionValidation.js";
 
 const router = express.Router();
 
@@ -125,6 +126,101 @@ router.get("/rules/:ruleId/references", asyncHandler(async (req, res) => {
   const payload = await listRuleElementReferences({ deps, req });
   if (payload?.error) return res.status(payload.status).json({ error: payload.error });
   return res.json(payload);
+}));
+
+router.get("/elements/terms/suggest", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const tenantId = Number(req.user?.tenantId || 0);
+  if (!tenantId) return res.status(400).json({ ok: false, error: "tenantId is required" });
+  const query = String(req.query?.query || "").trim();
+  const pageSizeRaw = Number.parseInt(String(req.query?.pageSize || "10"), 10);
+  const pageSize = Number.isFinite(pageSizeRaw) && pageSizeRaw > 0 ? Math.min(pageSizeRaw, 50) : 10;
+  if (!query) return res.json({ ok: true, items: [] });
+
+  const payload = await deps.sensitiveLibraryRepo.listTerms({
+    tenantId,
+    page: 1,
+    pageSize,
+    query,
+  });
+  const items = (Array.isArray(payload?.items) ? payload.items : []).map((item) => ({
+    id: item.id,
+    elementId: `TERM:${item.id}`,
+    term: item.term,
+    language: item.language || "ZH",
+    dimension: item.dimension || "",
+    reasonCode: item.reasonCode || null,
+    level: item.level || "MEDIUM",
+    enabled: item.enabled !== false,
+  }));
+  return res.json({ ok: true, items });
+}));
+
+router.post("/elements/terms/ensure", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const tenantId = Number(req.user?.tenantId || 0);
+  if (!tenantId) return res.status(400).json({ ok: false, error: "tenantId is required" });
+
+  const term = String(req.body?.term || "").trim();
+  const language = String(req.body?.language || "ZH").trim() || "ZH";
+  const dimensionCheck = validateDimensionReason(req.body?.dimension, req.body?.reasonCode);
+  const levelRaw = String(req.body?.level || "MEDIUM").toUpperCase();
+  const level = ["HIGH", "MEDIUM", "LOW"].includes(levelRaw) ? levelRaw : "MEDIUM";
+  if (!term) return res.status(400).json({ ok: false, error: "term is required" });
+  if (!dimensionCheck.ok) return res.status(400).json({ ok: false, error: dimensionCheck.message });
+
+  const existingList = await deps.sensitiveLibraryRepo.listTerms({
+    tenantId,
+    page: 1,
+    pageSize: 20,
+    query: term,
+  });
+  const existing = (Array.isArray(existingList?.items) ? existingList.items : []).find((item) => String(item?.term || "").trim() === term);
+  if (existing) {
+    return res.json({
+      ok: true,
+      created: false,
+      item: {
+        id: existing.id,
+        elementId: `TERM:${existing.id}`,
+        term: existing.term,
+        language: existing.language || "ZH",
+        dimension: existing.dimension,
+        reasonCode: existing.reasonCode || null,
+        level: existing.level || "MEDIUM",
+        enabled: existing.enabled !== false,
+      },
+    });
+  }
+
+  const created = await deps.sensitiveLibraryRepo.createTerm({
+    tenantId,
+    data: {
+      term,
+      language,
+      aliases: [],
+      variants: [],
+      synonyms: [],
+      dimension: dimensionCheck.dimension,
+      reasonCode: dimensionCheck.reasonCode,
+      level,
+      enabled: true,
+    },
+  });
+  return res.json({
+    ok: true,
+    created: true,
+    item: {
+      id: created.id,
+      elementId: `TERM:${created.id}`,
+      term: created.term,
+      language: created.language || "ZH",
+      dimension: created.dimension,
+      reasonCode: created.reasonCode || null,
+      level: created.level || "MEDIUM",
+      enabled: created.enabled !== false,
+    },
+  });
 }));
 
 
