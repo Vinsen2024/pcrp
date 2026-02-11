@@ -106,14 +106,39 @@ function pushHit(result, hit) {
 
 function scanSingleTerms({ result, segments, terms, options = {} }) {
   if (!terms.length) return;
-  const compiledTerms = terms.map((t) => ({
-    term: t.term,
-    dimension: t.dimension,
-    dimension: t.dimension || null,
-    reasonCode: t.reasonCode || null,
-    level: t.level || null,
-    regex: buildVariantRegex(t.term, { enableGapTolerance: options.enablePunctGapFold !== true }),
-  }));
+  const compiledTerms = terms.flatMap((t) => {
+    const primary = String(t.term || "").trim();
+    const aliases = Array.isArray(t.aliases) ? t.aliases : [];
+    const variants = Array.isArray(t.variants) ? t.variants : [];
+    const synonyms = Array.isArray(t.synonyms) ? t.synonyms : [];
+    const buckets = [
+      { list: [primary], matchedBy: "PRIMARY" },
+      { list: aliases, matchedBy: "ALIAS" },
+      { list: variants, matchedBy: "VARIANT" },
+      { list: synonyms, matchedBy: "SYNONYM" },
+    ];
+    const seen = new Set();
+    const rows = [];
+    buckets.forEach(({ list, matchedBy }) => {
+      list.forEach((raw) => {
+        const candidate = String(raw || "").trim();
+        if (!candidate) return;
+        const key = candidate.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        rows.push({
+          term: primary,
+          candidate,
+          matchedBy,
+          dimension: t.dimension || null,
+          reasonCode: t.reasonCode || null,
+          level: t.level || null,
+          regex: buildVariantRegex(candidate, { enableGapTolerance: options.enablePunctGapFold !== true }),
+        });
+      });
+    });
+    return rows;
+  });
 
   segments.forEach((segment) => {
     const text = segment.text;
@@ -132,6 +157,8 @@ function scanSingleTerms({ result, segments, terms, options = {} }) {
             dimension: item.dimension || null,
             reasonCode: item.reasonCode || null,
             matchedText: matchText,
+            matchedBy: item.matchedBy,
+            matchedCanonical: item.term,
           },
           segmentIndex: segment.segmentIndex,
         };

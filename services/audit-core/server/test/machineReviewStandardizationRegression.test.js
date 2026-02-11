@@ -22,6 +22,7 @@ import { scanMachineReview as scanCore } from "../../src/domain/machineReview/sc
 import { getMachineReviewFindingDetail } from "../../src/application/use-cases/machineReview/getMachineReviewFindingDetail.js";
 import { resolveSensitiveLibrarySnapshot } from "../../src/application/use-cases/machineReview/sensitiveLibrarySnapshot.js";
 import { detectListByIsbn } from "../../src/domain/machineReview/detectors/detectListByIsbn.js";
+import { detectThemesFromMetadata } from "../../src/domain/machineReview/detectors/detectThemesFromMetadata.js";
 
 function normalizeSegmentsForIdempotency(segments) {
   return (Array.isArray(segments) ? segments : []).map((segment) => ({
@@ -182,10 +183,10 @@ test("resolveSensitiveLibrarySnapshot normalizes TERM/ENTITY/THEME with unified 
       async findActivePublishedRelease() {
         return {
           configVersion: "v-elements-1",
-          terms: [{ id: 1, term: "炸药", language: "zh-Hans", enabled: true }],
+          terms: [{ id: 1, term: "炸药", language: "zh-Hans", aliases: ["炸 藥"], variants: ["炸-药"], synonyms: ["爆炸物"], enabled: true }],
           cooccurrences: [{ id: 2, anchor: "炸药", companions: ["制作"], enabled: true }],
           entities: [{ id: 3, type: "PUBLISHER", name: "人民出版社", aliases: ["人民 社"], enabled: true }],
-          themes: [{ id: 4, code: "T-A", name: "危险主题", enabled: true }],
+          themes: [{ id: 4, code: "T-A", name: "危险主题", aliases: ["危險主題"], variants: ["危险-主题"], synonyms: ["高危主题"], enabled: true }],
           lists: { groups: [], items: [] },
           publishedAt: new Date("2026-01-01T00:00:00.000Z"),
         };
@@ -197,6 +198,9 @@ test("resolveSensitiveLibrarySnapshot normalizes TERM/ENTITY/THEME with unified 
   assert.equal(snapshot.terms[0].elementKind, "TERM");
   assert.equal(snapshot.terms[0].canonical, "炸药");
   assert.equal(Array.isArray(snapshot.terms[0].aliases), true);
+  assert.deepEqual(snapshot.terms[0].aliases, ["炸 藥"]);
+  assert.deepEqual(snapshot.terms[0].variants, ["炸-药"]);
+  assert.deepEqual(snapshot.terms[0].synonyms, ["爆炸物"]);
   assert.equal(snapshot.terms[0].variantGenerated, true);
   assert.equal(Array.isArray(snapshot.terms[0].synonyms), true);
 
@@ -207,8 +211,78 @@ test("resolveSensitiveLibrarySnapshot normalizes TERM/ENTITY/THEME with unified 
 
   assert.equal(snapshot.themes[0].elementKind, "THEME");
   assert.equal(snapshot.themes[0].canonical, "危险主题");
-  assert.deepEqual(snapshot.themes[0].aliases, []);
+  assert.deepEqual(snapshot.themes[0].aliases, ["危險主題"]);
+  assert.deepEqual(snapshot.themes[0].variants, ["危险-主题"]);
+  assert.deepEqual(snapshot.themes[0].synonyms, ["高危主题"]);
   assert.equal(Array.isArray(snapshot.themes[0].synonyms), true);
+});
+
+test("scanCore single-term matching covers term aliases/variants/synonyms", () => {
+  const result = scanCore({
+    provider: "LOCAL",
+    segments: [
+      { source: "TEXT", field: "title", text: "这本书涉及爆炸物处理" },
+    ],
+    rulesSnapshot: {
+      configVersion: "v1",
+      terms: [
+        {
+          term: "炸药",
+          aliases: ["炸 藥"],
+          variants: ["炸-药"],
+          synonyms: ["爆炸物"],
+          level: "HIGH",
+          dimension: "DANGEROUS",
+        },
+      ],
+      cooccurrences: [],
+      matrixGroups: [],
+    },
+  });
+
+  assert.equal(result.hits.length >= 1, true);
+  const first = result.hits[0];
+  assert.equal(first.termMain, "炸药");
+  assert.equal(first.explain?.evidence?.matchedBy, "SYNONYM");
+  assert.equal(first.explain?.evidence?.matchedCanonical, "炸药");
+});
+
+test("detectThemesFromMetadata covers theme aliases/variants/synonyms", () => {
+  const snapshot = {
+    configVersion: "v-theme-1",
+    themes: [
+      {
+        id: 9,
+        code: "T-DANGER",
+        name: "危险主题",
+        aliases: ["危險主題"],
+        variants: ["危险-主题"],
+        synonyms: ["高危主题"],
+        level: "HIGH",
+      },
+    ],
+  };
+
+  const fromAlias = detectThemesFromMetadata({
+    metadata: { themes: [{ name: "危險主題" }] },
+    snapshot,
+  });
+  assert.equal(fromAlias.length, 1);
+  assert.equal(fromAlias[0].explain?.matchedBy, "ALIAS");
+
+  const fromVariant = detectThemesFromMetadata({
+    metadata: { themes: [{ name: "危险-主题" }] },
+    snapshot,
+  });
+  assert.equal(fromVariant.length, 1);
+  assert.equal(fromVariant[0].explain?.matchedBy, "VARIANT");
+
+  const fromSynonym = detectThemesFromMetadata({
+    metadata: { themes: [{ name: "高危主题" }] },
+    snapshot,
+  });
+  assert.equal(fromSynonym.length, 1);
+  assert.equal(fromSynonym[0].explain?.matchedBy, "SYNONYM");
 });
 
 test("buildNormalizationJsonFromHit adds hit.match explanation fields without changing legacy values", () => {

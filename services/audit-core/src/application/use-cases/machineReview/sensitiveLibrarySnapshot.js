@@ -13,6 +13,9 @@ function normalizeStringList(values) {
 function normalizeTerm(term) {
   const canonical = String(term?.term || "");
   const language = term?.language || "EN";
+  const aliases = normalizeStringList(term?.aliases);
+  const variants = normalizeStringList(term?.variants);
+  const synonyms = normalizeStringList(term?.synonyms);
   return {
     ...term,
     term: canonical,
@@ -23,9 +26,9 @@ function normalizeTerm(term) {
     elementId: term?.id != null ? `TERM:${term.id}` : canonical ? `TERM:${canonical}` : null,
     elementKind: "TERM",
     canonical,
-    aliases: [],
-    variants: [],
-    synonyms: [],
+    aliases,
+    variants,
+    synonyms,
     variantGenerated: true,
     variantStrategy: "VARIANT_REGEX",
   };
@@ -78,6 +81,9 @@ function normalizeEntity(entity) {
 
 function normalizeTheme(theme) {
   const canonical = String(theme?.name || theme?.code || "");
+  const aliases = normalizeStringList(theme?.aliases);
+  const variants = normalizeStringList(theme?.variants);
+  const synonyms = normalizeStringList(theme?.synonyms);
   return {
     id: theme?.id,
     code: String(theme?.code || ""),
@@ -90,9 +96,9 @@ function normalizeTheme(theme) {
     elementKind: "THEME",
     canonical,
     language: null,
-    aliases: [],
-    variants: [],
-    synonyms: [],
+    aliases,
+    variants,
+    synonyms,
   };
 }
 

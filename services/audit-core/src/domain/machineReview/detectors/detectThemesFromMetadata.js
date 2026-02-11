@@ -50,6 +50,27 @@ function matchTheme({ theme, candidateCode, candidateName }) {
   if (normalizedName && normalizedName === normalizeValue(theme.name)) {
     return { matchedBy: "PRIMARY", matchedValue: candidateName };
   }
+  const aliases = Array.isArray(theme?.aliases) ? theme.aliases : [];
+  for (const alias of aliases) {
+    const normalizedAlias = normalizeValue(alias);
+    if (normalizedAlias && normalizedAlias === normalizedName) {
+      return { matchedBy: "ALIAS", matchedValue: candidateName };
+    }
+  }
+  const variants = Array.isArray(theme?.variants) ? theme.variants : [];
+  for (const variant of variants) {
+    const normalizedVariant = normalizeValue(variant);
+    if (normalizedVariant && normalizedVariant === normalizedName) {
+      return { matchedBy: "VARIANT", matchedValue: candidateName };
+    }
+  }
+  const synonyms = Array.isArray(theme?.synonyms) ? theme.synonyms : [];
+  for (const synonym of synonyms) {
+    const normalizedSynonym = normalizeValue(synonym);
+    if (normalizedSynonym && normalizedSynonym === normalizedName) {
+      return { matchedBy: "SYNONYM", matchedValue: candidateName };
+    }
+  }
   return null;
 }
 
