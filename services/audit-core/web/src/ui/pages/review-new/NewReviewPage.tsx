@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode.react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { apiDelete, apiGet, apiGetBlob, apiPatch, apiPost, apiPut, apiUpload } from '../../../api/client'
 import { getStoredUser, type AuthUser } from '../../../utils/auth'
 import { useEntitlements } from '../../../hooks/useEntitlements'
@@ -933,6 +933,19 @@ function mapMatchSourceLabel(source: unknown) {
   return '未分类'
 }
 
+function mapDecisionLabel(decision: unknown) {
+  const key = String(decision || '').toUpperCase()
+  if (key === 'PROHIBIT') return '拦截（PROHIBIT）'
+  if (key === 'EXEMPT') return '免审放行（EXEMPT）'
+  if (key === 'REVIEW') return '进入审读（REVIEW）'
+  if (key === 'NONE') return '无命中（NONE）'
+  return '未知（UNKNOWN）'
+}
+
+function toUpperText(value: unknown) {
+  return String(value || '').trim().toUpperCase()
+}
+
 function dispatchToast(message: string, variant: 'success' | 'error' | 'info' = 'info') {
   window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }))
 }
@@ -1782,6 +1795,11 @@ function LeadCard({
       <div className="lead-card-meta">
         <span className="pill muted">{item.dimension}</span>
         {item.reasonCode && item.reasonCode !== '—' && <span className="pill muted">{item.reasonCode}</span>}
+        {item.ruleId && (
+          <Link className="small" to={`/app/admin/sensitive/rules/${encodeURIComponent(item.ruleId)}`} style={{ marginLeft: 6 }}>
+            规则：{item.ruleId}
+          </Link>
+        )}
       </div>
       <div className="lead-card-body">
         {displayGroups.length === 0 && <div className="small muted">暂无上下文</div>}
@@ -5310,27 +5328,130 @@ export function NewReviewPage() {
             <div className="modal-body">
               {loadingExplain && <div className="small muted">加载中…</div>}
               {!loadingExplain && (() => {
-                const normalization = toRecord(selectedFindingDetail?.normalizationJson)
-                if (!normalization) {
-                  return <div className="small muted">该命中生成于归一化解释落库前</div>
-                }
-                const rule = toRecord(normalization.rule)
+                const finding = selectedFindingDetail
+                const normalization = toRecord(finding?.normalizationJson)
+                const hit = toRecord(normalization?.hit)
+                const hitMatch = toRecord(hit?.match)
+                const ruleEvidence = toRecord(hit?.ruleEvidence)
+                const listEvidence = toRecord(hit?.listEvidence)
+                const matrixEvidence = toRecord(hit?.matrixEvidence)
+                const locator = toRecord(hit?.locator)
+                const span = toRecord(locator?.span)
+                const decisionSummary = toRecord(finding?.decisionSummary)
+                const decisionEvidence = toRecord(decisionSummary?.evidence)
+
+                const matchKind = hitMatch?.matchKind || normalization?.matchSource || 'UNKNOWN'
+                const matchedText = hitMatch?.matchedText || normalization?.matchedText || '—'
+                const canonical = hitMatch?.canonical || normalization?.canonical || '—'
+                const language = hitMatch?.language || normalization?.language || '—'
+
+                const ruleId = String(finding?.ruleId || ruleEvidence?.ruleId || '').trim() || null
+                const ruleType = String(ruleEvidence?.ruleType || finding?.ruleType || '').trim() || '—'
+                const ruleTrack = String(ruleEvidence?.ruleTrack || '').trim() || '—'
+
+                const listType = String(ruleEvidence?.listType || listEvidence?.listType || '').trim() || '—'
+                const decisionSemantic = String(ruleEvidence?.decisionSemantic || listEvidence?.effect || '').trim() || '—'
+                const matchKey = String(ruleEvidence?.matchKey || listEvidence?.matchKey || '').trim() || '—'
+                const source = String(ruleEvidence?.source || listEvidence?.source || '').trim() || '—'
+                const listId = ruleEvidence?.listId ?? listEvidence?.listId ?? listEvidence?.groupId ?? null
+
+                const locatorSnippet = String(locator?.snippet || '').trim() || null
+                const locatorSourceScope = String(locator?.sourceScope || '').trim() || null
+                const locatorLevel = String(locator?.locatorLevel || '').trim() || null
+
+                const hasNormalization = Boolean(normalization)
+                const hasDecisionSummary = Boolean(decisionSummary?.decision || decisionSummary?.reason)
+
                 return (
-                  <div className="history-item">
-                    <div className="history-item-title">命中解释（归一化）</div>
-                    <div className="small">命中来源：{mapMatchSourceLabel(normalization.matchSource)}</div>
-                    <div className="small">命中原文：{String(normalization.matchedText || '—')}</div>
-                    <div className="small">识别为：{String(normalization.canonical || '—')}</div>
-                    {normalization.matchedBy && <div className="small">匹配方式：{String(normalization.matchedBy)}</div>}
-                    {rule?.ruleName && <div className="small">规则名称：{String(rule.ruleName)}</div>}
-                    {normalization.strategyVersion && <div className="small muted">策略版本：{String(normalization.strategyVersion)}</div>}
-                    {normalization.hansEngine && (
-                      <div className="small muted">
-                        简繁引擎：{String(normalization.hansEngine) === 'opencc-js' ? 'OpenCC（opencc-js）' : 'Fallback'}
+                  <>
+                    {hasDecisionSummary && (
+                      <div className="history-item" style={{ marginBottom: 12 }}>
+                        <div className="history-item-title">决策摘要</div>
+                        <div className="small">decision：{mapDecisionLabel(decisionSummary?.decision)}</div>
+                        <div className="small">reason：{String(decisionSummary?.reason || 'UNKNOWN')}</div>
+                        {decisionEvidence && (
+                          <details style={{ marginTop: 6 }}>
+                            <summary className="small">evidence（展开）</summary>
+                            <pre className="decision-history-json">{JSON.stringify(decisionEvidence, null, 2)}</pre>
+                          </details>
+                        )}
                       </div>
                     )}
-                    {selectedHitFindingId != null && <div className="small muted">Finding ID：{selectedHitFindingId}</div>}
-                  </div>
+
+                    {ruleId && (
+                      <div className="history-item" style={{ marginBottom: 12 }}>
+                        <div className="history-item-title">规则关联</div>
+                        <div className="small">
+                          ruleId：
+                          <Link to={`/app/admin/sensitive/rules/${encodeURIComponent(ruleId)}`} style={{ marginLeft: 4 }}>
+                            {ruleId}
+                          </Link>
+                        </div>
+                      </div>
+                    )}
+
+                    {!hasNormalization && (
+                      <div className="history-item">
+                        <div className="small muted">该命中生成于归一化解释落库前</div>
+                      </div>
+                    )}
+
+                    {hasNormalization && (
+                      <div className="history-item">
+                        <div className="history-item-title">命中解释（归一化）</div>
+
+                        <div className="small" style={{ marginTop: 8, fontWeight: 600 }}>命中归因（hit-first）</div>
+                        <div className="small">matchKind：{String(matchKind)}</div>
+                        <div className="small">matchedText：{String(matchedText)}</div>
+                        <div className="small">canonical：{String(canonical)}</div>
+                        <div className="small">language：{String(language)}</div>
+                        {!hitMatch && (
+                          <div className="small muted">来源：{mapMatchSourceLabel(normalization?.matchSource)}</div>
+                        )}
+
+                        <div className="small" style={{ marginTop: 10, fontWeight: 600 }}>规则证据</div>
+                        <div className="small">ruleTrack：{ruleTrack}</div>
+                        <div className="small">ruleType：{ruleType}</div>
+
+                        {(toUpperText(ruleType) === 'LIST' || toUpperText(ruleTrack) === 'AUTHORITATIVE_METADATA') && (
+                          <div style={{ marginTop: 4 }}>
+                            <div className="small">listType：{listType}</div>
+                            <div className="small">decisionSemantic：{decisionSemantic}</div>
+                            <div className="small">matchKey：{matchKey}</div>
+                            <div className="small">source：{source}</div>
+                            <div className="small">listId：{listId == null ? '—' : String(listId)}</div>
+                          </div>
+                        )}
+
+                        {toUpperText(ruleType) === 'MATRIX' && (
+                          <div style={{ marginTop: 4 }}>
+                            <div className="small">relation：{String(ruleEvidence?.relation || matrixEvidence?.relation || 'CO_OCCURRENCE')}</div>
+                            <div className="small">elements：</div>
+                            <pre className="decision-history-json">{JSON.stringify(ruleEvidence?.elements || matrixEvidence?.elements || null, null, 2)}</pre>
+                            <div className="small">conditions：</div>
+                            <pre className="decision-history-json">{JSON.stringify(ruleEvidence?.conditions || matrixEvidence?.conditions || null, null, 2)}</pre>
+                          </div>
+                        )}
+
+                        <div className="small" style={{ marginTop: 10, fontWeight: 600 }}>定位信息</div>
+                        <div className="small">snippet：{locatorSnippet || String(normalization?.matchedText || '—')}</div>
+                        <div className="small">sourceScope：{locatorSourceScope || '—'}</div>
+                        <div className="small">locatorLevel：{locatorLevel || '—'}</div>
+                        <div className="small">
+                          span：{span?.start != null || span?.end != null ? `${String(span?.start ?? '—')} - ${String(span?.end ?? '—')}` : '—'}
+                        </div>
+
+                        {normalization?.matchedBy && <div className="small" style={{ marginTop: 8 }}>匹配方式：{String(normalization.matchedBy)}</div>}
+                        {normalization?.strategyVersion && <div className="small muted">策略版本：{String(normalization.strategyVersion)}</div>}
+                        {normalization?.hansEngine && (
+                          <div className="small muted">
+                            简繁引擎：{String(normalization.hansEngine) === 'opencc-js' ? 'OpenCC（opencc-js）' : 'Fallback'}
+                          </div>
+                        )}
+                        {selectedHitFindingId != null && <div className="small muted">Finding ID：{selectedHitFindingId}</div>}
+                      </div>
+                    )}
+                  </>
                 )
               })()}
             </div>

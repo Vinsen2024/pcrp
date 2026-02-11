@@ -166,6 +166,19 @@ export type MachineReviewFinding = {
   offsetStart?: number | null
   offsetEnd?: number | null
   normalizationJson?: Record<string, unknown> | null
+  ruleId?: string | null
+  ruleType?: string | null
+  rulesetHash?: string | null
+  decisionSummary?: {
+    decision?: string | null
+    reason?: string | null
+    evidence?: Record<string, unknown> | null
+  } | null
+  job?: {
+    id: number
+    effectiveAt?: string | null
+    rulesetHash?: string | null
+  } | null
   createdAt: string
   feedback?: MachineReviewFeedback | null
 }
