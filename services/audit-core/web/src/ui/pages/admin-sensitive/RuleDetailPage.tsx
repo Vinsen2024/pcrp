@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { RuleStatusLegend } from './RuleStatusLegend'
 import {
   createRule,
   disableRule,
@@ -283,6 +284,8 @@ export function RuleDetailPage() {
         </Link>
       </div>
 
+      <RuleStatusLegend />
+
       {message && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{message}</div>}
       <div className="card" style={{ marginBottom: 12, borderColor: '#fde68a', background: '#fffbeb' }}>
         <div className="sectionTitle">规则职责说明</div>
@@ -323,7 +326,7 @@ export function RuleDetailPage() {
           {(item.ruleType === 'TERM' || item.ruleType === 'MATRIX') && (
             <div className="card">
               <div className="sectionTitle">规则定义（结构化编辑）</div>
-              <div className="small muted" style={{ marginTop: 6 }}>提示：保存/停用/设为待发布不会立刻影响机审，需发布 ruleset 后生效。</div>
+              <div className="small muted" style={{ marginTop: 6 }}>编辑仅保存为草稿，不影响线上；需设为待发布并发布规则集/快速发布后生效。</div>
               <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
                 <input placeholder="summary" value={summary} onChange={(e) => setSummary(e.target.value)} style={{ minWidth: 320 }} disabled={!canEdit(item)} />
               </div>

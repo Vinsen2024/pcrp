@@ -57,7 +57,7 @@ export function MetaPickHint({ open, rect, selectionText, onAddEvidence, onAddPe
         </div>
         <div className="meta-pick-hint-actions">
           <button className="btn btn-secondary" type="button" onClick={onAddEvidence}>加入证据</button>
-          <button className="btn btn-primary" type="button" onClick={onAddPending}>加入敏感元素库</button>
+          <button className="btn btn-primary" type="button" onClick={onAddPending} title="不会立即影响机审，需在规则库中发布后生效。">加入识别元素（草稿）</button>
         </div>
       </div>
     </div>

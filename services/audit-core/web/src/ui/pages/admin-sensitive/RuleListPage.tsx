@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { RuleStatusLegend } from './RuleStatusLegend'
 import {
   createRule,
   disableRule,
@@ -230,6 +231,8 @@ export function RuleListPage() {
           <button className="primary" onClick={() => setShowCreate((prev) => !prev)}>新增规则</button>
         </div>
       </div>
+
+      <RuleStatusLegend />
 
       {!hasPendingChanges && <div className="small muted" style={{ marginBottom: 8 }}>暂无待发布变更</div>}
 

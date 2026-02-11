@@ -4,6 +4,7 @@ import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
 import type { Paged, SensitiveLevel, SensitiveLibraryReleaseItem, SensitiveLibraryTermItem } from '../../../types/dto'
 import { SensitiveCooccurrencePage } from './SensitiveCooccurrencePage'
 import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
+import { ElementCapabilityBanner } from './ElementCapabilityBanner'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 const LANGUAGE_OPTIONS = [
@@ -174,14 +175,7 @@ function TermsPanel() {
           <button onClick={() => load(page)}>刷新</button>
         </div>
       </div>
-
-      <div className="card" style={{ marginBottom: 12, borderColor: '#dbeafe', background: '#f8fbff' }}>
-        <div className="sectionTitle">元素层说明</div>
-        <div className="small" style={{ marginTop: 6 }}>
-          此处管理的是【可识别的敏感元素】。元素的新增或修改不会直接改变机审判定，
-          需由过滤规则引用并在版本快照切换后才会被机审读取。
-        </div>
-      </div>
+      <ElementCapabilityBanner />
 
 
       {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
@@ -226,6 +220,7 @@ function TermsPanel() {
 
       <div className="card">
         <div className="sectionTitle">新增 / 编辑</div>
+        <div className="small muted" style={{ marginTop: 6 }}>该字段为元素的默认风险标注，用于提示与分组；最终裁决由过滤规则与机审结果决定。</div>
         <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
           <input
             style={{ width: 220 }}

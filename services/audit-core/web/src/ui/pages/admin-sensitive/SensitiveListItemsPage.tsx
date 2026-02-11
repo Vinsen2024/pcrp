@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
 import type { Paged, SensitiveLibraryReleaseItem, SensitiveListGroupItem, SensitiveListItem } from '../../../types/dto'
+import { ElementCapabilityBanner } from './ElementCapabilityBanner'
 
 type ItemsResponse = Paged<SensitiveListItem> & { ok: true }
 type GroupsResponse = Paged<SensitiveListGroupItem> & { ok: true }
@@ -209,15 +210,7 @@ export function SensitiveListItemsPage() {
           <div className="small">仅支持 ISBN 精确匹配，用于清单元素识别。</div>
         </div>
       </div>
-
-
-      <div className="card" style={{ marginBottom: 12, borderColor: '#dbeafe', background: '#f8fbff' }}>
-        <div className="sectionTitle">元素层说明</div>
-        <div className="small" style={{ marginTop: 6 }}>
-          此处管理的是【可识别的敏感元素】。元素的新增或修改不会直接改变机审判定，
-          需由过滤规则引用并在版本快照切换后才会被机审读取。
-        </div>
-      </div>
+      <ElementCapabilityBanner />
 
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="sectionTitle">当前元素快照版本</div>

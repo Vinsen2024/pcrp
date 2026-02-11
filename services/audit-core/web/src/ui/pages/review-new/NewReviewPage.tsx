@@ -32,6 +32,7 @@ import { detectLanguage } from './modules/metadata/detectLanguage'
 import { MetaPickTextBlock } from './modules/metadata/MetaPickTextBlock'
 import { DIMENSION_OPTIONS, getReasonOptions } from '../admin-sensitive/riskDimensions'
 import { getFindingDetail } from './services/findingDetail'
+import { createRule } from '../../../api/machineReviewRules'
 import {
   EVIDENCE_ELEMENT_LABELS,
   EVIDENCE_ELEMENT_OPTIONS,
@@ -2476,6 +2477,9 @@ export function NewReviewPage() {
     binding: PendingElementBinding | null
   } | null>(null)
   const [metaPickRiskFactId, setMetaPickRiskFactId] = useState<string | null>(null)
+  const [metaPickPostSubmitOpen, setMetaPickPostSubmitOpen] = useState(false)
+  const [metaPickCreateRuleDraft, setMetaPickCreateRuleDraft] = useState(false)
+  const [metaPickCreatedTerm, setMetaPickCreatedTerm] = useState('')
   const [metaPickLanguageMode, setMetaPickLanguageMode] = useState<MetaPickLanguageMode>('AUTO')
   const [metaPickDetectedLanguage, setMetaPickDetectedLanguage] = useState<'zh' | 'en' | 'unknown'>('unknown')
   const [pendingElementType, setPendingElementType] = useState<PendingElementType>('TERM')
@@ -3862,7 +3866,10 @@ export function NewReviewPage() {
         return
       }
       await postPendingElement(metaPickRiskFactId, pendingPayload.payload, pendingElementType, frozenBinding)
-      dispatchToast('元素已提交入库（待确认）', 'success')
+      dispatchToast('元素草稿已入库；不会立即影响机审，请在规则库发布后生效。', 'success')
+      setMetaPickCreatedTerm(pendingElementType === 'TERM' ? pendingTermForm.term.trim() : (metadataSelectionDraft?.selectionText || ''))
+      setMetaPickCreateRuleDraft(false)
+      setMetaPickPostSubmitOpen(true)
       setMetaPickPendingAfterEvidence(null)
       setMetaPickPendingOpen(false)
     } catch (error) {
@@ -3881,6 +3888,31 @@ export function NewReviewPage() {
     taskId,
     validatePendingPayload,
   ])
+
+
+  const handleGoRulesAfterPending = useCallback(async () => {
+    const term = metaPickCreatedTerm.trim()
+    if (metaPickCreateRuleDraft && term) {
+      try {
+        const resp = await createRule({
+          ruleType: 'TERM',
+          canonical: term,
+          language: pendingTermForm.language || 'ZH',
+          summary: `来自审读选词：${term}`,
+        })
+        const createdRuleId = String((resp as any)?.ruleId || '').trim()
+        if (createdRuleId) {
+          navigate(`/app/admin/sensitive/rules/${encodeURIComponent(createdRuleId)}`)
+          setMetaPickPostSubmitOpen(false)
+          return
+        }
+      } catch (error) {
+        dispatchToast(error instanceof Error ? error.message : '创建 TERM 规则草稿失败', 'error')
+      }
+    }
+    navigate(`/app/admin/sensitive/rules?q=${encodeURIComponent(term)}`)
+    setMetaPickPostSubmitOpen(false)
+  }, [metaPickCreateRuleDraft, metaPickCreatedTerm, navigate, pendingTermForm.language])
 
   const handleAddManualRisk = useCallback(async () => {
     if (!bookId || !Number.isFinite(taskId)) return
@@ -3998,7 +4030,10 @@ export function NewReviewPage() {
               metaPickPendingAfterEvidence.elementType,
               frozenBinding,
             )
-            dispatchToast('证据已创建；元素已提交入库（待确认）', 'success')
+            dispatchToast('证据已创建；元素草稿已入库，请前往规则库发布后生效。', 'success')
+            setMetaPickCreatedTerm(metaPickPendingAfterEvidence.elementType === 'TERM' ? (pendingTermForm.term.trim() || metadataSelectionDraft?.selectionText || '') : (metadataSelectionDraft?.selectionText || ''))
+            setMetaPickCreateRuleDraft(false)
+            setMetaPickPostSubmitOpen(true)
             setMetaPickPendingAfterEvidence(null)
             setMetaPickRiskFactId(newRiskFactId)
             setMetadataSelectionDraft(null)
@@ -4657,7 +4692,7 @@ export function NewReviewPage() {
         <div className="modal-backdrop" role="dialog" aria-modal="true" onMouseDown={() => setMetaPickPendingOpen(false)}>
           <div className="modal-card" style={{ width: 'min(720px, 100%)' }} onMouseDown={(event) => event.stopPropagation()}>
             <div className="modal-header">
-              <div className="modal-title">提交敏感元素（待确认）</div>
+              <div className="modal-title">加入识别元素（草稿）</div>
               <button className="btn btn-ghost" type="button" onClick={() => setMetaPickPendingOpen(false)}>关闭</button>
             </div>
             <div className="modal-body">
@@ -5360,6 +5395,7 @@ export function NewReviewPage() {
                 const locatorLevel = String(locator?.locatorLevel || '').trim() || null
 
                 const hasNormalization = Boolean(normalization)
+                const hasHit = Boolean(hit)
                 const hasDecisionSummary = Boolean(decisionSummary?.decision || decisionSummary?.reason)
 
                 return (
@@ -5398,6 +5434,7 @@ export function NewReviewPage() {
 
                     {hasNormalization && (
                       <div className="history-item">
+                        {!hasHit && <div className="small muted">该结果来自历史数据结构，解释字段可能不完整。</div>}
                         <div className="history-item-title">命中解释（归一化）</div>
 
                         <div className="small" style={{ marginTop: 8, fontWeight: 600 }}>命中归因（hit-first）</div>
@@ -5454,6 +5491,35 @@ export function NewReviewPage() {
                   </>
                 )
               })()}
+            </div>
+          </div>
+        </div>
+      )}
+
+
+      {metaPickPostSubmitOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onMouseDown={() => setMetaPickPostSubmitOpen(false)}>
+          <div className="modal-card" style={{ width: 'min(640px, 100%)' }} onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <div className="modal-title">识别元素已保存为草稿</div>
+              <button className="btn btn-ghost" type="button" onClick={() => setMetaPickPostSubmitOpen(false)}>关闭</button>
+            </div>
+            <div className="modal-body">
+              <div className="small">该操作不会立即影响机审。下一步请在过滤规则库中创建/调整规则并发布规则集。</div>
+              {metaPickCreatedTerm && (
+                <label className="row" style={{ marginTop: 10, gap: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={metaPickCreateRuleDraft}
+                    onChange={(e) => setMetaPickCreateRuleDraft(e.target.checked)}
+                  />
+                  <span className="small">同时创建 TERM 规则草稿（默认不勾选）</span>
+                </label>
+              )}
+              <div className="row" style={{ marginTop: 12, gap: 8, justifyContent: 'flex-end' }}>
+                <button className="btn btn-primary" type="button" onClick={handleGoRulesAfterPending}>去创建过滤规则</button>
+                <button className="btn btn-ghost" type="button" onClick={() => setMetaPickPostSubmitOpen(false)}>知道了</button>
+              </div>
             </div>
           </div>
         </div>
