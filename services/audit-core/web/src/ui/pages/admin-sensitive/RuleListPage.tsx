@@ -339,8 +339,8 @@ export function RuleListPage() {
     <div>
       <div className="pageHeader">
         <div>
-          <div className="title">过滤规则库</div>
-          <div className="small">可管理过滤规则（判定逻辑）。规则改动不会立刻影响机审，需发布 ruleset 后才进入生效集。</div>
+          <div className="title">规则定义与发布（判定逻辑）</div>
+          <div className="small">本页负责规则草稿与规则集发布。若涉及词/实体/主题本体变更，请先到「元素快照发布」完成 Active 切换。</div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button onClick={load}>刷新</button>
@@ -354,9 +354,12 @@ export function RuleListPage() {
       <RuleStatusLegend />
 
       <div className="card" style={{ marginBottom: 12, borderColor: '#dbeafe', background: '#f0f9ff' }}>
-        <div className="sectionTitle">执行版本</div>
+        <div className="sectionTitle">规则执行版本（判定逻辑）</div>
         <div className="small" style={{ marginTop: 6 }}>机审按此版本运行：{activeExecutionHash || '—'}</div>
         <div className="small muted">effectiveAt: {activeEffectiveAt || '—'}</div>
+        <div className="small" style={{ marginTop: 6 }}>
+          元素输入版本请在 <Link to="/app/admin/sensitive/releases">元素快照发布</Link> 查看/切换。
+        </div>
       </div>
 
       <RulePublishChecklist
