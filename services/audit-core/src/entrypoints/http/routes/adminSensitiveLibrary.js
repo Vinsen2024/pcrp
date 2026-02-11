@@ -43,13 +43,25 @@ function normalizeEntityType(type) {
 }
 
 
-function parseAliasesText(value) {
+function parseMultiLineText(value) {
   if (value == null) return [];
-  const aliases = String(value)
+  const items = String(value)
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
-  return Array.from(new Set(aliases));
+  return Array.from(new Set(items));
+}
+
+function parseAliasesText(value) {
+  return parseMultiLineText(value);
+}
+
+function parseVariantsText(value) {
+  return parseMultiLineText(value);
+}
+
+function parseSynonymsText(value) {
+  return parseMultiLineText(value);
 }
 
 function requireTenantId(req, res) {
@@ -159,6 +171,9 @@ router.post("/terms", async (req, res) => {
       data: {
         term,
         language: normalizeLanguage(req.body?.language),
+        aliases: parseAliasesText(req.body?.aliasesText),
+        variants: parseVariantsText(req.body?.variantsText),
+        synonyms: parseSynonymsText(req.body?.synonymsText),
         dimension: dimensionCheck.dimension,
         reasonCode: dimensionCheck.reasonCode,
         level,
@@ -202,6 +217,9 @@ router.put("/terms/:id", async (req, res) => {
     data: {
       term,
       language: normalizeLanguage(req.body?.language ?? existing.language),
+      aliases: parseAliasesText(req.body?.aliasesText ?? (existing.aliases || []).join("\n")),
+      variants: parseVariantsText(req.body?.variantsText ?? (existing.variants || []).join("\n")),
+      synonyms: parseSynonymsText(req.body?.synonymsText ?? (existing.synonyms || []).join("\n")),
       dimension: dimensionCheck.dimension,
       reasonCode: dimensionCheck.reasonCode,
       level,
@@ -461,6 +479,9 @@ router.post("/themes", async (req, res) => {
         code,
         name,
         description: req.body?.description ?? null,
+        aliases: parseAliasesText(req.body?.aliasesText),
+        variants: parseVariantsText(req.body?.variantsText),
+        synonyms: parseSynonymsText(req.body?.synonymsText),
         dimension: dimensionCheck.dimension,
         reasonCode: dimensionCheck.reasonCode,
         level,
@@ -505,6 +526,9 @@ router.put("/themes/:id", async (req, res) => {
         code,
         name,
         description: req.body?.description ?? existing.description,
+        aliases: parseAliasesText(req.body?.aliasesText ?? (existing.aliases || []).join("\n")),
+        variants: parseVariantsText(req.body?.variantsText ?? (existing.variants || []).join("\n")),
+        synonyms: parseSynonymsText(req.body?.synonymsText ?? (existing.synonyms || []).join("\n")),
         dimension: dimensionCheck.dimension,
         reasonCode: dimensionCheck.reasonCode,
         level,

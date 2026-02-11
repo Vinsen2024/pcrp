@@ -18,6 +18,9 @@ const emptyForm = {
   reasonCode: '',
   level: 'MEDIUM' as SensitiveLevel,
   enabled: true,
+  aliasesText: '',
+  variantsText: '',
+  synonymsText: '',
 }
 
 type TermsResponse = Paged<SensitiveLibraryTermItem> & { ok: true }
@@ -101,6 +104,9 @@ function TermsPanel() {
       reasonCode: item.reasonCode || '',
       level: item.level,
       enabled: item.enabled,
+      aliasesText: (item.aliases || []).join('\n'),
+      variantsText: (item.variants || []).join('\n'),
+      synonymsText: (item.synonyms || []).join('\n'),
     })
     setOk('')
     setErr('')
@@ -119,6 +125,9 @@ function TermsPanel() {
       reasonCode: form.reasonCode || null,
       level: form.level,
       enabled: form.enabled,
+      aliasesText: form.aliasesText,
+      variantsText: form.variantsText,
+      synonymsText: form.synonymsText,
     }
     if (!payload.term || !payload.dimension) {
       setErr('请填写 term 与 dimension')
@@ -252,6 +261,30 @@ function TermsPanel() {
               <option key={reason} value={reason}>{reason}</option>
             ))}
           </select>
+          <label style={{ gridColumn: '1 / span 2' }}>
+            <div className="small muted">aliases（每行一个）</div>
+            <textarea
+              value={form.aliasesText}
+              onChange={(e) => setForm((prev) => ({ ...prev, aliasesText: e.target.value }))}
+              rows={2}
+            />
+          </label>
+          <label style={{ gridColumn: '1 / span 2' }}>
+            <div className="small muted">variants（每行一个）</div>
+            <textarea
+              value={form.variantsText}
+              onChange={(e) => setForm((prev) => ({ ...prev, variantsText: e.target.value }))}
+              rows={2}
+            />
+          </label>
+          <label style={{ gridColumn: '1 / span 2' }}>
+            <div className="small muted">synonyms（每行一个）</div>
+            <textarea
+              value={form.synonymsText}
+              onChange={(e) => setForm((prev) => ({ ...prev, synonymsText: e.target.value }))}
+              rows={2}
+            />
+          </label>
           <select
             value={form.level}
             onChange={(e) => setForm((prev) => ({ ...prev, level: e.target.value as SensitiveLevel }))}

@@ -15,6 +15,9 @@ type ThemeFormState = {
   reasonCode: string
   level: SensitiveLevel
   enabled: boolean
+  aliasesText: string
+  variantsText: string
+  synonymsText: string
 }
 
 const emptyForm: ThemeFormState = {
@@ -25,6 +28,9 @@ const emptyForm: ThemeFormState = {
   reasonCode: '',
   level: 'MEDIUM',
   enabled: true,
+  aliasesText: '',
+  variantsText: '',
+  synonymsText: '',
 }
 
 export function OpsRiskThemesPage() {
@@ -111,6 +117,9 @@ export function OpsRiskThemesPage() {
       reasonCode: item.reasonCode || '',
       level: item.level,
       enabled: item.enabled,
+      aliasesText: (item.aliases || []).join('\n'),
+      variantsText: (item.variants || []).join('\n'),
+      synonymsText: (item.synonyms || []).join('\n'),
     })
     setOk('')
     setErr('')
@@ -125,6 +134,9 @@ export function OpsRiskThemesPage() {
       reasonCode: form.reasonCode || null,
       level: form.level,
       enabled: form.enabled,
+      aliasesText: form.aliasesText,
+      variantsText: form.variantsText,
+      synonymsText: form.synonymsText,
     }
     if (!payload.code || !payload.name) {
       setErr('请填写 code 与 name')
@@ -255,6 +267,18 @@ export function OpsRiskThemesPage() {
               placeholder="可选说明"
               rows={3}
             />
+          </label>
+          <label style={{ gridColumn: '1 / span 2' }}>
+            <div className="small muted">aliases（每行一个）</div>
+            <textarea value={form.aliasesText} onChange={(e) => setForm((prev) => ({ ...prev, aliasesText: e.target.value }))} rows={2} />
+          </label>
+          <label style={{ gridColumn: '1 / span 2' }}>
+            <div className="small muted">variants（每行一个）</div>
+            <textarea value={form.variantsText} onChange={(e) => setForm((prev) => ({ ...prev, variantsText: e.target.value }))} rows={2} />
+          </label>
+          <label style={{ gridColumn: '1 / span 2' }}>
+            <div className="small muted">synonyms（每行一个）</div>
+            <textarea value={form.synonymsText} onChange={(e) => setForm((prev) => ({ ...prev, synonymsText: e.target.value }))} rows={2} />
           </label>
           <label>
             <div className="small muted">敏感等级</div>

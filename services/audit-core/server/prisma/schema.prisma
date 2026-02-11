@@ -187,6 +187,9 @@ model SensitiveLibraryTerm {
   tenantId  Int
   term      String
   language  String?  @default("EN")
+  aliasesJson String?
+  variantsJson String?
+  synonymsJson String?
   dimension String
   reasonCode String?
   level     String
@@ -258,6 +261,9 @@ model PlatformSensitiveLibraryTerm {
   id        Int      @id @default(autoincrement())
   term      String
   language  String?  @default("EN")
+  aliasesJson String?
+  variantsJson String?
+  synonymsJson String?
   dimension String
   reasonCode String?
   level     String
@@ -326,6 +332,9 @@ model PlatformSensitiveTheme {
   id          Int      @id @default(autoincrement())
   code        String
   name        String
+  aliasesJson String?
+  variantsJson String?
+  synonymsJson String?
   description String?
   dimension String
   reasonCode String?
@@ -393,6 +402,9 @@ model SensitiveTheme {
   tenantId    Int
   code        String
   name        String
+  aliasesJson String?
+  variantsJson String?
+  synonymsJson String?
   description String?
   dimension String
   reasonCode String?

@@ -18,6 +18,17 @@ function parseJsonObject(raw) {
   }
 }
 
+function normalizeStringList(values) {
+  if (values == null || values === "") return [];
+  const list = Array.isArray(values) ? values : [values];
+  const normalized = list
+    .flatMap((item) => String(item || "").split(/\r?\n|,/))
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return Array.from(new Set(normalized));
+}
+
+
 function normalizeCompanions(input) {
   if (Array.isArray(input)) {
     return input.map((item) => String(item || "").trim()).filter(Boolean);
@@ -49,7 +60,9 @@ function toTermDto(row) {
     tenantId: row.tenantId,
     term: row.term,
     language: row.language,
-    dimension: row.dimension,
+    aliases: normalizeStringList(parseJsonArray(row.aliasesJson)),
+    variants: normalizeStringList(parseJsonArray(row.variantsJson)),
+    synonyms: normalizeStringList(parseJsonArray(row.synonymsJson)),
     dimension: row.dimension,
     reasonCode: row.reasonCode,
     level: row.level,
@@ -107,7 +120,11 @@ function buildCooccurrenceWhere({ tenantId, query, enabled } = {}) {
 }
 
 function canonicalTermKey(item) {
-  return String(item?.term || "").trim().toLowerCase();
+  const term = String(item?.term || "").trim().toLowerCase();
+  const aliases = normalizeStringList(item?.aliases).map((v) => v.toLowerCase());
+  const variants = normalizeStringList(item?.variants).map((v) => v.toLowerCase());
+  const synonyms = normalizeStringList(item?.synonyms).map((v) => v.toLowerCase());
+  return [term, ...aliases, ...variants, ...synonyms].filter(Boolean).join("||");
 }
 
 function canonicalCooccurrenceKeys(rule) {
@@ -135,9 +152,15 @@ function canonicalEntityKeys(entity) {
 function canonicalThemeKeys(theme) {
   const code = String(theme?.code || "").trim().toLowerCase();
   const name = String(theme?.name || "").trim().toLowerCase();
+  const aliases = normalizeStringList(theme?.aliases).map((v) => v.toLowerCase());
+  const variants = normalizeStringList(theme?.variants).map((v) => v.toLowerCase());
+  const synonyms = normalizeStringList(theme?.synonyms).map((v) => v.toLowerCase());
   const keys = [];
   if (code) keys.push(`code::${code}`);
   if (name) keys.push(`name::${name}`);
+  aliases.forEach((value) => keys.push(`alias::${value}`));
+  variants.forEach((value) => keys.push(`variant::${value}`));
+  synonyms.forEach((value) => keys.push(`synonym::${value}`));
   return keys;
 }
 
@@ -324,7 +347,18 @@ export function createSensitiveLibraryRepo(prisma) {
     async createTerm({ tenantId, data }) {
       const safeTenantId = requireTenantId(tenantId);
       const created = await prisma.sensitiveLibraryTerm.create({
-        data: { ...data, tenantId: safeTenantId },
+        data: {
+          tenantId: safeTenantId,
+          term: data.term,
+          language: data.language,
+          aliasesJson: JSON.stringify(normalizeStringList(data.aliases)),
+          variantsJson: JSON.stringify(normalizeStringList(data.variants)),
+          synonymsJson: JSON.stringify(normalizeStringList(data.synonyms)),
+          dimension: data.dimension,
+          reasonCode: data.reasonCode,
+          level: data.level,
+          enabled: data.enabled,
+        },
       });
       return toTermDto(created);
     },
@@ -341,7 +375,12 @@ export function createSensitiveLibraryRepo(prisma) {
       }
       const updated = await prisma.sensitiveLibraryTerm.update({
         where: { id: Number(id) },
-        data,
+        data: {
+          ...data,
+          aliasesJson: data?.aliases === undefined ? undefined : JSON.stringify(normalizeStringList(data.aliases)),
+          variantsJson: data?.variants === undefined ? undefined : JSON.stringify(normalizeStringList(data.variants)),
+          synonymsJson: data?.synonyms === undefined ? undefined : JSON.stringify(normalizeStringList(data.synonyms)),
+        },
       });
       return toTermDto(updated);
     },
