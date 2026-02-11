@@ -33,6 +33,7 @@ import { SensitiveTermsLibraryPage } from './ui/pages/admin-sensitive/SensitiveT
 import { MachineScanTesterPage } from './ui/pages/admin-sensitive/MachineScanTesterPage'
 import { RuleListPage } from './ui/pages/admin-sensitive/RuleListPage'
 import { RuleDetailPage } from './ui/pages/admin-sensitive/RuleDetailPage'
+import { PublishCenterPage } from './ui/pages/admin-sensitive/PublishCenterPage'
 import { OpsRiskCooccurrencePage } from './ui/pages/ops-risk-factors/OpsRiskCooccurrencePage'
 import { OpsRiskEntitiesPage } from './ui/pages/ops-risk-factors/OpsRiskEntitiesPage'
 import { OpsRiskListGroupsPage } from './ui/pages/ops-risk-factors/OpsRiskListGroupsPage'
@@ -173,6 +174,14 @@ export function AppRouter() {
               element={
                 <RequireAdmin>
                   <MachineScanTesterPage />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="admin/sensitive/publish-center"
+              element={
+                <RequireAdmin>
+                  <PublishCenterPage />
                 </RequireAdmin>
               }
             />

@@ -108,6 +108,18 @@ export function createMachineReviewRuleDraftRepo(prisma) {
         },
       });
     },
+
+    async deleteById({ tenantId, id }) {
+      const safeTenantId = requireTenantId(tenantId);
+      const existing = await prisma.machineReviewRuleDraft.findUnique({
+        where: { tenantId_id: { tenantId: safeTenantId, id: String(id) } },
+      });
+      if (!existing) return null;
+      await prisma.machineReviewRuleDraft.delete({
+        where: { tenantId_id: { tenantId: safeTenantId, id: String(id) } },
+      });
+      return { ok: true };
+    },
   };
 }
 

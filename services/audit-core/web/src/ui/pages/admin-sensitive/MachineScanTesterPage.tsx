@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { apiGet, apiPost } from '../../../api/client'
+import { getRules, type RuleView } from '../../../api/machineReviewRules'
 import type {
   MachineReviewDecision,
   MachineReviewScanHit,
   MachineReviewScanResponse,
   RuleMetaItem,
   RuleMetaResponse,
+  SensitiveLibraryReleaseItem,
 } from '../../../types/dto'
 import { buildSegmentKey, normalizeIsbn, normalizeTextForKey } from '../../../utils/normalizeScanInput'
 import { splitMultiValue } from '../../../utils/splitMultiValue'
@@ -151,6 +153,11 @@ export function MachineScanTesterPage() {
   const [themes, setThemes] = useState('')
   const [content, setContent] = useState('')
   const [taskId, setTaskId] = useState('')
+  const [runMode, setRunMode] = useState<'ACTIVE' | 'RULE' | 'RELEASE'>('ACTIVE')
+  const [selectedRuleId, setSelectedRuleId] = useState('')
+  const [selectedReleaseVersion, setSelectedReleaseVersion] = useState('')
+  const [ruleOptions, setRuleOptions] = useState<RuleView[]>([])
+  const [releaseOptions, setReleaseOptions] = useState<SensitiveLibraryReleaseItem[]>([])
   const [taskContextOpen, setTaskContextOpen] = useState(false)
   const [taskIdWarning, setTaskIdWarning] = useState(false)
   const [toggles, setToggles] = useState<DetectorToggle>({
@@ -193,8 +200,10 @@ export function MachineScanTesterPage() {
     if (textTooLong) return '文本超过 2000 字限制'
     if (segments.length === 0) return '请填写任意输入'
     if (requiresTaskId && !taskId.trim()) return '需要 taskId 才能运行'
+    if (runMode === 'RULE' && !selectedRuleId) return '请选择规则后运行'
+    if (runMode === 'RELEASE' && !selectedReleaseVersion) return '请选择发布版本后运行'
     return null
-  }, [requiresTaskId, segments.length, taskId, textTooLong])
+  }, [requiresTaskId, runMode, segments.length, selectedReleaseVersion, selectedRuleId, taskId, textTooLong])
 
   const summary = useMemo(() => {
     const summaryCounts = {
@@ -277,6 +286,29 @@ export function MachineScanTesterPage() {
     }
   }, [configVersion, ruleIds, scanHits.length])
 
+  useEffect(() => {
+    let cancelled = false
+    const loadOptions = async () => {
+      try {
+        const [rules, releasesResp] = await Promise.all([
+          getRules({}),
+          apiGet<{ ok: true; items: SensitiveLibraryReleaseItem[] }>('/api/admin/sensitive/releases?page=1&pageSize=20'),
+        ])
+        if (cancelled) return
+        setRuleOptions(rules)
+        setReleaseOptions(Array.isArray(releasesResp?.items) ? releasesResp.items : [])
+      } catch {
+        if (cancelled) return
+        setRuleOptions([])
+        setReleaseOptions([])
+      }
+    }
+    loadOptions()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   const runScan = async () => {
     if (disableReason) return
     setScanLoading(true)
@@ -292,6 +324,8 @@ export function MachineScanTesterPage() {
       const resp = await apiPost<MachineReviewScanResponse>(`/api/machine-review/scan?dryRun=true&includeDecision=1`, {
         taskId: taskIdPayload,
         segments,
+        selectedRuleId: runMode === 'RULE' ? selectedRuleId || null : null,
+        ruleVersion: runMode === 'RELEASE' ? selectedReleaseVersion || null : null,
         triggeredBy: 'ADMIN_TESTER',
       })
       setScanHits(resp.scanResult.hits || [])
@@ -365,6 +399,37 @@ export function MachineScanTesterPage() {
         <div className="card" style={{ flex: 1, minWidth: 320 }}>
           <div className="sectionTitle">输入区</div>
           <div className="small" style={{ marginTop: 6 }}>元数据字段会映射成 segments.field，用于 metadata detectors。</div>
+          <div className="card" style={{ marginTop: 10, background: '#f8fafc' }}>
+            <div className="small" style={{ marginBottom: 6 }}>试跑范围</div>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <select value={runMode} onChange={(e) => setRunMode(e.target.value as 'ACTIVE' | 'RULE' | 'RELEASE')}>
+                <option value="ACTIVE">当前生效版本（默认）</option>
+                <option value="RULE">指定规则</option>
+                <option value="RELEASE">指定发布版本</option>
+              </select>
+              {runMode === 'RULE' && (
+                <select value={selectedRuleId} onChange={(e) => setSelectedRuleId(e.target.value)} style={{ minWidth: 260 }}>
+                  <option value="">请选择规则</option>
+                  {ruleOptions.map((rule) => (
+                    <option key={rule.ruleId} value={rule.ruleId}>{rule.ruleId} · {rule.ruleType}</option>
+                  ))}
+                </select>
+              )}
+              {runMode === 'RELEASE' && (
+                <select value={selectedReleaseVersion} onChange={(e) => setSelectedReleaseVersion(e.target.value)} style={{ minWidth: 260 }}>
+                  <option value="">请选择发布版本</option>
+                  {releaseOptions.map((release) => (
+                    <option key={release.id} value={release.configVersion || ''}>
+                      {release.configVersion || `release#${release.id}`} · {release.status}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div className="small muted" style={{ marginTop: 6 }}>
+              指定规则时仅返回该规则命中；指定发布版本时按该版本号试跑。
+            </div>
+          </div>
           <details open={taskContextOpen} onToggle={(e) => setTaskContextOpen((e.target as HTMLDetailsElement).open)} style={{ marginTop: 10 }}>
             <summary>任务上下文（可选）</summary>
             <input

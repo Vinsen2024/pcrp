@@ -70,6 +70,14 @@ export async function updateRule(ruleId: string, payload: Record<string, unknown
   return resp.item
 }
 
+export async function deleteRule(ruleId: string): Promise<void> {
+  const resp = await fetch(`/api/machine-review/rules/${encodeURIComponent(ruleId)}`, { method: 'DELETE' })
+  const payload = await resp.json().catch(() => ({}))
+  if (!resp.ok || payload?.error) {
+    throw new Error(payload?.error || `delete failed: ${resp.status}`)
+  }
+}
+
 export async function markRuleReady(ruleId: string): Promise<RuleView> {
   const resp = await apiPost<{ item: RuleView }>(`/api/machine-review/rules/${encodeURIComponent(ruleId)}/ready`, {})
   return resp.item
@@ -133,4 +141,34 @@ export async function getActiveRuleset(): Promise<{ executionRulesetHash: string
     executionRulesetHash: resp.executionRulesetHash ?? null,
     effectiveAt: resp.effectiveAt ?? null,
   }
+}
+
+export type TermElementCandidate = {
+  id: number
+  elementId: string
+  term: string
+  language: string
+  dimension: string
+  reasonCode?: string | null
+  level: 'HIGH' | 'MEDIUM' | 'LOW'
+  enabled: boolean
+}
+
+export async function suggestTermElements(query: string, pageSize = 10): Promise<TermElementCandidate[]> {
+  const params = new URLSearchParams()
+  if (query.trim()) params.set('query', query.trim())
+  params.set('pageSize', String(pageSize))
+  const resp = await apiGet<{ ok: true; items: TermElementCandidate[] }>(`/api/machine-review/elements/terms/suggest?${params.toString()}`)
+  return Array.isArray(resp?.items) ? resp.items : []
+}
+
+export async function ensureTermElement(payload: {
+  term: string
+  language?: string
+  dimension: string
+  reasonCode?: string | null
+  level?: 'HIGH' | 'MEDIUM' | 'LOW'
+}): Promise<{ created: boolean; item: TermElementCandidate }> {
+  const resp = await apiPost<{ ok: true; created: boolean; item: TermElementCandidate }>(`/api/machine-review/elements/terms/ensure`, payload)
+  return { created: Boolean(resp.created), item: resp.item }
 }
