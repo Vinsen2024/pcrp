@@ -234,8 +234,39 @@ function buildRuleFromDraft(draft, baseRule) {
     summary,
     ruleEvidence,
     updatedAt: toIso(draft.updatedAt) || baseRule?.updatedAt || null,
+    createdAt: toIso(draft.createdAt) || null,
+    createdBy: draft.createdBy ?? null,
     lastPublishedAt: toIso(draft.lastPublishedAt),
   };
+}
+
+function extractMatchMode(rule) {
+  const type = String(rule?.ruleType || '').toUpperCase();
+  const evidence = rule?.ruleEvidence || {};
+  if (type === 'TERM') return '单词匹配';
+  if (type === 'MATRIX') {
+    const relation = String(evidence?.relation || '').toUpperCase();
+    if (relation.includes('ORDERED')) return '有序匹配+距离';
+    return '无序匹配+距离';
+  }
+  if (type === 'LIST') return '字段完全匹配';
+  return '规则匹配';
+}
+
+function extractElementCount(rule) {
+  const type = String(rule?.ruleType || '').toUpperCase();
+  const evidence = rule?.ruleEvidence || {};
+  if (type === 'TERM') {
+    const rows = Array.isArray(evidence?.elements) ? evidence.elements : [];
+    return rows.length;
+  }
+  if (type === 'MATRIX') {
+    const anchors = Array.isArray(evidence?.elements?.anchors) ? evidence.elements.anchors.length : 0;
+    const contexts = Array.isArray(evidence?.elements?.contexts) ? evidence.elements.contexts.length : 0;
+    return anchors + contexts;
+  }
+  if (type === 'LIST') return 1;
+  return 0;
 }
 
 function mergeRulesWithDrafts(activeRules, drafts) {
@@ -273,6 +304,16 @@ function mergeRulesWithDrafts(activeRules, drafts) {
   return Array.from(mergedMap.values()).sort((a, b) => String(a.ruleId).localeCompare(String(b.ruleId)));
 }
 
+function attachPresentationFields(rule) {
+  return {
+    ...rule,
+    ruleName: String(rule?.summary || rule?.ruleId || ''),
+    matchMode: extractMatchMode(rule),
+    elementCount: extractElementCount(rule),
+    createdByName: rule?.createdBy ? `user#${rule.createdBy}` : null,
+  };
+}
+
 function applyFilters(rules, query = {}) {
   const ruleTrack = asUpper(query.ruleTrack);
   const ruleType = asUpper(query.ruleType);
@@ -304,7 +345,7 @@ export async function listMachineReviewRules({ deps, req, query }) {
     ? await deps.machineReviewRuleDraftRepo.listByTenant({ tenantId })
     : [];
   const allRules = mergeRulesWithDrafts(activeRules, drafts);
-  const items = applyFilters(allRules, query || req?.query || {});
+  const items = applyFilters(allRules, query || req?.query || {}).map(attachPresentationFields);
   return {
     items,
     activeRuleset: {

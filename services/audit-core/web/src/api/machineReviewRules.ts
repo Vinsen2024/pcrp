@@ -8,14 +8,20 @@ export type RuleStatus = 'DRAFT' | 'READY' | 'ACTIVE' | 'DISABLED'
 
 export type RuleView = {
   ruleId: string
+  ruleName?: string
   ruleType: RuleType
   ruleTrack: RuleTrack
+  matchMode?: string
+  elementCount?: number
   summary: string
   ruleEvidence: Record<string, unknown>
   scope?: RuleScopeFieldKey[]
   effectiveAt?: string | null
   rulesetHash?: string | null
   updatedAt?: string | null
+  createdAt?: string | null
+  createdBy?: number | null
+  createdByName?: string | null
   ruleStatus?: RuleStatus
   hasUnpublishedChanges?: boolean
   isInActiveRuleset?: boolean

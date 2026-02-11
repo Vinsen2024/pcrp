@@ -11,6 +11,8 @@ export function PublishCenterPage() {
   const [ruleExecutionHash, setRuleExecutionHash] = useState<string | null>(null)
   const [ruleEffectiveAt, setRuleEffectiveAt] = useState<string | null>(null)
   const [pendingRuleCount, setPendingRuleCount] = useState(0)
+  const [releaseHistory, setReleaseHistory] = useState<SensitiveLibraryReleaseItem[]>([])
+  const [selectedRelease, setSelectedRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -18,10 +20,11 @@ export function PublishCenterPage() {
       setLoading(true)
       setError('')
       try {
-        const [releaseResp, activeRuleset, rules] = await Promise.all([
+        const [releaseResp, activeRuleset, rules, releasesResp] = await Promise.all([
           apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active'),
           getActiveRuleset(),
           getRules({}),
+          apiGet<{ ok: true; items: SensitiveLibraryReleaseItem[] }>('/api/admin/sensitive/releases?page=1&pageSize=100'),
         ])
         if (cancelled) return
         setElementActive(releaseResp.item)
@@ -32,6 +35,13 @@ export function PublishCenterPage() {
           return Boolean(item.hasUnpublishedChanges) || status === 'READY' || (status === 'DISABLED' && item.isInActiveRuleset)
         }).length
         setPendingRuleCount(pending)
+        const halfYearAgo = Date.now() - 180 * 24 * 60 * 60 * 1000
+        const published = (Array.isArray(releasesResp?.items) ? releasesResp.items : []).filter((item) => {
+          if (String(item.status || '').toUpperCase() !== 'PUBLISHED') return false
+          const ts = item.publishedAt ? new Date(item.publishedAt).getTime() : 0
+          return ts >= halfYearAgo
+        })
+        setReleaseHistory(published)
       } catch (err: any) {
         if (cancelled) return
         setError(err?.message || '加载发布中心失败')
@@ -49,6 +59,13 @@ export function PublishCenterPage() {
     if (!elementActive?.configVersion) return '未设置 Active 元素快照'
     return `Active=${elementActive.configVersion}`
   }, [elementActive])
+
+  function formatTime(value?: string | null) {
+    if (!value) return '—'
+    const date = new Date(value)
+    if (Number.isNaN(date.getTime())) return value
+    return date.toLocaleString()
+  }
 
   return (
     <div>
@@ -99,6 +116,55 @@ export function PublishCenterPage() {
           <Link to="/app/admin/sensitive/rules"><button className="primary">步骤2/3：规则发布</button></Link>
         </div>
       </div>
+
+      <div className="card">
+        <div className="sectionTitle">发布历史（近半年）</div>
+        <table style={{ marginTop: 10 }}>
+          <thead>
+            <tr>
+              <th style={{ width: 220 }}>版本号</th>
+              <th style={{ width: 100 }}>规则数</th>
+              <th style={{ width: 180 }}>发布时间</th>
+              <th style={{ width: 180 }}>失效时间</th>
+              <th style={{ width: 160 }}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {releaseHistory.map((item) => (
+              <tr key={item.id}>
+                <td>{item.configVersion || `release#${item.id}`}</td>
+                <td>{(item.terms?.length || 0) + (item.cooccurrences?.length || 0) + (item.entities?.length || 0) + (item.themes?.length || 0) + (item.lists?.items?.length || 0)}</td>
+                <td>{formatTime(item.publishedAt)}</td>
+                <td>{item.isActive ? '当前生效' : '已失效'}</td>
+                <td>
+                  <button className="ghostButton" onClick={() => setSelectedRelease(item)}>查看版本详情</button>
+                </td>
+              </tr>
+            ))}
+            {releaseHistory.length === 0 && (
+              <tr>
+                <td colSpan={5} className="small muted">近半年暂无发布记录。</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {selectedRelease && (
+        <div className="card" style={{ borderColor: '#bfdbfe', background: '#eff6ff' }}>
+          <div className="sectionTitle">版本详情：{selectedRelease.configVersion || `release#${selectedRelease.id}`}</div>
+          <div className="small" style={{ marginTop: 8 }}>发布时间：{formatTime(selectedRelease.publishedAt)}</div>
+          <div className="small">发布人：{selectedRelease.publishedByName || '—'}</div>
+          <div className="small">失效状态：{selectedRelease.isActive ? '当前生效' : '已失效'}</div>
+          <div className="small" style={{ marginTop: 8 }}>规则清单（快照规模）</div>
+          <div className="small muted">
+            terms: {selectedRelease.terms?.length || 0} · cooccurrence: {selectedRelease.cooccurrences?.length || 0} · entities: {selectedRelease.entities?.length || 0} · themes: {selectedRelease.themes?.length || 0} · list items: {selectedRelease.lists?.items?.length || 0}
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <button onClick={() => setSelectedRelease(null)}>关闭详情</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

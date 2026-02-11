@@ -548,10 +548,12 @@ export function RuleListPage() {
           <table className="table" style={{ marginTop: 12 }}>
             <thead>
               <tr>
-                <th>规则层 / 类型</th>
-                <th>Rule ID</th>
+                <th>规则名</th>
+                <th>规则ID / 类型</th>
+                <th>匹配方式</th>
+                <th>元素(数量)</th>
                 <th>双状态</th>
-                <th>判定逻辑摘要</th>
+                <th>创建信息</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -561,13 +563,18 @@ export function RuleListPage() {
                 return (
                   <tr key={item.ruleId}>
                     <td>
-                      <span className="tag" style={{ marginRight: 6 }}>过滤规则</span>
-                      <span className="tag" style={{ marginRight: 6 }}>{item.ruleType}</span>
-                      <span className="tag muted">{item.ruleTrack}</span>
+                      <div style={{ fontWeight: 700 }}>{item.ruleName || item.summary || item.ruleId}</div>
+                      <div className="small muted">{item.summary}</div>
                     </td>
                     <td>
+                      <span className="tag" style={{ marginRight: 6 }}>{item.ruleType}</span>
+                      <span className="tag muted">{item.ruleTrack}</span>
+                      <div style={{ marginTop: 4 }}>
                       <Link to={`/app/admin/sensitive/rules/${encodeURIComponent(item.ruleId)}`}>{item.ruleId}</Link>
+                      </div>
                     </td>
+                    <td>{item.matchMode || '—'}</td>
+                    <td>{item.elementCount == null ? '—' : item.elementCount}</td>
                     <td>
                       <div className="small">
                         草稿状态：<span className="tag" style={{ ...statusTagStyle(status), marginRight: 6 }}>{status}</span>
@@ -581,7 +588,10 @@ export function RuleListPage() {
                         <div className="small" style={{ color: '#92400e' }}>已加入待发布变更，发布后生效</div>
                       )}
                     </td>
-                    <td>{item.summary}</td>
+                    <td>
+                      <div className="small">创建时间：{item.createdAt || '—'}</div>
+                      <div className="small muted">创建人：{item.createdByName || (item.createdBy == null ? '—' : `user#${item.createdBy}`)}</div>
+                    </td>
                     <td>
                       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                         <button className="ghostButton" onClick={() => navigate(`/app/admin/sensitive/rules/${encodeURIComponent(item.ruleId)}`)}>
@@ -616,7 +626,7 @@ export function RuleListPage() {
               })}
               {tabbedItems.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="small muted">暂无规则</td>
+                  <td colSpan={7} className="small muted">暂无规则</td>
                 </tr>
               )}
             </tbody>
