@@ -28,9 +28,27 @@ async function createPrismaClient() {
 }
 
 let prisma = null;
+let prismaMajorVersion = null;
 
 async function initPrismaClient() {
   prisma = await createPrismaClient();
+}
+
+function resolvePrismaMajorVersion() {
+  if (prismaMajorVersion != null) return prismaMajorVersion;
+  try {
+    const output = execSync("npx prisma -v", {
+      cwd: new URL("..", import.meta.url),
+      stdio: "pipe",
+      encoding: "utf-8",
+    });
+    const matched = String(output || "").match(/\bprisma\s*:\s*(\d+)\./i);
+    const major = matched ? Number.parseInt(matched[1], 10) : NaN;
+    prismaMajorVersion = Number.isFinite(major) ? major : 0;
+  } catch {
+    prismaMajorVersion = 0;
+  }
+  return prismaMajorVersion;
 }
 
 function ensureSafeEnvAndDbPush() {
@@ -39,7 +57,10 @@ function ensureSafeEnvAndDbPush() {
     throw new Error("禁止在生产环境执行 assessment seed 脚本（可通过 ALLOW_ASSESSMENT_SEED_IN_PROD=1 在受控环境覆盖）");
   }
 
-  const cmd = "npx prisma db push --schema=prisma/schema.prisma --skip-generate";
+  const prismaMajor = resolvePrismaMajorVersion();
+  const pushArgs = ["npx prisma db push", "--schema=prisma/schema.prisma"];
+  if (prismaMajor > 0 && prismaMajor < 7) pushArgs.push("--skip-generate");
+  const cmd = pushArgs.join(" ");
   const genCmd = "npx prisma generate --schema=prisma/schema.prisma --no-hints";
   console.log(`[assessment-seed] running: ${cmd}`);
   try {
