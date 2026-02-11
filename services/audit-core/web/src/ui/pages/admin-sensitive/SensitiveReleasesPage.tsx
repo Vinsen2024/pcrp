@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiDelete, apiGet, apiPost } from '../../../api/client'
 import { getToken } from '../../../utils/auth'
+import { getActiveRuleset } from '../../../api/machineReviewRules'
 import type { Paged, SensitiveLibraryPreview, SensitiveLibraryReleaseItem } from '../../../types/dto'
 
 type ReleasesResponse = Paged<SensitiveLibraryReleaseItem> & { ok: true }
@@ -47,6 +48,8 @@ export function SensitiveReleasesPage() {
   const [activatingId, setActivatingId] = useState<number | null>(null)
   const [deactivatingId, setDeactivatingId] = useState<number | null>(null)
   const [discardingDraft, setDiscardingDraft] = useState(false)
+  const [ruleExecutionHash, setRuleExecutionHash] = useState<string | null>(null)
+  const [ruleEffectiveAt, setRuleEffectiveAt] = useState<string | null>(null)
 
   const [page, setPage] = useState(1)
 
@@ -77,13 +80,16 @@ export function SensitiveReleasesPage() {
       const params = new URLSearchParams()
       params.set('page', String(targetPage))
       params.set('pageSize', '10')
-      const [releasesResp, activeResp] = await Promise.all([
+      const [releasesResp, activeResp, activeRuleset] = await Promise.all([
         apiGet<ReleasesResponse>(`/api/admin/sensitive/releases?${params.toString()}`),
         apiGet<ActiveResponse>('/api/admin/sensitive/releases/active'),
+        getActiveRuleset(),
       ])
       setData(releasesResp)
       setPage(releasesResp.page)
       setActive(activeResp.item)
+      setRuleExecutionHash(activeRuleset.executionRulesetHash)
+      setRuleEffectiveAt(activeRuleset.effectiveAt)
       const latestDraft = releasesResp.items.find((item) => String(item.status).toUpperCase() === 'DRAFT') || null
       setDraft(latestDraft)
     } catch (error: any) {
@@ -231,8 +237,8 @@ export function SensitiveReleasesPage() {
     <div>
       <div className="pageHeader">
         <div>
-          <div className="title">敏感元素库 · 发布版本</div>
-          <div className="small">发布=生成快照并设为 Active，支持预览变更与撤回生效。</div>
+          <div className="title">元素快照发布（识别输入）</div>
+          <div className="small">本页负责元素快照（terms/entities/themes/lists）发布与激活；规则发布请前往“规则定义与发布”。</div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button onClick={() => load(page)}>刷新</button>
@@ -311,7 +317,16 @@ export function SensitiveReleasesPage() {
             <div className="small">active releaseId</div>
             <div>#{active?.id || '-'}</div>
           </div>
+          <div>
+            <div className="small">规则执行版本（判定逻辑）</div>
+            <div>{ruleExecutionHash || '—'}</div>
+          </div>
+          <div>
+            <div className="small">规则生效时间</div>
+            <div>{ruleEffectiveAt || '—'}</div>
+          </div>
         </div>
+        <div className="small muted" style={{ marginTop: 8 }}>如规则有 READY/停用待发布，请继续到“规则定义与发布”执行规则集发布。</div>
       </div>
 
       <div className="card">

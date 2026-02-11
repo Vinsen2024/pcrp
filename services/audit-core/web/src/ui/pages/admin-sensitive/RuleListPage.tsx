@@ -6,14 +6,18 @@ import { RULE_SCOPE_FIELD_OPTIONS, type RuleScopeFieldKey } from '../review-new/
 import {
   createRule,
   disableRule,
+  ensureTermElement,
   fastPublishRule,
   getRules,
   markRuleReady,
   publishRuleset,
+  suggestTermElements,
   updateRule,
   getActiveRuleset,
+  type TermElementCandidate,
   type RuleView,
 } from '../../../api/machineReviewRules'
+import { DIMENSION_OPTIONS, getReasonOptions, GENERAL_REASON_CODE } from './riskDimensions'
 
 const RULE_TRACK_OPTIONS = ['', 'ELEMENT_BASED', 'AUTHORITATIVE_METADATA'] as const
 const RULE_TYPE_OPTIONS = ['', 'TERM', 'ENTITY', 'THEME', 'MATRIX', 'LIST'] as const
@@ -68,6 +72,12 @@ export function RuleListPage() {
   const [newRuleId, setNewRuleId] = useState('')
   const [newCanonical, setNewCanonical] = useState('')
   const [newLanguage, setNewLanguage] = useState('ZH')
+  const [newDimension, setNewDimension] = useState('政治')
+  const [newReasonCode, setNewReasonCode] = useState(GENERAL_REASON_CODE)
+  const [newLevel, setNewLevel] = useState<'HIGH' | 'MEDIUM' | 'LOW'>('MEDIUM')
+  const [termCandidates, setTermCandidates] = useState<TermElementCandidate[]>([])
+  const [termSuggestLoading, setTermSuggestLoading] = useState(false)
+  const [termCreatedHint, setTermCreatedHint] = useState('')
   const [newSummary, setNewSummary] = useState('')
   const [newAnchors, setNewAnchors] = useState('')
   const [newContexts, setNewContexts] = useState('')
@@ -136,6 +146,31 @@ export function RuleListPage() {
     }
   }, [location.search])
 
+  useEffect(() => {
+    let cancelled = false
+    const keyword = newCanonical.trim()
+    if (newType !== 'TERM' || !keyword) {
+      setTermCandidates([])
+      setTermSuggestLoading(false)
+      return
+    }
+    const timer = window.setTimeout(async () => {
+      setTermSuggestLoading(true)
+      try {
+        const items = await suggestTermElements(keyword, 8)
+        if (!cancelled) setTermCandidates(items)
+      } catch {
+        if (!cancelled) setTermCandidates([])
+      } finally {
+        if (!cancelled) setTermSuggestLoading(false)
+      }
+    }, 250)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [newCanonical, newType])
+
 
 
   function toggleScope(key: RuleScopeFieldKey) {
@@ -159,14 +194,27 @@ export function RuleListPage() {
         return
       }
       if (newType === 'TERM') {
+        const ensured = await ensureTermElement({
+          term: newCanonical.trim(),
+          language: newLanguage,
+          dimension: newDimension,
+          reasonCode: newReasonCode || null,
+          level: newLevel,
+        })
         await createRule({
           ruleId: newRuleId.trim() || undefined,
           ruleType: 'TERM',
           canonical: newCanonical.trim(),
+          elementId: ensured.item.elementId,
           language: newLanguage,
           summary: newSummary.trim() || undefined,
           scope: newScope,
         })
+        if (ensured.created) {
+          setTermCreatedHint(`元素库已新增：${ensured.item.term}（${ensured.item.elementId}）`)
+        } else {
+          setTermCreatedHint(`已复用元素库词条：${ensured.item.term}（${ensured.item.elementId}）`)
+        }
       } else if (newType === 'MATRIX') {
         await createRule({
           ruleId: newRuleId.trim() || undefined,
@@ -195,6 +243,7 @@ export function RuleListPage() {
       setNewAnchors('')
       setNewContexts('')
       setNewSummary('')
+      setTermCandidates([])
       await load()
     } catch (err: any) {
       setError(err?.message || '创建失败')
@@ -290,8 +339,8 @@ export function RuleListPage() {
     <div>
       <div className="pageHeader">
         <div>
-          <div className="title">过滤规则库</div>
-          <div className="small">可管理过滤规则（判定逻辑）。规则改动不会立刻影响机审，需发布 ruleset 后才进入生效集。</div>
+          <div className="title">规则定义与发布（判定逻辑）</div>
+          <div className="small">本页负责规则草稿与规则集发布。若涉及词/实体/主题本体变更，请先到「元素快照发布」完成 Active 切换。</div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button onClick={load}>刷新</button>
@@ -305,9 +354,12 @@ export function RuleListPage() {
       <RuleStatusLegend />
 
       <div className="card" style={{ marginBottom: 12, borderColor: '#dbeafe', background: '#f0f9ff' }}>
-        <div className="sectionTitle">执行版本</div>
+        <div className="sectionTitle">规则执行版本（判定逻辑）</div>
         <div className="small" style={{ marginTop: 6 }}>机审按此版本运行：{activeExecutionHash || '—'}</div>
         <div className="small muted">effectiveAt: {activeEffectiveAt || '—'}</div>
+        <div className="small" style={{ marginTop: 6 }}>
+          元素输入版本请在 <Link to="/app/admin/sensitive/releases">元素快照发布</Link> 查看/切换。
+        </div>
       </div>
 
       <RulePublishChecklist
@@ -322,6 +374,7 @@ export function RuleListPage() {
       {!hasPendingChanges && <div className="small muted" style={{ marginBottom: 8 }}>暂无待发布变更</div>}
 
       {message && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{message}</div>}
+      {termCreatedHint && <div className="card" style={{ borderColor: '#bfdbfe', color: '#1d4ed8' }}>{termCreatedHint}</div>}
       {error && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{error}</div>}
 
       {showCreate && (
@@ -344,12 +397,57 @@ export function RuleListPage() {
                 <input placeholder="summary（可选）" value={newSummary} onChange={(e) => setNewSummary(e.target.value)} style={{ minWidth: 280 }} />
               </div>
               {newType === 'TERM' && (
-                <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
-                  <input placeholder="canonical（元素）" value={newCanonical} onChange={(e) => setNewCanonical(e.target.value)} style={{ minWidth: 220 }} />
+                <div style={{ marginTop: 8 }}>
+                  <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <input placeholder="canonical（元素）" value={newCanonical} onChange={(e) => setNewCanonical(e.target.value)} style={{ minWidth: 220 }} />
+                    <select value={newDimension} onChange={(e) => { setNewDimension(e.target.value); setNewReasonCode(GENERAL_REASON_CODE) }}>
+                      {DIMENSION_OPTIONS.map((dimension) => (
+                        <option key={dimension} value={dimension}>{dimension}</option>
+                      ))}
+                    </select>
+                    <select value={newReasonCode} onChange={(e) => setNewReasonCode(e.target.value)}>
+                      {getReasonOptions(newDimension).map((reason) => (
+                        <option key={reason} value={reason}>{reason}</option>
+                      ))}
+                    </select>
+                    <select value={newLevel} onChange={(e) => setNewLevel(e.target.value as 'HIGH' | 'MEDIUM' | 'LOW')}>
+                      <option value="HIGH">HIGH</option>
+                      <option value="MEDIUM">MEDIUM</option>
+                      <option value="LOW">LOW</option>
+                    </select>
+                  </div>
                   <select value={newLanguage} onChange={(e) => setNewLanguage(e.target.value)}>
                     <option value="ZH">ZH</option>
                     <option value="EN">EN</option>
                   </select>
+                  <div className="small muted" style={{ marginTop: 6 }}>输入即快速检索元素库；创建规则时会先确保元素存在（不存在则自动新增并写入元素库）。</div>
+                  {termSuggestLoading && <div className="small muted" style={{ marginTop: 6 }}>元素检索中…</div>}
+                  {!termSuggestLoading && newCanonical.trim() && termCandidates.length > 0 && (
+                    <div style={{ marginTop: 8 }}>
+                      <div className="small" style={{ marginBottom: 6 }}>元素库候选：</div>
+                      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                        {termCandidates.map((candidate) => (
+                          <button
+                            key={candidate.elementId}
+                            type="button"
+                            className="ghostButton"
+                            onClick={() => {
+                              setNewCanonical(candidate.term)
+                              setNewLanguage(candidate.language || 'ZH')
+                              if (candidate.dimension) setNewDimension(candidate.dimension)
+                              setNewReasonCode(candidate.reasonCode || GENERAL_REASON_CODE)
+                              setNewLevel(candidate.level || 'MEDIUM')
+                            }}
+                          >
+                            {candidate.term} · {candidate.elementId}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {!termSuggestLoading && newCanonical.trim() && termCandidates.length === 0 && (
+                    <div className="small muted" style={{ marginTop: 6 }}>元素库未找到同名词条，创建规则时将自动新增元素并绑定。</div>
+                  )}
                 </div>
               )}
               {newType === 'MATRIX' && (
