@@ -1,4 +1,4 @@
-import { computeDraftRulesetHash, resolveCurrentRulesetHash } from "./ruleDraftHelpers.js";
+import { computeManagementRulesetHash, resolveCurrentExecutionRulesetHash } from "./ruleDraftHelpers.js";
 
 export async function publishMachineReviewRuleset({ deps, req }) {
   const tenantId = Number(req?.user?.tenantId || 0);
@@ -6,8 +6,12 @@ export async function publishMachineReviewRuleset({ deps, req }) {
 
   const drafts = await deps.machineReviewRuleDraftRepo.listByTenant({ tenantId });
   const activeDrafts = drafts.filter((draft) => ["READY", "ACTIVE", "DISABLED"].includes(String(draft.status).toUpperCase()));
-  const baseRulesetHash = await resolveCurrentRulesetHash({ deps, req });
-  const rulesetHash = computeDraftRulesetHash({ baseRulesetHash, tenantId, drafts: activeDrafts });
+  const executionRulesetHashBefore = await resolveCurrentExecutionRulesetHash({ deps, req });
+  const managementRulesetHash = computeManagementRulesetHash({
+    baseExecutionRulesetHash: executionRulesetHashBefore,
+    tenantId,
+    drafts: activeDrafts,
+  });
   const effectiveAt = req?.body?.effectiveAt ? new Date(req.body.effectiveAt) : new Date();
 
   const readyIds = drafts
@@ -16,13 +20,27 @@ export async function publishMachineReviewRuleset({ deps, req }) {
   await deps.machineReviewRuleDraftRepo.markPublished({
     tenantId,
     ids: readyIds,
-    rulesetHash,
+    rulesetHash: managementRulesetHash,
     publishedAt: effectiveAt,
   });
 
+  const executionRulesetHashAfter = await resolveCurrentExecutionRulesetHash({ deps, req });
+  const executionRulesetHash = executionRulesetHashAfter || executionRulesetHashBefore || null;
+
+  let publishEffect = "NO_OP";
+  if (executionRulesetHashBefore && executionRulesetHashAfter && executionRulesetHashBefore !== executionRulesetHashAfter) {
+    publishEffect = "EXECUTION_CHANGED";
+  } else if (readyIds.length > 0) {
+    publishEffect = "MANAGEMENT_ONLY";
+  }
+
   return {
     ok: true,
-    rulesetHash,
+    // backward compatible: keep legacy field as management hash
+    rulesetHash: managementRulesetHash,
+    executionRulesetHash,
+    managementRulesetHash,
+    publishEffect,
     effectiveAt: effectiveAt.toISOString(),
     publishResult: {
       readyCount: readyIds.length,

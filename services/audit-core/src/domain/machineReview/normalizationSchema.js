@@ -1,6 +1,7 @@
 import { standardizeText } from "../text/standardizeText.js";
 import { getHansEngineLabel } from "../text/hansConvert.js";
 import { buildRuleEvidenceFromHit } from "./findingRuleMeta.js";
+import { toElementRefFromHitTerm } from "./elementRef.js";
 
 const MATCH_SOURCE_VALUES = new Set([
   "PRIMARY",
@@ -174,13 +175,25 @@ function buildMatrixEvidence(hit) {
   const anchors = [];
   const contexts = [];
   highlights.forEach((item, index) => {
-    if (!item?.term) return;
-    if (index === 0) anchors.push(item.term);
-    else contexts.push(item.term);
+    const ref = toElementRefFromHitTerm({
+      elementKind: "TERM",
+      elementId: item?.elementId ?? item?.termId ?? null,
+      canonical: item?.term ?? item?.canonical ?? null,
+      language: item?.language ?? null,
+    });
+    if (!ref) return;
+    if (index === 0) anchors.push(ref);
+    else contexts.push(ref);
   });
 
   return {
     elements: { anchors, contexts },
+    anchors,
+    contexts,
+    legacyElements: {
+      anchors: anchors.map((item) => item.canonical),
+      contexts: contexts.map((item) => item.canonical),
+    },
     relation: "CO_OCCURRENCE",
     conditions: {
       slop: explain.slop ?? null,

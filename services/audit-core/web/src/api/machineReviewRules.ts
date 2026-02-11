@@ -1,8 +1,9 @@
 import { apiGet, apiPatch, apiPost } from './client'
+import type { RuleScopeFieldKey } from '../ui/pages/review-new/modules/ruleScopeFields'
 
 export type RuleTrack = 'ELEMENT_BASED' | 'AUTHORITATIVE_METADATA'
 export type RuleType = 'TERM' | 'ENTITY' | 'THEME' | 'MATRIX' | 'LIST'
-export type ListType = 'BLACKLIST' | 'WHITELIST'
+export type ListType = 'BLACKLIST' | 'WHITELIST' | 'BLOCKLIST' | 'ALLOWLIST'
 export type RuleStatus = 'DRAFT' | 'READY' | 'ACTIVE' | 'DISABLED'
 
 export type RuleView = {
@@ -11,6 +12,7 @@ export type RuleView = {
   ruleTrack: RuleTrack
   summary: string
   ruleEvidence: Record<string, unknown>
+  scope?: RuleScopeFieldKey[]
   effectiveAt?: string | null
   rulesetHash?: string | null
   updatedAt?: string | null
@@ -43,7 +45,7 @@ export async function getRuleDetail(ruleId: string): Promise<RuleView> {
 
 export async function createRule(payload: {
   ruleId?: string
-  ruleType: 'TERM' | 'MATRIX'
+  ruleType: 'TERM' | 'MATRIX' | 'LIST'
   ruleTrack?: RuleTrack
   canonical?: string
   elementId?: string
@@ -54,6 +56,10 @@ export async function createRule(payload: {
   slop?: number | null
   order?: string
   window?: string
+
+  listType?: 'BLOCKLIST' | 'ALLOWLIST'
+  matchKey?: string
+  scope?: RuleScopeFieldKey[]
 }): Promise<RuleView> {
   const resp = await apiPost<{ item: RuleView }>('/api/machine-review/rules', payload)
   return resp.item
@@ -74,12 +80,57 @@ export async function disableRule(ruleId: string): Promise<RuleView> {
   return resp.item
 }
 
-export async function fastPublishRule(ruleId: string): Promise<{ rulesetHash: string; effectiveAt: string }> {
-  const resp = await apiPost<{ rulesetHash: string; effectiveAt: string }>(`/api/machine-review/rules/${encodeURIComponent(ruleId)}/publish-fast`, {})
-  return { rulesetHash: resp.rulesetHash, effectiveAt: resp.effectiveAt }
+export async function fastPublishRule(ruleId: string): Promise<{
+  rulesetHash: string
+  executionRulesetHash?: string | null
+  managementRulesetHash?: string | null
+  publishEffect?: 'EXECUTION_CHANGED' | 'MANAGEMENT_ONLY' | 'NO_OP'
+  effectiveAt: string
+}> {
+  const resp = await apiPost<{
+    rulesetHash: string
+    executionRulesetHash?: string | null
+    managementRulesetHash?: string | null
+    publishEffect?: 'EXECUTION_CHANGED' | 'MANAGEMENT_ONLY' | 'NO_OP'
+    effectiveAt: string
+  }>(`/api/machine-review/rules/${encodeURIComponent(ruleId)}/publish-fast`, {})
+  return {
+    rulesetHash: resp.rulesetHash,
+    executionRulesetHash: resp.executionRulesetHash ?? null,
+    managementRulesetHash: resp.managementRulesetHash ?? null,
+    publishEffect: resp.publishEffect,
+    effectiveAt: resp.effectiveAt,
+  }
 }
 
-export async function publishRuleset(payload: { effectiveAt?: string; note?: string } = {}): Promise<{ rulesetHash: string; effectiveAt: string }> {
-  const resp = await apiPost<{ rulesetHash: string; effectiveAt: string }>('/api/machine-review/ruleset/publish', payload)
-  return { rulesetHash: resp.rulesetHash, effectiveAt: resp.effectiveAt }
+export async function publishRuleset(payload: { effectiveAt?: string; note?: string } = {}): Promise<{
+  rulesetHash: string
+  executionRulesetHash?: string | null
+  managementRulesetHash?: string | null
+  publishEffect?: 'EXECUTION_CHANGED' | 'MANAGEMENT_ONLY' | 'NO_OP'
+  effectiveAt: string
+}> {
+  const resp = await apiPost<{
+    rulesetHash: string
+    executionRulesetHash?: string | null
+    managementRulesetHash?: string | null
+    publishEffect?: 'EXECUTION_CHANGED' | 'MANAGEMENT_ONLY' | 'NO_OP'
+    effectiveAt: string
+  }>('/api/machine-review/ruleset/publish', payload)
+  return {
+    rulesetHash: resp.rulesetHash,
+    executionRulesetHash: resp.executionRulesetHash ?? null,
+    managementRulesetHash: resp.managementRulesetHash ?? null,
+    publishEffect: resp.publishEffect,
+    effectiveAt: resp.effectiveAt,
+  }
+}
+
+
+export async function getActiveRuleset(): Promise<{ executionRulesetHash: string | null; effectiveAt: string | null }> {
+  const resp = await apiGet<{ executionRulesetHash?: string | null; effectiveAt?: string | null }>(`/api/machine-review/rulesets/active`)
+  return {
+    executionRulesetHash: resp.executionRulesetHash ?? null,
+    effectiveAt: resp.effectiveAt ?? null,
+  }
 }

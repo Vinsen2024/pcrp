@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeRulesetHash } from "../../src/domain/machineReview/rulesetHash.js";
+import { computeExecutionRulesetHash, computeRulesetHash } from "../../src/domain/machineReview/rulesetHash.js";
+import { computeManagementRulesetHash } from "../../src/application/use-cases/machineReview/ruleDraftHelpers.js";
 
 test("rulesetHash stays stable when object/array order changes", () => {
   const left = computeRulesetHash({
@@ -64,4 +65,34 @@ test("rulesetHash changes when rules change", () => {
   });
 
   assert.notEqual(base, changed);
+});
+
+test("computeExecutionRulesetHash alias stays consistent with computeRulesetHash", () => {
+  const payload = {
+    sensitiveSnapshot: {
+      configVersion: "v1",
+      terms: [{ term: "A" }],
+      cooccurrences: [],
+      lists: { groups: [], items: [] },
+      entities: [],
+      themes: [],
+    },
+    matrixRules: null,
+  };
+  assert.equal(computeExecutionRulesetHash(payload), computeRulesetHash(payload));
+});
+
+test("management ruleset hash changes when drafts payload changes", () => {
+  const baseExecutionRulesetHash = "abc";
+  const left = computeManagementRulesetHash({
+    baseExecutionRulesetHash,
+    tenantId: 1,
+    drafts: [{ id: "term:1", ruleType: "TERM", ruleTrack: "ELEMENT_BASED", status: "READY", payloadJson: { canonical: "A" } }],
+  });
+  const right = computeManagementRulesetHash({
+    baseExecutionRulesetHash,
+    tenantId: 1,
+    drafts: [{ id: "term:1", ruleType: "TERM", ruleTrack: "ELEMENT_BASED", status: "READY", payloadJson: { canonical: "A-CHANGED" } }],
+  });
+  assert.notEqual(left, right);
 });

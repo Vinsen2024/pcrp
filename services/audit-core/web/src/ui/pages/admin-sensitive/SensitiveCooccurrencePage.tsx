@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
 import type { Paged, SensitiveLevel, SensitiveLibraryCooccurrenceItem, SensitiveLibraryReleaseItem } from '../../../types/dto'
 import { ElementCapabilityBanner } from './ElementCapabilityBanner'
+import { ElementRuleReferencesCard } from './ElementRuleReferencesCard'
+import { useNavigate } from 'react-router-dom'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 
@@ -20,6 +22,7 @@ function companionsToText(companions: string[]) {
 }
 
 export function SensitiveCooccurrencePage() {
+  const navigate = useNavigate()
   const [data, setData] = useState<CooccurrenceResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
@@ -166,6 +169,18 @@ export function SensitiveCooccurrencePage() {
       </div>
       <ElementCapabilityBanner />
 
+      <div className="card" style={{ marginBottom: 12, borderColor: '#bfdbfe', background: '#eff6ff' }}>
+        <div className="sectionTitle" style={{ color: '#1e3a8a' }}>组合词（COOCCUR）的作用</div>
+        <ul className="small" style={{ marginTop: 8, marginBottom: 0, color: '#1e3a8a' }}>
+          <li>COOCCUR 属于“识别材料（敏感元素）”，用于表达“锚点 + 伴随词 + 距离”等关系信息；</li>
+          <li>仅维护 COOCCUR 不会直接影响机审裁决，机审判定以“过滤规则库”中的规则版本为准；</li>
+          <li>若需要让组合条件参与机审判定，请到“过滤规则库”创建/维护 MATRIX 规则并发布规则集后生效。</li>
+        </ul>
+        <div className="row" style={{ marginTop: 10 }}>
+          <button className="primary" onClick={() => navigate('/app/admin/sensitive/rules?ruleType=MATRIX')}>去过滤规则库</button>
+        </div>
+      </div>
+
 
       {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
       {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
@@ -206,6 +221,8 @@ export function SensitiveCooccurrencePage() {
           </button>
         </div>
       </div>
+
+      <ElementRuleReferencesCard elementId={editingId ? `COOCCUR:${editingId}` : null} />
 
       <div className="card">
         <div className="sectionTitle">新增 / 编辑</div>
@@ -265,7 +282,7 @@ export function SensitiveCooccurrencePage() {
       </div>
 
       <div className="card">
-        <div className="sectionTitle">触发条件列表</div>
+        <div className="sectionTitle">组合识别材料列表</div>
         {loading && <div className="small" style={{ marginTop: 8 }}>加载中…</div>}
         <table style={{ marginTop: 10 }}>
           <thead>

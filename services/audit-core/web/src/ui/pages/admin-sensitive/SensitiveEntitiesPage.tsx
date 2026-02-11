@@ -3,6 +3,7 @@ import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
 import type { SensitiveEntityItem, SensitiveEntityType, SensitiveLevel, SensitiveLibraryReleaseItem } from '../../../types/dto'
 import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
 import { ElementCapabilityBanner } from './ElementCapabilityBanner'
+import { ElementRuleReferencesCard } from './ElementRuleReferencesCard'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 const ENTITY_TABS: Array<{ key: SensitiveEntityType; label: string }> = [
@@ -219,6 +220,8 @@ export function SensitiveEntitiesPage() {
           变更仅更新草稿，需在版本快照切换后被机审读取。
         </div>
       </div>
+
+      <ElementRuleReferencesCard elementId={editingId ? `ENTITY:${editingId}` : null} />
 
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="row" style={{ gap: 8, marginBottom: 10 }}>

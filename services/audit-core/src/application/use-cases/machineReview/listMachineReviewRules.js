@@ -44,7 +44,7 @@ function createElementRule({ ruleType, prefix, item, summaryPrefix, rulesetHash,
       ruleId,
       ruleType,
       ruleTrack: "ELEMENT_BASED",
-      scope: "UNKNOWN",
+      scope: Array.isArray(payload.scope) && payload.scope.length ? payload.scope : ["title"],
       elements: [{ elementId: item?.elementId ?? null, canonical: canonical || null }],
       relation: "NONE",
       conditions: null,
@@ -210,6 +210,22 @@ function buildRuleFromDraft(draft, baseRule) {
     };
   }
 
+  if (ruleType === "LIST") {
+    const listType = String(payload.listType || "BLOCKLIST").toUpperCase();
+    const normalizedListType = ["ALLOWLIST", "WHITELIST"].includes(listType) ? "ALLOWLIST" : "BLOCKLIST";
+    ruleEvidence = {
+      ruleId,
+      ruleType,
+      ruleTrack: "AUTHORITATIVE_METADATA",
+      scope: Array.isArray(payload.scope) && payload.scope.length ? payload.scope : ["title"],
+      semantics: normalizedListType === "ALLOWLIST" ? "EXEMPT" : "DENY",
+      listType: normalizedListType,
+      decisionSemantic: normalizedListType === "ALLOWLIST" ? "EXEMPT" : "DENY",
+      matchKey: payload.matchKey ?? null,
+      source: "METADATA",
+    };
+  }
+
   return {
     ...(baseRule || {}),
     ruleId,
@@ -289,7 +305,13 @@ export async function listMachineReviewRules({ deps, req, query }) {
     : [];
   const allRules = mergeRulesWithDrafts(activeRules, drafts);
   const items = applyFilters(allRules, query || req?.query || {});
-  return { items };
+  return {
+    items,
+    activeRuleset: {
+      executionRulesetHash: rulesetHash,
+      effectiveAt: toIso(sensitiveSnapshot?.publishedAt),
+    },
+  };
 }
 
 export default listMachineReviewRules;

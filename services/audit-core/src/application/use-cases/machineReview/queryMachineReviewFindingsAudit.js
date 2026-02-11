@@ -1,4 +1,5 @@
 import { toInt } from "../../../shared/http/params.js";
+import { normalizeLegacyElementRefs } from "../../../domain/machineReview/elementRef.js";
 
 function asObject(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
@@ -21,8 +22,12 @@ function toDateOrNull(value) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function normalizeFilters(req, params = {}) {
-  const source = params && typeof params === "object" ? params : (req?.query || {});
+function normalizeFilters(req, params = null) {
+  const hasExternalParams = params && typeof params === "object" && Object.keys(params).length > 0;
+  const source = hasExternalParams ? params : (req?.query || {});
+  const page = Math.max(toInt(source.page, 1), 1);
+  const pageSize = Math.min(Math.max(toInt(source.pageSize, 20), 1), 100);
+  const legacyLimit = Math.min(Math.max(toInt(source.limit, 200), 1), 5000);
   return {
     rulesetHash: typeof source.rulesetHash === "string" && source.rulesetHash.trim() ? source.rulesetHash.trim() : null,
     effectiveAtStart: toDateOrNull(source.effectiveAtStart ?? source.effectiveAtFrom),
@@ -31,14 +36,35 @@ function normalizeFilters(req, params = {}) {
     ruleType: asUpper(source.ruleType),
     listType: normalizeListType(source.listType),
     decision: asUpper(source.decision),
-    limit: toInt(source.limit, 200),
+    page,
+    pageSize,
+    legacyLimit,
   };
 }
 
 function getRuleEvidenceFromFinding(finding) {
   const hit = asObject(asObject(finding?.normalizationJson)?.hit);
   const ruleEvidence = asObject(hit?.ruleEvidence);
-  if (ruleEvidence) return ruleEvidence;
+  if (ruleEvidence) {
+    const ruleType = asUpper(ruleEvidence?.ruleType);
+    if (ruleType === "MATRIX") {
+      const elementsObj = asObject(ruleEvidence.elements) || {};
+      return {
+        ...ruleEvidence,
+        elements: {
+          anchors: normalizeLegacyElementRefs(elementsObj.anchors, "TERM"),
+          contexts: normalizeLegacyElementRefs(elementsObj.contexts, "TERM"),
+        },
+      };
+    }
+    if (["TERM", "ENTITY", "THEME", "COOC"].includes(ruleType || "")) {
+      return {
+        ...ruleEvidence,
+        elements: normalizeLegacyElementRefs(Array.isArray(ruleEvidence.elements) ? ruleEvidence.elements : [], ruleType),
+      };
+    }
+    return ruleEvidence;
+  }
 
   const ruleType = asUpper(finding?.ruleType);
   if (!ruleType) return null;
@@ -107,12 +133,14 @@ function mapAuditItem(finding) {
     effectiveAt: finding?.job?.effectiveAt ?? null,
     rulesetHash: finding?.rulesetHash ?? finding?.job?.rulesetHash ?? null,
     findingId: finding?.id ?? null,
+    createdAt: finding?.createdAt ?? null,
     ruleId: finding?.ruleId ?? null,
     ruleType: finding?.ruleType ?? null,
     decisionSummary,
     decision: decisionSummary.decision,
     ruleEvidence,
     locator: getLocatorSummary(finding),
+    locatorSummary: getLocatorSummary(finding),
   };
 }
 
@@ -154,11 +182,22 @@ export async function queryMachineReviewFindingsAudit({ deps, req, params }) {
   const findings = await deps.machineReviewFindingRepo.findManyForAudit({
     where,
     orderBy: [{ createdAt: "desc" }],
-    take: Math.min(Math.max(filters.limit || 200, 1), 1000),
+    take: filters.legacyLimit,
   });
 
-  const items = findings.map(mapAuditItem).filter((item) => matchesFilter(item, filters));
-  return { items };
+  const filtered = findings.map(mapAuditItem).filter((item) => matchesFilter(item, filters));
+  const total = filtered.length;
+  const offset = (filters.page - 1) * filters.pageSize;
+  const items = filtered.slice(offset, offset + filters.pageSize);
+
+  return {
+    items,
+    pageInfo: {
+      page: filters.page,
+      pageSize: filters.pageSize,
+      total,
+    },
+  };
 }
 
 export default queryMachineReviewFindingsAudit;

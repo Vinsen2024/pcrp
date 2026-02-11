@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { RuleStatusLegend } from './RuleStatusLegend'
+import { RulePublishChecklist } from './RulePublishChecklist'
+import { RULE_SCOPE_FIELD_OPTIONS, type RuleScopeFieldKey } from '../review-new/modules/ruleScopeFields'
 import {
   createRule,
   disableRule,
@@ -9,12 +11,14 @@ import {
   markRuleReady,
   publishRuleset,
   updateRule,
+  getActiveRuleset,
   type RuleView,
 } from '../../../api/machineReviewRules'
 
 const RULE_TRACK_OPTIONS = ['', 'ELEMENT_BASED', 'AUTHORITATIVE_METADATA'] as const
 const RULE_TYPE_OPTIONS = ['', 'TERM', 'ENTITY', 'THEME', 'MATRIX', 'LIST'] as const
 const LIST_TYPE_OPTIONS = ['', 'BLACKLIST', 'WHITELIST'] as const
+const CREATE_LIST_TYPE_OPTIONS = ['BLOCKLIST', 'ALLOWLIST'] as const
 
 function statusTagStyle(status: string) {
   if (status === 'ACTIVE') return { background: '#dcfce7', color: '#166534' }
@@ -38,7 +42,7 @@ function canDisable(rule: RuleView) {
 
 function hasPendingChange(rule: RuleView) {
   const status = String(rule.ruleStatus || 'ACTIVE').toUpperCase()
-  return Boolean(rule.hasUnpublishedChanges) || status === 'READY' || status === 'DISABLED'
+  return Boolean(rule.hasUnpublishedChanges) || status === 'READY' || (status === 'DISABLED' && rule.isInActiveRuleset === true)
 }
 
 function buildDraftCopyId(rule: RuleView) {
@@ -47,6 +51,7 @@ function buildDraftCopyId(rule: RuleView) {
 
 export function RuleListPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [items, setItems] = useState<RuleView[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -59,7 +64,7 @@ export function RuleListPage() {
 
   const [showCreate, setShowCreate] = useState(false)
   const [createStep, setCreateStep] = useState<1 | 2>(1)
-  const [newType, setNewType] = useState<'TERM' | 'MATRIX'>('TERM')
+  const [newType, setNewType] = useState<'TERM' | 'MATRIX' | 'LIST'>('TERM')
   const [newRuleId, setNewRuleId] = useState('')
   const [newCanonical, setNewCanonical] = useState('')
   const [newLanguage, setNewLanguage] = useState('ZH')
@@ -68,20 +73,34 @@ export function RuleListPage() {
   const [newContexts, setNewContexts] = useState('')
   const [newSlop, setNewSlop] = useState('30')
 
+  const [newListType, setNewListType] = useState<'BLOCKLIST' | 'ALLOWLIST'>('BLOCKLIST')
+  const [newMatchKey, setNewMatchKey] = useState('')
+  const [newScope, setNewScope] = useState<RuleScopeFieldKey[]>(['title'])
+  const [activeExecutionHash, setActiveExecutionHash] = useState<string | null>(null)
+  const [activeEffectiveAt, setActiveEffectiveAt] = useState<string | null>(null)
+
   const showListType = useMemo(() => ruleType === 'LIST' || ruleTrack === 'AUTHORITATIVE_METADATA', [ruleType, ruleTrack])
   const hasPendingChanges = useMemo(() => items.some((item) => hasPendingChange(item)), [items])
+  const readyCount = useMemo(() => items.filter((item) => String(item.ruleStatus || '').toUpperCase() === 'READY').length, [items])
+  const disabledOnlineCount = useMemo(
+    () => items.filter((item) => String(item.ruleStatus || '').toUpperCase() === 'DISABLED' && item.isInActiveRuleset === true).length,
+    [items],
+  )
+  const showManagementOnlyHint = message.includes('MANAGEMENT_ONLY')
 
   async function load() {
     setLoading(true)
     setError('')
     try {
-      const data = await getRules({
+      const [data, active] = await Promise.all([getRules({
         ruleTrack: ruleTrack || undefined,
         ruleType: ruleType || undefined,
         listType: showListType ? (listType || undefined) : undefined,
         q: q.trim() || undefined,
-      })
+      }), getActiveRuleset()])
       setItems(data)
+      setActiveExecutionHash(active.executionRulesetHash)
+      setActiveEffectiveAt(active.effectiveAt)
     } catch (err: any) {
       setError(err?.message || '加载失败')
     } finally {
@@ -93,6 +112,35 @@ export function RuleListPage() {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    if (params.get('create') !== '1') return
+
+    const prefillType = params.get('prefillType')
+    const prefillCanonical = params.get('prefillCanonical') || ''
+    const prefillLanguage = params.get('prefillLanguage') || 'ZH'
+
+    setShowCreate(true)
+    setCreateStep(2)
+    if (prefillType === 'TERM' || prefillType === 'MATRIX') {
+      setNewType(prefillType)
+    }
+    if (prefillCanonical) {
+      setNewCanonical(prefillCanonical)
+      setQ(prefillCanonical)
+      setMessage(`已为你预填创建 TERM 规则草稿：${prefillCanonical}`)
+    }
+    if (prefillLanguage) {
+      setNewLanguage(prefillLanguage)
+    }
+  }, [location.search])
+
+
+
+  function toggleScope(key: RuleScopeFieldKey) {
+    setNewScope((prev) => (prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]))
+  }
 
   function normalizeLines(text: string) {
     return text
@@ -106,6 +154,10 @@ export function RuleListPage() {
     try {
       setError('')
       setMessage('')
+      if (newScope.length === 0) {
+        setError('请至少选择一个过滤范围（scope）')
+        return
+      }
       if (newType === 'TERM') {
         await createRule({
           ruleId: newRuleId.trim() || undefined,
@@ -113,8 +165,9 @@ export function RuleListPage() {
           canonical: newCanonical.trim(),
           language: newLanguage,
           summary: newSummary.trim() || undefined,
+          scope: newScope,
         })
-      } else {
+      } else if (newType === 'MATRIX') {
         await createRule({
           ruleId: newRuleId.trim() || undefined,
           ruleType: 'MATRIX',
@@ -122,6 +175,16 @@ export function RuleListPage() {
           contexts: normalizeLines(newContexts),
           slop: Number.isFinite(Number(newSlop)) ? Number(newSlop) : null,
           summary: newSummary.trim() || undefined,
+          scope: newScope,
+        })
+      } else {
+        await createRule({
+          ruleId: newRuleId.trim() || undefined,
+          ruleType: 'LIST',
+          listType: newListType,
+          matchKey: newMatchKey.trim(),
+          summary: newSummary.trim() || undefined,
+          scope: newScope,
         })
       }
       setMessage('规则草稿已创建。提示：创建后仍需发布 ruleset 才会影响机审。')
@@ -152,8 +215,10 @@ export function RuleListPage() {
       }
       if (action === 'fastPublish') {
         const result = await fastPublishRule(rule.ruleId)
-        const shortHash = String(result.rulesetHash || '').slice(0, 8)
-        const tip = `快速发布成功：${shortHash} · ${result.effectiveAt}`
+        const managementHash = String(result.managementRulesetHash || result.rulesetHash || '').slice(0, 8)
+        const executionHash = String(result.executionRulesetHash || '').slice(0, 8)
+        const effect = result.publishEffect || 'NO_OP'
+        const tip = `快速发布成功：管理版本 ${managementHash || '—'} / 执行版本 ${executionHash || '—'} · ${effect} · ${result.effectiveAt}`
         setMessage(tip)
         dispatchToast(tip, 'success')
       }
@@ -196,7 +261,7 @@ export function RuleListPage() {
       await load()
     } catch (err: any) {
       setError(err?.message || '操作失败')
-      dispatchToast(err?.message || '操作失败', 'error')
+      dispatchToast(action === 'disable' ? '停用失败，请确认规则存在于当前执行版本或先创建草稿。' : (err?.message || '操作失败'), 'error')
     }
   }
 
@@ -205,10 +270,15 @@ export function RuleListPage() {
     try {
       setError('')
       const result = await publishRuleset({})
-      const shortHash = String(result.rulesetHash || '').slice(0, 8)
-      const tip = `规则集发布完成：${shortHash} · ${result.effectiveAt}`
+      const managementHash = String(result.managementRulesetHash || result.rulesetHash || '').slice(0, 8)
+      const executionHash = String(result.executionRulesetHash || '').slice(0, 8)
+      const effect = result.publishEffect || 'NO_OP'
+      const tip = `规则集发布完成：管理版本 ${managementHash || '—'} / 执行版本 ${executionHash || '—'} · ${effect} · ${result.effectiveAt}`
       setMessage(tip)
       dispatchToast(tip, 'success')
+      if (effect === 'MANAGEMENT_ONLY') {
+        dispatchToast('本次发布仅更新规则管理态，不会影响机审结果（执行规则未变）。', 'info')
+      }
       await load()
     } catch (err: any) {
       setError(err?.message || '发布失败')
@@ -225,7 +295,7 @@ export function RuleListPage() {
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button onClick={load}>刷新</button>
-          <button onClick={handlePublishRuleset} disabled={!hasPendingChanges} title={hasPendingChanges ? '发布待发布变更' : '暂无待发布变更'}>
+          <button id="publish-ruleset-btn" onClick={handlePublishRuleset} disabled={!hasPendingChanges} title={hasPendingChanges ? '发布待发布变更' : '暂无待发布变更'}>
             发布规则集
           </button>
           <button className="primary" onClick={() => setShowCreate((prev) => !prev)}>新增规则</button>
@@ -233,6 +303,21 @@ export function RuleListPage() {
       </div>
 
       <RuleStatusLegend />
+
+      <div className="card" style={{ marginBottom: 12, borderColor: '#dbeafe', background: '#f0f9ff' }}>
+        <div className="sectionTitle">执行版本</div>
+        <div className="small" style={{ marginTop: 6 }}>机审按此版本运行：{activeExecutionHash || '—'}</div>
+        <div className="small muted">effectiveAt: {activeEffectiveAt || '—'}</div>
+      </div>
+
+      <RulePublishChecklist
+        mode="list"
+        visible={hasPendingChanges}
+        hasPendingChanges={hasPendingChanges}
+        readyCount={readyCount}
+        disabledOnlineCount={disabledOnlineCount}
+        showManagementOnlyHint={showManagementOnlyHint}
+      />
 
       {!hasPendingChanges && <div className="small muted" style={{ marginBottom: 8 }}>暂无待发布变更</div>}
 
@@ -247,6 +332,7 @@ export function RuleListPage() {
               <select value={newType} onChange={(e) => setNewType(e.target.value as 'TERM' | 'MATRIX')}>
                 <option value="TERM">TERM</option>
                 <option value="MATRIX">MATRIX</option>
+                <option value="LIST">LIST</option>
               </select>
               <button className="primary" onClick={() => setCreateStep(2)}>下一步</button>
             </div>
@@ -257,21 +343,41 @@ export function RuleListPage() {
                 <input placeholder="ruleId（可选）" value={newRuleId} onChange={(e) => setNewRuleId(e.target.value)} style={{ minWidth: 220 }} />
                 <input placeholder="summary（可选）" value={newSummary} onChange={(e) => setNewSummary(e.target.value)} style={{ minWidth: 280 }} />
               </div>
-              {newType === 'TERM' ? (
+              {newType === 'TERM' && (
                 <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
-                  <input placeholder="canonical" value={newCanonical} onChange={(e) => setNewCanonical(e.target.value)} style={{ minWidth: 220 }} />
+                  <input placeholder="canonical（元素）" value={newCanonical} onChange={(e) => setNewCanonical(e.target.value)} style={{ minWidth: 220 }} />
                   <select value={newLanguage} onChange={(e) => setNewLanguage(e.target.value)}>
                     <option value="ZH">ZH</option>
                     <option value="EN">EN</option>
                   </select>
                 </div>
-              ) : (
+              )}
+              {newType === 'MATRIX' && (
                 <div style={{ marginTop: 8 }}>
-                  <textarea rows={3} placeholder="anchors，每行一个" value={newAnchors} onChange={(e) => setNewAnchors(e.target.value)} style={{ width: '100%' }} />
-                  <textarea rows={3} placeholder="contexts，每行一个" value={newContexts} onChange={(e) => setNewContexts(e.target.value)} style={{ width: '100%', marginTop: 8 }} />
+                  <textarea rows={3} placeholder="anchors，每行一个（元素）" value={newAnchors} onChange={(e) => setNewAnchors(e.target.value)} style={{ width: '100%' }} />
+                  <textarea rows={3} placeholder="contexts，每行一个（元素）" value={newContexts} onChange={(e) => setNewContexts(e.target.value)} style={{ width: '100%', marginTop: 8 }} />
                   <input placeholder="slop" value={newSlop} onChange={(e) => setNewSlop(e.target.value)} style={{ marginTop: 8 }} />
                 </div>
               )}
+              {newType === 'LIST' && (
+                <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
+                  <select value={newListType} onChange={(e) => setNewListType(e.target.value as 'BLOCKLIST' | 'ALLOWLIST')}>
+                    {CREATE_LIST_TYPE_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+                  </select>
+                  <input placeholder="matchKey（元素/关键词）" value={newMatchKey} onChange={(e) => setNewMatchKey(e.target.value)} style={{ minWidth: 260 }} />
+                </div>
+              )}
+              <div style={{ marginTop: 8 }}>
+                <div className="small muted" style={{ marginBottom: 6 }}>过滤范围（scope，至少一项）</div>
+                <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+                  {RULE_SCOPE_FIELD_OPTIONS.map((item) => (
+                    <label key={item.key} className="small" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <input type="checkbox" checked={newScope.includes(item.key)} onChange={() => toggleScope(item.key)} />
+                      {item.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
               <div className="row" style={{ marginTop: 8, gap: 8 }}>
                 <button onClick={() => setCreateStep(1)}>上一步</button>
                 <button className="primary" onClick={handleCreate}>创建草稿</button>

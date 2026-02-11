@@ -5,7 +5,7 @@ export async function createMachineReviewRule({ deps, req }) {
   if (!tenantId) return { status: 400, error: "tenantId is required" };
   const ruleType = normalizeRuleType(req?.body?.ruleType);
   if (!ruleType || !canMutateRuleType(ruleType)) {
-    return { status: 400, error: "only TERM/MATRIX rules can be created" };
+    return { status: 400, error: "only TERM/MATRIX/LIST rules can be created" };
   }
 
   const ruleTrack = normalizeRuleTrack(req?.body?.ruleTrack) || "ELEMENT_BASED";

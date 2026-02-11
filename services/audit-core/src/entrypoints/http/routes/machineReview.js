@@ -18,6 +18,8 @@ import { markMachineReviewRuleReady } from "../../../application/use-cases/machi
 import { disableMachineReviewRule } from "../../../application/use-cases/machineReview/disableMachineReviewRule.js";
 import { publishMachineReviewRuleFast } from "../../../application/use-cases/machineReview/publishMachineReviewRuleFast.js";
 import { publishMachineReviewRuleset } from "../../../application/use-cases/machineReview/publishMachineReviewRuleset.js";
+import { listElementRuleReferences, listRuleElementReferences } from "../../../application/use-cases/machineReview/ruleReferences.js";
+import { queryMachineReviewFindingsAudit } from "../../../application/use-cases/machineReview/queryMachineReviewFindingsAudit.js";
 
 const router = express.Router();
 
@@ -93,9 +95,34 @@ router.get("/rules", asyncHandler(async (req, res) => {
   return res.json(payload);
 }));
 
+
+router.get("/rulesets/active", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await listMachineReviewRules({ deps, req, query: {} });
+  const active = payload?.activeRuleset || {};
+  return res.json({
+    executionRulesetHash: active.executionRulesetHash || null,
+    effectiveAt: active.effectiveAt || null,
+  });
+}));
+
 router.get("/rules/:ruleId", asyncHandler(async (req, res) => {
   const deps = req.deps;
   const payload = await getMachineReviewRuleDetail({ deps, req });
+  if (payload?.error) return res.status(payload.status).json({ error: payload.error });
+  return res.json(payload);
+}));
+
+router.get("/elements/:elementId/references", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await listElementRuleReferences({ deps, req });
+  if (payload?.error) return res.status(payload.status).json({ error: payload.error });
+  return res.json(payload);
+}));
+
+router.get("/rules/:ruleId/references", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await listRuleElementReferences({ deps, req });
   if (payload?.error) return res.status(payload.status).json({ error: payload.error });
   return res.json(payload);
 }));
@@ -147,6 +174,12 @@ router.get("/findings", asyncHandler(async (req, res) => {
   const deps = req.deps;
   const payload = await listMachineReviewFindings({ deps, req });
   if (payload?.error) return res.status(payload.status).json({ error: payload.error });
+  return res.json(payload);
+}));
+
+router.get("/findings/audit", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await queryMachineReviewFindingsAudit({ deps, req });
   return res.json(payload);
 }));
 

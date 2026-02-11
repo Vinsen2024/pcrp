@@ -110,9 +110,15 @@ export function buildRuleEvidenceFromHit(hit) {
     const anchors = [];
     const contexts = [];
     highlights.forEach((item, index) => {
-      if (!item?.term) return;
-      if (index === 0) anchors.push(String(item.term));
-      else contexts.push(String(item.term));
+      const ref = toElementRefFromHitTerm({
+        elementKind: "TERM",
+        elementId: item?.elementId ?? item?.termId ?? null,
+        canonical: item?.term ?? item?.canonical ?? null,
+        language: item?.language ?? null,
+      });
+      if (!ref) return;
+      if (index === 0) anchors.push(ref);
+      else contexts.push(ref);
     });
     return {
       ruleId: ruleMeta.ruleId,
@@ -124,6 +130,10 @@ export function buildRuleEvidenceFromHit(hit) {
         anchors,
         contexts,
       },
+      legacyElements: {
+        anchors: anchors.map((item) => item.canonical),
+        contexts: contexts.map((item) => item.canonical),
+      },
       relation: "CO_OCCURRENCE",
       conditions: {
         slop: explain.slop ?? null,
@@ -134,13 +144,28 @@ export function buildRuleEvidenceFromHit(hit) {
   }
 
   if (["TERM", "ENTITY", "THEME", "COOC"].includes(ruleType)) {
+    const firstCanonical = firstNonEmpty(hit?.termMain, hit?.explain?.evidence?.entityId, hit?.explain?.evidence?.themeId);
+    const primaryRef = toElementRefFromHitTerm({
+      elementKind: ruleType === "COOC" ? "COOCCUR" : ruleType,
+      elementId: hit?.termId
+        ?? explain?.termId
+        ?? explain?.entityId
+        ?? explain?.evidence?.entityId
+        ?? explain?.themeId
+        ?? explain?.evidence?.themeId
+        ?? null,
+      canonical: firstCanonical,
+      language: explain?.evidence?.language ?? explain?.language ?? hit?.language ?? null,
+      fallbackId: ruleMeta?.ruleId ? String(ruleMeta.ruleId).split(":").slice(1).join(":") : null,
+    });
     return {
       ruleId: ruleMeta.ruleId,
       ruleType,
       ruleTrack: "ELEMENT_BASED",
       semantics: explain.ruleName ?? null,
       scope: normalizeScope(hit),
-      elements: [firstNonEmpty(hit?.termMain, hit?.explain?.evidence?.entityId, hit?.explain?.evidence?.themeId)].filter(Boolean),
+      elements: primaryRef ? [primaryRef] : [],
+      legacyElements: [firstCanonical].filter(Boolean),
       relation: "NONE",
       conditions: null,
     };
@@ -159,3 +184,4 @@ export function buildRuleEvidenceFromHit(hit) {
 }
 
 export default deriveRuleMetaFromHit;
+import { toElementRefFromHitTerm } from "./elementRef.js";

@@ -6,6 +6,7 @@ import { updateMachineReviewRule } from "../../src/application/use-cases/machine
 import { markMachineReviewRuleReady } from "../../src/application/use-cases/machineReview/markMachineReviewRuleReady.js";
 import { publishMachineReviewRuleFast } from "../../src/application/use-cases/machineReview/publishMachineReviewRuleFast.js";
 import { disableMachineReviewRule } from "../../src/application/use-cases/machineReview/disableMachineReviewRule.js";
+import { publishMachineReviewRuleset } from "../../src/application/use-cases/machineReview/publishMachineReviewRuleset.js";
 
 function createDraftRepoMock() {
   const store = new Map();
@@ -132,4 +133,60 @@ test("disabled rule remains in active set before publish marker and shows unpubl
   assert.equal(term.ruleStatus, "DISABLED");
   assert.equal(term.isInActiveRuleset, true);
   assert.equal(term.hasUnpublishedChanges, true);
+});
+
+test("publishMachineReviewRuleset returns MANAGEMENT_ONLY when drafts publish but execution hash unchanged", async () => {
+  const deps = createDeps();
+  const reqBase = { user: { tenantId: 1, tenantCode: "T1", id: 1 }, query: {}, body: {} };
+
+  await createMachineReviewRule({ deps, req: { ...reqBase, body: { ruleId: "term:new-1", ruleType: "TERM", canonical: "新增词" } } });
+  await markMachineReviewRuleReady({ deps, req: { ...reqBase, params: { ruleId: "term:new-1" } } });
+
+  const result = await publishMachineReviewRuleset({ deps, req: reqBase });
+  assert.equal(typeof result.managementRulesetHash, "string");
+  assert.equal(typeof result.executionRulesetHash, "string");
+  assert.equal(result.publishEffect, "MANAGEMENT_ONLY");
+});
+
+test("publishMachineReviewRuleset returns EXECUTION_CHANGED when execution hash changes during publish", async () => {
+  const state = { version: 1 };
+  const deps = {
+    sensitiveLibraryRepo: {
+      async findActivePublishedRelease() {
+        return {
+          configVersion: `v-rules-${state.version}`,
+          publishedAt: new Date("2026-02-11T00:00:00.000Z"),
+          terms: [{ id: 101, term: `炸药-${state.version}`, enabled: true }],
+          cooccurrences: [],
+          entities: [],
+          themes: [],
+          lists: { groups: [], items: [] },
+        };
+      },
+    },
+    userMatrixRepo: {
+      async listEnabledUserGroups() {
+        return [];
+      },
+    },
+    platformMatrixRepo: {
+      async findAssignmentWithPublish() { return null; },
+      async findActivePublish() { return null; },
+      async listEnabledGroupsWithAnchorsContextsRules() { return []; },
+    },
+    machineReviewRuleDraftRepo: {
+      async listByTenant() {
+        return [{ tenantId: 1, id: "term:101", ruleType: "TERM", ruleTrack: "ELEMENT_BASED", status: "READY", payloadJson: { canonical: "炸药" } }];
+      },
+      async markPublished() {
+        state.version = 2;
+        return { count: 1 };
+      },
+    },
+  };
+
+  const result = await publishMachineReviewRuleset({ deps, req: { user: { tenantId: 1, tenantCode: "T1" }, body: {} } });
+  assert.equal(typeof result.managementRulesetHash, "string");
+  assert.equal(typeof result.executionRulesetHash, "string");
+  assert.equal(result.publishEffect, "EXECUTION_CHANGED");
 });

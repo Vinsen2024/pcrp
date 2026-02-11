@@ -661,11 +661,37 @@ test("normalizationJson contains unified hit evidence structure", () => {
   assert.equal(normalization.hit.evidenceKind, "LEXICAL");
   assert.equal(normalization.hit.locator.span.start, 5);
   assert.equal(normalization.hit.matrixEvidence.relation, "CO_OCCURRENCE");
-  assert.deepEqual(normalization.hit.matrixEvidence.elements, { anchors: ["危险词"], contexts: ["步骤"] });
+  assert.deepEqual(normalization.hit.matrixEvidence.elements, {
+    anchors: [{ elementId: null, canonical: "危险词" }],
+    contexts: [{ elementId: null, canonical: "步骤" }],
+  });
   assert.equal(normalization.hit.ruleEvidence.ruleTrack, "ELEMENT_BASED");
   assert.equal(normalization.hit.ruleEvidence.relation, "CO_OCCURRENCE");
-  assert.deepEqual(normalization.hit.ruleEvidence.elements, { anchors: ["危险词"], contexts: ["步骤"] });
+  assert.deepEqual(normalization.hit.ruleEvidence.elements, {
+    anchors: [{ elementId: null, canonical: "危险词" }],
+    contexts: [{ elementId: null, canonical: "步骤" }],
+  });
   assert.equal(typeof normalization.hit.ruleEvidence.conditions, "object");
+});
+
+test("TERM hit ruleEvidence uses elementRef object shape", () => {
+  const normalization = buildNormalizationJsonFromHit({
+    type: "SINGLE",
+    termId: 101,
+    termMain: "炸药",
+    language: "ZH",
+    explain: {
+      ruleType: "TERM",
+      termId: 101,
+      evidence: { language: "ZH" },
+    },
+  });
+  assert.equal(Array.isArray(normalization.hit.ruleEvidence.elements), true);
+  assert.deepEqual(normalization.hit.ruleEvidence.elements[0], {
+    elementId: "TERM:101",
+    canonical: "炸药",
+    language: "ZH",
+  });
 });
 
 test("list semantics stay authoritative while detector behavior remains unchanged", () => {

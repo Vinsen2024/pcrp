@@ -11,6 +11,9 @@ export async function publishMachineReviewRuleFast({ deps, req }) {
   return {
     ok: true,
     item: readyResult.item,
+    executionRulesetHash: publishResult.executionRulesetHash,
+    managementRulesetHash: publishResult.managementRulesetHash,
+    publishEffect: publishResult.publishEffect,
     rulesetHash: publishResult.rulesetHash,
     effectiveAt: publishResult.effectiveAt,
     publishResult: publishResult.publishResult,

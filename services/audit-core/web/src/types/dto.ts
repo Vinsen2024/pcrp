@@ -221,6 +221,9 @@ export type SensitiveLibraryTermItem = {
   reasonCode?: string | null
   level: SensitiveLevel
   enabled: boolean
+  aliases?: string[]
+  variants?: string[]
+  synonyms?: string[]
   createdAt: string
   updatedAt: string
 }
@@ -233,6 +236,9 @@ export type SensitiveLibraryCooccurrenceItem = {
   slop: number
   level: SensitiveLevel
   enabled: boolean
+  aliases?: string[]
+  variants?: string[]
+  synonyms?: string[]
   createdAt: string
   updatedAt: string
 }
@@ -249,6 +255,9 @@ export type SensitiveEntityItem = {
   reasonCode?: string | null
   level: SensitiveLevel
   enabled: boolean
+  aliases?: string[]
+  variants?: string[]
+  synonyms?: string[]
   createdBy?: number | null
   createdAt: string
   updatedAt: string
@@ -264,6 +273,9 @@ export type SensitiveThemeItem = {
   reasonCode?: string | null
   level: SensitiveLevel
   enabled: boolean
+  aliases?: string[]
+  variants?: string[]
+  synonyms?: string[]
   createdBy?: number | null
   createdAt: string
   updatedAt: string
@@ -366,6 +378,9 @@ export type SensitiveListItem = {
   matchValue: string
   reason?: string | null
   enabled: boolean
+  aliases?: string[]
+  variants?: string[]
+  synonyms?: string[]
   createdAt: string
   updatedAt: string
 }

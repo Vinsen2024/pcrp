@@ -5,6 +5,7 @@ import type { Paged, SensitiveLevel, SensitiveLibraryReleaseItem, SensitiveLibra
 import { SensitiveCooccurrencePage } from './SensitiveCooccurrencePage'
 import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
 import { ElementCapabilityBanner } from './ElementCapabilityBanner'
+import { ElementRuleReferencesCard } from './ElementRuleReferencesCard'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 const LANGUAGE_OPTIONS = [
@@ -18,6 +19,9 @@ const emptyForm = {
   reasonCode: '',
   level: 'MEDIUM' as SensitiveLevel,
   enabled: true,
+  aliasesText: '',
+  variantsText: '',
+  synonymsText: '',
 }
 
 type TermsResponse = Paged<SensitiveLibraryTermItem> & { ok: true }
@@ -101,6 +105,9 @@ function TermsPanel() {
       reasonCode: item.reasonCode || '',
       level: item.level,
       enabled: item.enabled,
+      aliasesText: Array.isArray((item as any).aliases) ? (item as any).aliases.join('\n') : '',
+      variantsText: Array.isArray((item as any).variants) ? (item as any).variants.join('\n') : '',
+      synonymsText: Array.isArray((item as any).synonyms) ? (item as any).synonyms.join('\n') : '',
     })
     setOk('')
     setErr('')
@@ -119,6 +126,9 @@ function TermsPanel() {
       reasonCode: form.reasonCode || null,
       level: form.level,
       enabled: form.enabled,
+      aliasesText: form.aliasesText,
+      variantsText: form.variantsText,
+      synonymsText: form.synonymsText,
     }
     if (!payload.term) {
       setErr('请填写 term')
@@ -271,10 +281,15 @@ function TermsPanel() {
             />
             <span>启用</span>
           </label>
+          <textarea placeholder="aliases（每行一个）" value={form.aliasesText} onChange={(e) => setForm((prev) => ({ ...prev, aliasesText: e.target.value }))} rows={2} style={{ minWidth: 220 }} />
+          <textarea placeholder="variants（每行一个）" value={form.variantsText} onChange={(e) => setForm((prev) => ({ ...prev, variantsText: e.target.value }))} rows={2} style={{ minWidth: 220 }} />
+          <textarea placeholder="synonyms（每行一个）" value={form.synonymsText} onChange={(e) => setForm((prev) => ({ ...prev, synonymsText: e.target.value }))} rows={2} style={{ minWidth: 220 }} />
           <button className="primary" disabled={saving} onClick={save}>{saving ? '保存中…' : editingId ? '更新' : '新增'}</button>
           {editingId && <button onClick={resetForm}>取消编辑</button>}
         </div>
       </div>
+
+      <ElementRuleReferencesCard elementId={editingId ? `TERM:${editingId}` : null} />
 
       <div className="card">
         <div className="sectionTitle">要素列表</div>

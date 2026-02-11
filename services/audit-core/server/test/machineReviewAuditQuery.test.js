@@ -151,7 +151,41 @@ test("queryMachineReviewFindingsAudit returns MATRIX ruleEvidence for ELEMENT_BA
   assert.equal(result.items.length, 1);
   assert.equal(result.items[0].ruleEvidence.ruleTrack, "ELEMENT_BASED");
   assert.equal(result.items[0].ruleEvidence.relation, "CO_OCCURRENCE");
-  assert.deepEqual(result.items[0].ruleEvidence.elements, { anchors: ["危险词"], contexts: ["步骤"] });
+  assert.deepEqual(result.items[0].ruleEvidence.elements, {
+    anchors: [{ elementId: null, canonical: "危险词" }],
+    contexts: [{ elementId: null, canonical: "步骤" }],
+  });
+});
+
+test("queryMachineReviewFindingsAudit adapts legacy string[] elements into elementRef[]", async () => {
+  const deps = {
+    machineReviewFindingRepo: {
+      async findManyForAudit() {
+        return [
+          createBaseFinding({
+            id: 51,
+            ruleId: "term:legacy",
+            ruleType: "TERM",
+            normalizationJson: {
+              hit: {
+                ruleEvidence: {
+                  ruleId: "term:legacy",
+                  ruleType: "TERM",
+                  ruleTrack: "ELEMENT_BASED",
+                  elements: ["旧词"],
+                  relation: "NONE",
+                },
+              },
+            },
+          }),
+        ];
+      },
+    },
+  };
+
+  const result = await queryMachineReviewFindingsAudit({ deps, params: { ruleType: "TERM" } });
+  assert.equal(result.items.length, 1);
+  assert.deepEqual(result.items[0].ruleEvidence.elements, [{ elementId: null, canonical: "旧词" }]);
 });
 
 test("queryMachineReviewFindingsAudit handles historical findings without hit gracefully", async () => {

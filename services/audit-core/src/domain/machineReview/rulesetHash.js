@@ -41,7 +41,7 @@ function extractMatrixRules(matrixRules) {
   };
 }
 
-export function computeRulesetHash({ sensitiveSnapshot, matrixRules }) {
+export function computeExecutionRulesetHash({ sensitiveSnapshot, matrixRules }) {
   const payload = canonicalize({
     sensitive: extractSensitiveSnapshot(sensitiveSnapshot),
     matrix: extractMatrixRules(matrixRules),
@@ -49,4 +49,9 @@ export function computeRulesetHash({ sensitiveSnapshot, matrixRules }) {
   return crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex");
 }
 
-export default computeRulesetHash;
+// Backward-compatible alias.
+export function computeRulesetHash({ sensitiveSnapshot, matrixRules }) {
+  return computeExecutionRulesetHash({ sensitiveSnapshot, matrixRules });
+}
+
+export default computeExecutionRulesetHash;

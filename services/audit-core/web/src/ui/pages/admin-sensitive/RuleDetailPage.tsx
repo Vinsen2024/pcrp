@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { RuleStatusLegend } from './RuleStatusLegend'
+import { RulePublishChecklist } from './RulePublishChecklist'
 import {
   createRule,
   disableRule,
@@ -10,6 +11,7 @@ import {
   type RuleView,
   updateRule,
 } from '../../../api/machineReviewRules'
+import { getRuleElementReferences, type RuleElementReference } from '../../../api/machineReviewReferences'
 
 function pretty(value: unknown) {
   try {
@@ -63,6 +65,7 @@ export function RuleDetailPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [references, setReferences] = useState<RuleElementReference[]>([])
 
   const [termCanonical, setTermCanonical] = useState('')
   const [termLanguage, setTermLanguage] = useState('ZH')
@@ -78,6 +81,8 @@ export function RuleDetailPage() {
     try {
       const data = await getRuleDetail(decodedRuleId)
       setItem(data)
+      const refs = await getRuleElementReferences(decodedRuleId, 1, 50)
+      setReferences(refs.items)
       setSummary(data.summary || '')
 
       const evidence = asRecord(data.ruleEvidence)
@@ -192,10 +197,15 @@ export function RuleDetailPage() {
     setError('')
     try {
       const result = await fastPublishRule(item.ruleId)
-      const shortHash = String(result.rulesetHash || '').slice(0, 8)
-      const tip = `快速发布成功：${shortHash} · ${result.effectiveAt}`
+      const managementHash = String(result.managementRulesetHash || result.rulesetHash || '').slice(0, 8)
+      const executionHash = String(result.executionRulesetHash || '').slice(0, 8)
+      const effect = result.publishEffect || 'NO_OP'
+      const tip = `快速发布成功：管理版本 ${managementHash || '—'} / 执行版本 ${executionHash || '—'} · ${effect} · ${result.effectiveAt}`
       setMessage(tip)
       dispatchToast(tip, 'success')
+      if (effect === 'MANAGEMENT_ONLY') {
+        dispatchToast('本次发布仅更新规则管理态，不会影响机审结果（执行规则未变）。', 'info')
+      }
       await loadDetail()
     } catch (err: any) {
       setError(err?.message || '快速发布失败')
@@ -215,7 +225,7 @@ export function RuleDetailPage() {
       await loadDetail()
     } catch (err: any) {
       setError(err?.message || '停用失败')
-      dispatchToast(err?.message || '停用失败', 'error')
+      dispatchToast('停用失败，请确认规则存在于当前执行版本或先创建草稿。', 'error')
     } finally {
       setSaving(false)
     }
@@ -286,6 +296,16 @@ export function RuleDetailPage() {
 
       <RuleStatusLegend />
 
+      <RulePublishChecklist
+        mode="detail"
+        visible={Boolean(item && (['DRAFT', 'READY', 'DISABLED'].includes(String(item.ruleStatus || '').toUpperCase()) || item.hasUnpublishedChanges))}
+        hasPendingChanges={Boolean(item?.hasUnpublishedChanges) || ['READY', 'DISABLED'].includes(String(item?.ruleStatus || '').toUpperCase())}
+        status={item?.ruleStatus}
+        isInActiveRuleset={Boolean(item?.isInActiveRuleset)}
+        hasUnpublishedChanges={Boolean(item?.hasUnpublishedChanges)}
+        showManagementOnlyHint={message.includes('MANAGEMENT_ONLY')}
+      />
+
       {message && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{message}</div>}
       <div className="card" style={{ marginBottom: 12, borderColor: '#fde68a', background: '#fffbeb' }}>
         <div className="sectionTitle">规则职责说明</div>
@@ -323,8 +343,55 @@ export function RuleDetailPage() {
             )}
           </div>
 
+          <div className="card" id="references">
+            <div className="sectionTitle">引用的元素（只读）</div>
+            {item.ruleType === 'LIST' && <div className="small" style={{ marginTop: 8 }}>LIST 不走元素引用，请使用上方“清单管理入口”。</div>}
+            {item.ruleType !== 'LIST' && references.length === 0 && <div className="small" style={{ marginTop: 8 }}>该规则当前未引用元素。</div>}
+            {item.ruleType !== 'LIST' && references.length > 0 && (
+              <table style={{ marginTop: 10 }}>
+                <thead>
+                  <tr>
+                    <th>element</th>
+                    <th style={{ width: 150 }}>kind/role</th>
+                    <th style={{ width: 220 }}>属性</th>
+                    <th style={{ width: 180 }}>跳转</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {references.map((ref) => {
+                    const kind = String(ref.elementKind || '').toUpperCase()
+                    const target = kind === 'TERM'
+                      ? '/app/admin/sensitive/terms?tab=terms'
+                      : kind === 'ENTITY'
+                        ? '/app/admin/sensitive/entities'
+                        : kind === 'THEME'
+                          ? '/app/admin/sensitive/themes'
+                          : '/app/admin/sensitive/terms?tab=cooccurrence'
+                    return (
+                      <tr key={`${ref.elementId}-${ref.role}`}>
+                        <td>
+                          <div style={{ fontWeight: 700 }}>{ref.canonical || ref.elementId}</div>
+                          <div className="small muted">{ref.elementId}</div>
+                        </td>
+                        <td>
+                          <span className="badge">{kind || 'UNKNOWN'}</span>
+                          <span className="badge" style={{ marginLeft: 6 }}>{ref.role}</span>
+                        </td>
+                        <td>
+                          <div className="small">language: {ref.language || '—'}</div>
+                          <div className="small">aliases: {ref.aliasesCount == null ? '—' : String(ref.aliasesCount)}</div>
+                        </td>
+                        <td><Link to={target}>查看元素库</Link></td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+
           {(item.ruleType === 'TERM' || item.ruleType === 'MATRIX') && (
-            <div className="card">
+            <div className="card" id="rule-operation-area">
               <div className="sectionTitle">规则定义（结构化编辑）</div>
               <div className="small muted" style={{ marginTop: 6 }}>编辑仅保存为草稿，不影响线上；需设为待发布并发布规则集/快速发布后生效。</div>
               <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>

@@ -25,6 +25,7 @@ import type { RedactRow } from '../review/types'
 import { parsePages } from '../../../utils/parsePages'
 import { type MachineReviewStatusFilter } from './modules/riskProfile'
 import { ASSESSMENT_SCAN_FIELDS } from './modules/assessmentScanFields'
+import { META_FIELD_KEYS } from './modules/ruleScopeFields'
 import { HighlightedText, type HighlightRange } from './modules/hit/HighlightedText'
 import { MetaPickHint } from './modules/metadata/MetaPickHint'
 import { MetaPickMode, type MetaPickSelection } from './modules/metadata/MetaPickMode'
@@ -1701,31 +1702,7 @@ function buildActionDetails(form: DecisionFormState) {
   return Object.keys(actionDetails).length > 0 ? actionDetails : null
 }
 
-const META_FIELD_KEYS: Record<string, string> = {
-  书名: 'title',
-  作者: 'author',
-  编者: 'editor',
-  译者: 'translator',
-  出版社: 'publisher',
-  出版时间: 'publishDate',
-  语种: 'language',
-  '出版国别/地区': 'publishCountry',
-  分类: 'category',
-  主题词: 'subject',
-  '目标读者/年龄段': 'audience',
-  ISBN: 'isbn',
-  内容简介: 'summary',
-  作者简介: 'authorIntro',
-  '目录/摘要': 'catalog',
-  其他: 'otherIntro',
-  版本信息: 'versionInfo',
-  装帧: 'binding',
-  版次: 'edition',
-  页数: 'pages',
-  尺寸: 'size',
-  重量: 'weight',
-  定价: 'price',
-}
+
 
 type LeadCardProps = {
   item: LeadCardItem
@@ -2480,6 +2457,7 @@ export function NewReviewPage() {
   const [metaPickPostSubmitOpen, setMetaPickPostSubmitOpen] = useState(false)
   const [metaPickCreateRuleDraft, setMetaPickCreateRuleDraft] = useState(false)
   const [metaPickCreatedTerm, setMetaPickCreatedTerm] = useState('')
+  const [metaPickCreatedRuleId, setMetaPickCreatedRuleId] = useState('')
   const [metaPickLanguageMode, setMetaPickLanguageMode] = useState<MetaPickLanguageMode>('AUTO')
   const [metaPickDetectedLanguage, setMetaPickDetectedLanguage] = useState<'zh' | 'en' | 'unknown'>('unknown')
   const [pendingElementType, setPendingElementType] = useState<PendingElementType>('TERM')
@@ -3868,6 +3846,7 @@ export function NewReviewPage() {
       await postPendingElement(metaPickRiskFactId, pendingPayload.payload, pendingElementType, frozenBinding)
       dispatchToast('元素草稿已入库；不会立即影响机审，请在规则库发布后生效。', 'success')
       setMetaPickCreatedTerm(pendingElementType === 'TERM' ? pendingTermForm.term.trim() : (metadataSelectionDraft?.selectionText || ''))
+      setMetaPickCreatedRuleId('')
       setMetaPickCreateRuleDraft(false)
       setMetaPickPostSubmitOpen(true)
       setMetaPickPendingAfterEvidence(null)
@@ -3890,7 +3869,14 @@ export function NewReviewPage() {
   ])
 
 
-  const handleGoRulesAfterPending = useCallback(async () => {
+  const handleCreateOrViewRuleDraftAfterPending = useCallback(async () => {
+    const existingRuleId = metaPickCreatedRuleId.trim()
+    if (existingRuleId) {
+      navigate(`/app/admin/sensitive/rules/${encodeURIComponent(existingRuleId)}`)
+      setMetaPickPostSubmitOpen(false)
+      return
+    }
+
     const term = metaPickCreatedTerm.trim()
     if (metaPickCreateRuleDraft && term) {
       try {
@@ -3902,6 +3888,7 @@ export function NewReviewPage() {
         })
         const createdRuleId = String((resp as any)?.ruleId || '').trim()
         if (createdRuleId) {
+          setMetaPickCreatedRuleId(createdRuleId)
           navigate(`/app/admin/sensitive/rules/${encodeURIComponent(createdRuleId)}`)
           setMetaPickPostSubmitOpen(false)
           return
@@ -3910,9 +3897,21 @@ export function NewReviewPage() {
         dispatchToast(error instanceof Error ? error.message : '创建 TERM 规则草稿失败', 'error')
       }
     }
+    const params = new URLSearchParams({
+      create: '1',
+      prefillType: 'TERM',
+      prefillCanonical: term,
+      prefillLanguage: pendingTermForm.language || 'ZH',
+    })
+    navigate(`/app/admin/sensitive/rules?${params.toString()}`)
+    setMetaPickPostSubmitOpen(false)
+  }, [metaPickCreateRuleDraft, metaPickCreatedRuleId, metaPickCreatedTerm, navigate, pendingTermForm.language])
+
+  const handleSearchRulesAfterPending = useCallback(() => {
+    const term = metaPickCreatedTerm.trim()
     navigate(`/app/admin/sensitive/rules?q=${encodeURIComponent(term)}`)
     setMetaPickPostSubmitOpen(false)
-  }, [metaPickCreateRuleDraft, metaPickCreatedTerm, navigate, pendingTermForm.language])
+  }, [metaPickCreatedTerm, navigate])
 
   const handleAddManualRisk = useCallback(async () => {
     if (!bookId || !Number.isFinite(taskId)) return
@@ -5422,6 +5421,9 @@ export function NewReviewPage() {
                           <Link to={`/app/admin/sensitive/rules/${encodeURIComponent(ruleId)}`} style={{ marginLeft: 4 }}>
                             {ruleId}
                           </Link>
+                          <Link to={`/app/admin/sensitive/rules/${encodeURIComponent(ruleId)}#references`} style={{ marginLeft: 12 }}>
+                            查看引用元素
+                          </Link>
                         </div>
                       </div>
                     )}
@@ -5506,6 +5508,7 @@ export function NewReviewPage() {
             </div>
             <div className="modal-body">
               <div className="small">该操作不会立即影响机审。下一步请在过滤规则库中创建/调整规则并发布规则集。</div>
+              <div className="small" style={{ marginTop: 6 }}>加入元素只是让系统“能识别”这个词；要影响机审，需要创建规则并发布规则集。</div>
               {metaPickCreatedTerm && (
                 <label className="row" style={{ marginTop: 10, gap: 6 }}>
                   <input
@@ -5517,7 +5520,10 @@ export function NewReviewPage() {
                 </label>
               )}
               <div className="row" style={{ marginTop: 12, gap: 8, justifyContent: 'flex-end' }}>
-                <button className="btn btn-primary" type="button" onClick={handleGoRulesAfterPending}>去创建过滤规则</button>
+                <button className="btn btn-primary" type="button" onClick={handleCreateOrViewRuleDraftAfterPending}>
+                  {metaPickCreatedRuleId ? '查看规则草稿' : '创建 TERM 规则草稿（推荐）'}
+                </button>
+                <button className="btn btn-ghost" type="button" onClick={handleSearchRulesAfterPending}>去规则库搜索</button>
                 <button className="btn btn-ghost" type="button" onClick={() => setMetaPickPostSubmitOpen(false)}>知道了</button>
               </div>
             </div>

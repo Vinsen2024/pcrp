@@ -1,4 +1,5 @@
 import { toInt } from "../../../shared/http/params.js";
+import { normalizeLegacyElementRefs } from "../../../domain/machineReview/elementRef.js";
 
 function asObject(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
@@ -64,8 +65,11 @@ function buildExplainContextFromHit(hit) {
 
   const matrixEvidence = asObject(hit?.matrixEvidence);
   if (matrixEvidence) {
+    const matrixElements = asObject(matrixEvidence.elements);
+    const anchors = normalizeLegacyElementRefs(matrixElements?.anchors, "TERM");
+    const contexts = normalizeLegacyElementRefs(matrixElements?.contexts, "TERM");
     return JSON.stringify({
-      elements: matrixEvidence.elements ?? { anchors: [], contexts: [] },
+      elements: { anchors, contexts },
       relation: matrixEvidence.relation ?? null,
       conditions: matrixEvidence.conditions ?? null,
       ruleEvidence,
