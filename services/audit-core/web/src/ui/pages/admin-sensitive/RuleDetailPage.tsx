@@ -4,8 +4,8 @@ import { RuleStatusLegend } from './RuleStatusLegend'
 import { RulePublishChecklist } from './RulePublishChecklist'
 import {
   createRule,
+  deleteRule,
   disableRule,
-  fastPublishRule,
   getRuleDetail,
   markRuleReady,
   type RuleView,
@@ -55,6 +55,18 @@ function canDisable(item: RuleView | null) {
 
 function copyDraftId(ruleId: string) {
   return `${ruleId}:draft-copy:${Date.now()}`
+}
+
+function displayStatus(status: string) {
+  if (status === 'READY') return '待发布'
+  if (status === 'DISABLED') return '已暂停'
+  return '已发布'
+}
+
+function canDeleteRule(item: RuleView | null) {
+  if (!item) return false
+  const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
+  return ['DRAFT', 'READY'].includes(status) && !item.isInActiveRuleset && !item.lastPublishedAt
 }
 
 export function RuleDetailPage() {
@@ -191,30 +203,6 @@ export function RuleDetailPage() {
     }
   }
 
-  async function handleFastPublish() {
-    if (!item) return
-    setSaving(true)
-    setError('')
-    try {
-      const result = await fastPublishRule(item.ruleId)
-      const managementHash = String(result.managementRulesetHash || result.rulesetHash || '').slice(0, 8)
-      const executionHash = String(result.executionRulesetHash || '').slice(0, 8)
-      const effect = result.publishEffect || 'NO_OP'
-      const tip = `快速发布成功：管理版本 ${managementHash || '—'} / 执行版本 ${executionHash || '—'} · ${effect} · ${result.effectiveAt}`
-      setMessage(tip)
-      dispatchToast(tip, 'success')
-      if (effect === 'MANAGEMENT_ONLY') {
-        dispatchToast('本次发布仅更新规则管理态，不会影响机审结果（执行规则未变）。', 'info')
-      }
-      await loadDetail()
-    } catch (err: any) {
-      setError(err?.message || '快速发布失败')
-      dispatchToast(err?.message || '快速发布失败', 'error')
-    } finally {
-      setSaving(false)
-    }
-  }
-
   async function handleDisable() {
     if (!item) return
     setSaving(true)
@@ -280,6 +268,22 @@ export function RuleDetailPage() {
     }
   }
 
+  async function handleDelete() {
+    if (!item || !canDeleteRule(item)) return
+    setSaving(true)
+    setError('')
+    try {
+      await deleteRule(item.ruleId)
+      setMessage(`已删除规则 ${item.ruleId}。`)
+      dispatchToast('规则已删除', 'success')
+    } catch (err: any) {
+      setError(err?.message || '删除失败')
+      dispatchToast(err?.message || '删除失败', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const status = String(item?.ruleStatus || 'ACTIVE').toUpperCase()
 
   return (
@@ -287,7 +291,7 @@ export function RuleDetailPage() {
       <div className="pageHeader">
         <div>
           <div className="title">过滤规则详情</div>
-          <div className="small">只读展示规则判定逻辑，不提供元素编辑能力。规则修改需发布 ruleset 后才会进入生效集。</div>
+          <div className="small">发布中的规则，修改/暂停/删除需发布新版本后才会影响机审。</div>
         </div>
         <Link to="/app/admin/sensitive/rules">
           <button>返回列表</button>
@@ -320,11 +324,14 @@ export function RuleDetailPage() {
       {item && (
         <>
           <div className="card">
-            <div className="sectionTitle">基础信息（双状态）</div>
-            <div className="small" style={{ marginTop: 8 }}>ruleId: {item.ruleId}</div>
-            <div className="small">ruleType: {item.ruleType}</div>
-            <div className="small">ruleTrack: {item.ruleTrack}</div>
-            <div className="small">草稿状态: <span className="tag" style={statusTagStyle(status)}>{status}</span></div>
+            <div className="sectionTitle">基础信息</div>
+            <div className="small" style={{ marginTop: 8 }}>规则名：{item.ruleName || item.summary || item.ruleId}</div>
+            <div className="small">规则类型：{item.ruleType}</div>
+            <div className="small">匹配方式：{item.matchMode || '—'}</div>
+            <div className="small">过滤范围：{Array.isArray(item.scope) && item.scope.length > 0 ? item.scope.join('、') : '—'}</div>
+            <div className="small">状态：<span className="tag" style={statusTagStyle(status)}>{displayStatus(status)}</span></div>
+            <div className="small muted">ruleId: {item.ruleId}</div>
+            <div className="small muted">ruleTrack: {item.ruleTrack}</div>
             <div className="small">线上生效: {item.isInActiveRuleset ? '是' : '否'}</div>
             <div className="small">未发布变更: {item.hasUnpublishedChanges ? '是' : '否'}</div>
             {status === 'DISABLED' && item.isInActiveRuleset && (
@@ -393,7 +400,7 @@ export function RuleDetailPage() {
           {(item.ruleType === 'TERM' || item.ruleType === 'MATRIX') && (
             <div className="card" id="rule-operation-area">
               <div className="sectionTitle">规则定义（结构化编辑）</div>
-              <div className="small muted" style={{ marginTop: 6 }}>编辑仅保存为草稿，不影响线上；需设为待发布并发布规则集/快速发布后生效。</div>
+              <div className="small muted" style={{ marginTop: 6 }}>编辑仅保存为草稿，不影响线上；需点击“去发布”并统一发布规则集后生效。</div>
               <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
                 <input placeholder="summary" value={summary} onChange={(e) => setSummary(e.target.value)} style={{ minWidth: 320 }} disabled={!canEdit(item)} />
               </div>
@@ -420,8 +427,7 @@ export function RuleDetailPage() {
                 {canEdit(item) && (
                   <>
                     <button onClick={handleSaveDraft} disabled={saving}>保存草稿</button>
-                    <button onClick={handleReady} disabled={saving}>设为待发布</button>
-                    <button onClick={handleFastPublish} disabled={saving}>快速发布</button>
+                    <button onClick={handleReady} disabled={saving}>去发布</button>
                   </>
                 )}
                 {status === 'ACTIVE' && (
@@ -435,6 +441,9 @@ export function RuleDetailPage() {
                     <button onClick={handleRestoreDraft} disabled={saving}>恢复为 DRAFT</button>
                     <button onClick={handleCopyDraft} disabled={saving}>复制为草稿</button>
                   </>
+                )}
+                {canDeleteRule(item) && (
+                  <button onClick={handleDelete} disabled={saving}>删除</button>
                 )}
               </div>
             </div>

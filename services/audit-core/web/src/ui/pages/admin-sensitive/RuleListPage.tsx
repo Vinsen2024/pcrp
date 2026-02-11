@@ -8,12 +8,10 @@ import {
   disableRule,
   deleteRule,
   ensureTermElement,
-  fastPublishRule,
   getRules,
   markRuleReady,
   publishRuleset,
   suggestTermElements,
-  updateRule,
   getActiveRuleset,
   type TermElementCandidate,
   type RuleView,
@@ -50,8 +48,16 @@ function hasPendingChange(rule: RuleView) {
   return Boolean(rule.hasUnpublishedChanges) || status === 'READY' || (status === 'DISABLED' && rule.isInActiveRuleset === true)
 }
 
-function buildDraftCopyId(rule: RuleView) {
-  return `${rule.ruleId}:draft-copy:${Date.now()}`
+function displayRuleStatus(rule: RuleView) {
+  const status = String(rule.ruleStatus || 'ACTIVE').toUpperCase()
+  if (status === 'READY') return '待发布'
+  if (status === 'DISABLED') return '已暂停'
+  return '运行中'
+}
+
+function canDeleteRule(rule: RuleView) {
+  const status = String(rule.ruleStatus || 'ACTIVE').toUpperCase()
+  return ['DRAFT', 'READY'].includes(status) && !rule.isInActiveRuleset && !rule.lastPublishedAt
 }
 
 export function RuleListPage() {
@@ -90,6 +96,7 @@ export function RuleListPage() {
   const [newScope, setNewScope] = useState<RuleScopeFieldKey[]>(['title'])
   const [activeExecutionHash, setActiveExecutionHash] = useState<string | null>(null)
   const [activeEffectiveAt, setActiveEffectiveAt] = useState<string | null>(null)
+  const [showTesterOverlay, setShowTesterOverlay] = useState(false)
 
   const showListType = useMemo(() => ruleType === 'LIST' || ruleTrack === 'AUTHORITATIVE_METADATA', [ruleType, ruleTrack])
   const hasPendingChanges = useMemo(() => items.some((item) => hasPendingChange(item)), [items])
@@ -209,7 +216,7 @@ export function RuleListPage() {
       if (newType === 'TERM') {
         const ensured = await ensureTermElement({
           term: newCanonical.trim(),
-          language: newLanguage,
+          language: newLanguage || undefined,
           dimension: newDimension,
           reasonCode: newReasonCode || null,
           level: newLevel,
@@ -219,7 +226,7 @@ export function RuleListPage() {
           ruleType: 'TERM',
           canonical: newCanonical.trim(),
           elementId: ensured.item.elementId,
-          language: newLanguage,
+          language: newLanguage || undefined,
           summary: newSummary.trim() || undefined,
           scope: newScope,
         })
@@ -263,7 +270,7 @@ export function RuleListPage() {
     }
   }
 
-  async function handleAction(action: 'ready' | 'disable' | 'fastPublish' | 'copyDraft' | 'restoreDraft' | 'deleteDraft', rule: RuleView) {
+  async function handleAction(action: 'ready' | 'disable' | 'deleteDraft', rule: RuleView) {
     try {
       setError('')
       setMessage('')
@@ -274,51 +281,6 @@ export function RuleListPage() {
       if (action === 'disable') {
         await disableRule(rule.ruleId)
         setMessage(`已停用 ${rule.ruleId}（DISABLED，需发布规则集后才会从线上移除）。`)
-      }
-      if (action === 'fastPublish') {
-        const result = await fastPublishRule(rule.ruleId)
-        const managementHash = String(result.managementRulesetHash || result.rulesetHash || '').slice(0, 8)
-        const executionHash = String(result.executionRulesetHash || '').slice(0, 8)
-        const effect = result.publishEffect || 'NO_OP'
-        const tip = `快速发布成功：管理版本 ${managementHash || '—'} / 执行版本 ${executionHash || '—'} · ${effect} · ${result.effectiveAt}`
-        setMessage(tip)
-        dispatchToast(tip, 'success')
-      }
-      if (action === 'copyDraft') {
-        if (rule.ruleType === 'TERM') {
-          const elements = Array.isArray((rule.ruleEvidence as any)?.elements) ? (rule.ruleEvidence as any).elements : []
-          const first = elements[0] || {}
-          await createRule({
-            ruleId: buildDraftCopyId(rule),
-            ruleType: 'TERM',
-            canonical: String(first.canonical || rule.summary || '').trim(),
-            language: String(first.language || 'ZH'),
-            summary: `${rule.summary}（草稿副本）`,
-          })
-        }
-        if (rule.ruleType === 'MATRIX') {
-          const elements = ((rule.ruleEvidence as any)?.elements || {}) as any
-          const anchors = Array.isArray(elements.anchors) ? elements.anchors : []
-          const contexts = Array.isArray(elements.contexts) ? elements.contexts : []
-          const conditions = ((rule.ruleEvidence as any)?.conditions || {}) as any
-          await createRule({
-            ruleId: buildDraftCopyId(rule),
-            ruleType: 'MATRIX',
-            anchors,
-            contexts,
-            slop: Number.isFinite(Number(conditions.slop)) ? Number(conditions.slop) : null,
-            summary: `${rule.summary}（草稿副本）`,
-          })
-        }
-        setMessage(`已复制 ${rule.ruleId} 为新草稿。`)
-      }
-      if (action === 'restoreDraft') {
-        try {
-          await updateRule(rule.ruleId, { status: 'DRAFT' })
-          setMessage(`已将 ${rule.ruleId} 恢复为 DRAFT。`)
-        } catch {
-          setMessage(`当前后端不支持直接恢复同 ID 草稿，已建议使用“复制为草稿”。`)
-        }
       }
       if (action === 'deleteDraft') {
         await deleteRule(rule.ruleId)
@@ -420,7 +382,7 @@ export function RuleListPage() {
             <div style={{ marginTop: 10 }}>
               <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                 <input placeholder="ruleId（可选）" value={newRuleId} onChange={(e) => setNewRuleId(e.target.value)} style={{ minWidth: 220 }} />
-                <input placeholder="summary（可选）" value={newSummary} onChange={(e) => setNewSummary(e.target.value)} style={{ minWidth: 280 }} />
+                <input placeholder="规则名（必填）" value={newSummary} onChange={(e) => setNewSummary(e.target.value)} style={{ minWidth: 280 }} />
               </div>
               {newType === 'TERM' && (
                 <div style={{ marginTop: 8 }}>
@@ -443,6 +405,7 @@ export function RuleListPage() {
                     </select>
                   </div>
                   <select value={newLanguage} onChange={(e) => setNewLanguage(e.target.value)}>
+                    <option value="">自动识别（推荐）</option>
                     <option value="ZH">ZH</option>
                     <option value="EN">EN</option>
                   </select>
@@ -459,7 +422,7 @@ export function RuleListPage() {
                             className="ghostButton"
                             onClick={() => {
                               setNewCanonical(candidate.term)
-                              setNewLanguage(candidate.language || 'ZH')
+                              setNewLanguage(candidate.language || '')
                               if (candidate.dimension) setNewDimension(candidate.dimension)
                               setNewReasonCode(candidate.reasonCode || GENERAL_REASON_CODE)
                               setNewLevel(candidate.level || 'MEDIUM')
@@ -504,7 +467,7 @@ export function RuleListPage() {
               </div>
               <div className="row" style={{ marginTop: 8, gap: 8 }}>
                 <button onClick={() => setCreateStep(1)}>上一步</button>
-                <button onClick={() => navigate('/app/admin/sensitive/tester')}>快捷测试器</button>
+                <button onClick={() => setShowTesterOverlay(true)}>快捷测试器</button>
                 <button className="primary" onClick={handleCreate}>创建草稿</button>
               </div>
             </div>
@@ -550,10 +513,10 @@ export function RuleListPage() {
             <thead>
               <tr>
                 <th>规则名</th>
-                <th>规则ID / 类型</th>
+                <th>规则类型</th>
                 <th>匹配方式</th>
                 <th>元素(数量)</th>
-                <th>双状态</th>
+                <th>状态</th>
                 <th>创建信息</th>
                 <th>操作</th>
               </tr>
@@ -568,17 +531,14 @@ export function RuleListPage() {
                       <div className="small muted">{item.summary}</div>
                     </td>
                     <td>
-                      <span className="tag" style={{ marginRight: 6 }}>{item.ruleType}</span>
-                      <span className="tag muted">{item.ruleTrack}</span>
-                      <div style={{ marginTop: 4 }}>
-                      <Link to={`/app/admin/sensitive/rules/${encodeURIComponent(item.ruleId)}`}>{item.ruleId}</Link>
-                      </div>
+                      <div><span className="tag" style={{ marginRight: 6 }}>{item.ruleType}</span></div>
+                      <div className="small muted">{item.ruleTrack}</div>
                     </td>
                     <td>{item.matchMode || '—'}</td>
                     <td>{item.elementCount == null ? '—' : item.elementCount}</td>
                     <td>
                       <div className="small">
-                        草稿状态：<span className="tag" style={{ ...statusTagStyle(status), marginRight: 6 }}>{status}</span>
+                        <span className="tag" style={{ ...statusTagStyle(status), marginRight: 6 }}>{displayRuleStatus(item)}</span>
                       </div>
                       <div className="small">线上生效：{item.isInActiveRuleset ? '是' : '否'}</div>
                       <div className="small">未发布变更：{item.hasUnpublishedChanges ? '是' : '否'}</div>
@@ -596,28 +556,13 @@ export function RuleListPage() {
                     <td>
                       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                         <button className="ghostButton" onClick={() => navigate(`/app/admin/sensitive/rules/${encodeURIComponent(item.ruleId)}`)}>
-                          {canEdit(item) ? '编辑' : '查看'}
+                          查看
                         </button>
 
-                        {canEdit(item) && <button className="ghostButton" onClick={() => handleAction('ready', item)}>设为待发布</button>}
-
-                        {(item.ruleType === 'TERM' || item.ruleType === 'MATRIX') && status === 'ACTIVE' && (
-                          <button className="ghostButton" onClick={() => handleAction('copyDraft', item)}>复制为草稿</button>
-                        )}
-
-                        {(item.ruleType === 'TERM' || item.ruleType === 'MATRIX') && status === 'DISABLED' && (
-                          <>
-                            <button className="ghostButton" onClick={() => handleAction('restoreDraft', item)}>恢复为 DRAFT</button>
-                            <button className="ghostButton" onClick={() => handleAction('copyDraft', item)}>复制为草稿</button>
-                          </>
-                        )}
-
-                        {(item.ruleType === 'TERM' || item.ruleType === 'MATRIX') && ['DRAFT', 'READY'].includes(status) && (
-                          <button className="ghostButton" onClick={() => handleAction('fastPublish', item)}>快速发布</button>
-                        )}
+                        {canEdit(item) && <button className="ghostButton" onClick={() => handleAction('ready', item)}>去发布</button>}
 
                         {canDisable(item) && <button className="ghostButton" onClick={() => handleAction('disable', item)}>停用</button>}
-                        {status === 'DRAFT' && !item.isInActiveRuleset && (
+                        {canDeleteRule(item) && (
                           <button className="ghostButton" onClick={() => handleAction('deleteDraft', item)}>删除</button>
                         )}
                       </div>
@@ -634,6 +579,29 @@ export function RuleListPage() {
           </table>
         )}
       </div>
+
+      {showTesterOverlay && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 999,
+            padding: 16,
+          }}
+        >
+          <div className="card" style={{ width: 'min(1200px, 100%)', height: 'min(760px, 100%)', margin: 0, display: 'flex', flexDirection: 'column' }}>
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+              <div className="sectionTitle">过滤规则测试器（浮层快捷入口）</div>
+              <button onClick={() => setShowTesterOverlay(false)}>关闭</button>
+            </div>
+            <iframe title="过滤规则测试器" src="/app/admin/sensitive/tester" style={{ border: 0, width: '100%', flex: 1, borderRadius: 8 }} />
+          </div>
+        </div>
+      )}
     </div>
   )
 }
