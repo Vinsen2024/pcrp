@@ -12,6 +12,12 @@ import { listMachineReviewRules } from "../../../application/use-cases/machineRe
 import { getMachineReviewRuleDetail } from "../../../application/use-cases/machineReview/getMachineReviewRuleDetail.js";
 import { importMachineReviewListItems } from "../../../application/use-cases/machineReview/importMachineReviewListItems.js";
 import { validateMachineReviewListPublish } from "../../../application/use-cases/machineReview/validateMachineReviewListPublish.js";
+import { createMachineReviewRule } from "../../../application/use-cases/machineReview/createMachineReviewRule.js";
+import { updateMachineReviewRule } from "../../../application/use-cases/machineReview/updateMachineReviewRule.js";
+import { markMachineReviewRuleReady } from "../../../application/use-cases/machineReview/markMachineReviewRuleReady.js";
+import { disableMachineReviewRule } from "../../../application/use-cases/machineReview/disableMachineReviewRule.js";
+import { publishMachineReviewRuleFast } from "../../../application/use-cases/machineReview/publishMachineReviewRuleFast.js";
+import { publishMachineReviewRuleset } from "../../../application/use-cases/machineReview/publishMachineReviewRuleset.js";
 
 const router = express.Router();
 
@@ -90,6 +96,49 @@ router.get("/rules", asyncHandler(async (req, res) => {
 router.get("/rules/:ruleId", asyncHandler(async (req, res) => {
   const deps = req.deps;
   const payload = await getMachineReviewRuleDetail({ deps, req });
+  if (payload?.error) return res.status(payload.status).json({ error: payload.error });
+  return res.json(payload);
+}));
+
+
+router.post("/rules", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await createMachineReviewRule({ deps, req });
+  if (payload?.error) return res.status(payload.status).json({ error: payload.error });
+  return res.json(payload);
+}));
+
+router.patch("/rules/:ruleId", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await updateMachineReviewRule({ deps, req });
+  if (payload?.error) return res.status(payload.status).json({ error: payload.error });
+  return res.json(payload);
+}));
+
+router.post("/rules/:ruleId/ready", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await markMachineReviewRuleReady({ deps, req });
+  if (payload?.error) return res.status(payload.status).json({ error: payload.error });
+  return res.json(payload);
+}));
+
+router.post("/rules/:ruleId/disable", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await disableMachineReviewRule({ deps, req });
+  if (payload?.error) return res.status(payload.status).json({ error: payload.error });
+  return res.json(payload);
+}));
+
+router.post("/rules/:ruleId/publish-fast", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await publishMachineReviewRuleFast({ deps, req });
+  if (payload?.error) return res.status(payload.status).json({ error: payload.error });
+  return res.json(payload);
+}));
+
+router.post("/ruleset/publish", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await publishMachineReviewRuleset({ deps, req });
   if (payload?.error) return res.status(payload.status).json({ error: payload.error });
   return res.json(payload);
 }));

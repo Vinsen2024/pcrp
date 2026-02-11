@@ -12,6 +12,7 @@ import { createMachineReviewFeedbackRepo } from "./machineReviewFeedbackRepo.pri
 import { createMachineReviewFindingRepo } from "./machineReviewFindingRepo.prisma.js";
 import { createMachineReviewJobRepo } from "./machineReviewJobRepo.prisma.js";
 import { createMachineReviewFindingWriteRepo } from "./machineReviewFindingWriteRepo.prisma.js";
+import { createMachineReviewRuleDraftRepo } from "./machineReviewRuleDraftRepo.prisma.js";
 import { createMachineReviewJobWriteRepo } from "./machineReviewJobWriteRepo.prisma.js";
 import { createPlatformMatrixRepo } from "./platformMatrixRepo.prisma.js";
 import { createPlatformSensitiveLibraryRepo } from "./platformSensitiveLibraryRepo.prisma.js";
@@ -64,6 +65,7 @@ export function createPrismaRepos(prisma) {
   const machineReviewFeedbackRepo = createMachineReviewFeedbackRepo(prisma);
   const machineReviewJobWriteRepo = createMachineReviewJobWriteRepo(prisma);
   const machineReviewFindingWriteRepo = createMachineReviewFindingWriteRepo(prisma);
+  const machineReviewRuleDraftRepo = createMachineReviewRuleDraftRepo(prisma);
   const tenantEntitlementRepo = createTenantEntitlementRepo(prisma);
   const sensitiveTermRepo = createSensitiveTermRepo(prisma);
   const sensitiveLibraryRepo = createSensitiveLibraryRepo(prisma);
@@ -108,6 +110,7 @@ export function createPrismaRepos(prisma) {
     machineReviewFeedbackRepo,
     machineReviewJobWriteRepo,
     machineReviewFindingWriteRepo,
+    machineReviewRuleDraftRepo,
     tenantEntitlementRepo,
     sensitiveTermRepo,
     sensitiveLibraryRepo,

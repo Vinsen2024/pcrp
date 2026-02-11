@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { resolveSensitiveLibrarySnapshot } from "./sensitiveLibrarySnapshot.js";
 import { resolveMatrixRules } from "./helpers.js";
 import { computeRulesetHash } from "../../../domain/machineReview/rulesetHash.js";
@@ -24,6 +25,10 @@ function containsKeyword(rule, q) {
   const keyword = q.toLowerCase();
   return String(rule.ruleId || "").toLowerCase().includes(keyword)
     || String(rule.summary || "").toLowerCase().includes(keyword);
+}
+
+function stableHash(value) {
+  return crypto.createHash("sha256").update(JSON.stringify(value || null)).digest("hex");
 }
 
 function createElementRule({ ruleType, prefix, item, summaryPrefix, rulesetHash, effectiveAt }) {
@@ -148,6 +153,110 @@ function buildRuleViews({ sensitiveSnapshot, matrixRules, rulesetHash }) {
   return rules;
 }
 
+function buildRuleFromDraft(draft, baseRule) {
+  const payload = draft?.payloadJson && typeof draft.payloadJson === "object" ? draft.payloadJson : {};
+  const ruleId = String(draft.id);
+  const ruleType = String(draft.ruleType || baseRule?.ruleType || "TERM").toUpperCase();
+  const ruleTrack = String(draft.ruleTrack || baseRule?.ruleTrack || "ELEMENT_BASED").toUpperCase();
+  const summary = typeof payload.summary === "string" && payload.summary.trim()
+    ? payload.summary.trim()
+    : (baseRule?.summary || `${ruleType}: ${ruleId}`);
+
+  let ruleEvidence = baseRule?.ruleEvidence || {
+    ruleId,
+    ruleType,
+    ruleTrack,
+    scope: "UNKNOWN",
+    relation: ruleType === "MATRIX" ? "CO_OCCURRENCE" : "NONE",
+    elements: ruleType === "MATRIX" ? { anchors: [], contexts: [] } : [],
+    conditions: null,
+    semantics: null,
+  };
+
+  if (ruleType === "TERM") {
+    ruleEvidence = {
+      ruleId,
+      ruleType,
+      ruleTrack,
+      scope: "UNKNOWN",
+      relation: "NONE",
+      conditions: null,
+      semantics: payload.semantics ?? null,
+      elements: [{
+        elementId: payload.elementId ?? null,
+        canonical: payload.canonical ?? null,
+        language: payload.language ?? null,
+      }],
+    };
+  }
+
+  if (ruleType === "MATRIX") {
+    ruleEvidence = {
+      ruleId,
+      ruleType,
+      ruleTrack,
+      scope: payload.scope || "WINDOW",
+      relation: "CO_OCCURRENCE",
+      elements: {
+        anchors: Array.isArray(payload.anchors) ? payload.anchors : [],
+        contexts: Array.isArray(payload.contexts) ? payload.contexts : [],
+      },
+      conditions: {
+        slop: payload.slop ?? null,
+        order: payload.order || "ANY",
+        window: payload.window || "WINDOW",
+      },
+      semantics: payload.semantics ?? null,
+    };
+  }
+
+  return {
+    ...(baseRule || {}),
+    ruleId,
+    ruleType,
+    ruleTrack,
+    summary,
+    ruleEvidence,
+    updatedAt: toIso(draft.updatedAt) || baseRule?.updatedAt || null,
+    lastPublishedAt: toIso(draft.lastPublishedAt),
+  };
+}
+
+function mergeRulesWithDrafts(activeRules, drafts) {
+  const activeMap = new Map(activeRules.map((rule) => [String(rule.ruleId), rule]));
+  const mergedMap = new Map();
+
+  activeRules.forEach((rule) => {
+    mergedMap.set(String(rule.ruleId), {
+      ...rule,
+      ruleStatus: "ACTIVE",
+      hasUnpublishedChanges: false,
+      isInActiveRuleset: true,
+      lastPublishedAt: null,
+    });
+  });
+
+  (Array.isArray(drafts) ? drafts : []).forEach((draft) => {
+    const ruleId = String(draft.id);
+    const baseRule = activeMap.get(ruleId) || null;
+    const fromDraft = buildRuleFromDraft(draft, baseRule);
+    const isInActiveRuleset = Boolean(baseRule);
+    const activeFingerPrint = baseRule ? stableHash({ summary: baseRule.summary, ruleEvidence: baseRule.ruleEvidence }) : null;
+    const draftFingerPrint = stableHash({ summary: fromDraft.summary, ruleEvidence: fromDraft.ruleEvidence });
+    const hasUnpublishedChanges = !isInActiveRuleset || activeFingerPrint !== draftFingerPrint || String(draft.status) !== "ACTIVE";
+
+    mergedMap.set(ruleId, {
+      ...fromDraft,
+      ruleStatus: String(draft.status || "DRAFT").toUpperCase(),
+      hasUnpublishedChanges,
+      isInActiveRuleset,
+      lastPublishedAt: toIso(draft.lastPublishedAt),
+    });
+  });
+
+  return Array.from(mergedMap.values()).sort((a, b) => String(a.ruleId).localeCompare(String(b.ruleId)));
+}
+
 function applyFilters(rules, query = {}) {
   const ruleTrack = asUpper(query.ruleTrack);
   const ruleType = asUpper(query.ruleType);
@@ -174,8 +283,12 @@ export async function listMachineReviewRules({ deps, req, query }) {
   const matrixRules = await resolveMatrixRules(deps, tenantCode);
   const rulesetHash = computeRulesetHash({ sensitiveSnapshot, matrixRules });
 
-  const rules = buildRuleViews({ sensitiveSnapshot, matrixRules, rulesetHash });
-  const items = applyFilters(rules, query || req?.query || {});
+  const activeRules = buildRuleViews({ sensitiveSnapshot, matrixRules, rulesetHash });
+  const drafts = deps?.machineReviewRuleDraftRepo?.listByTenant
+    ? await deps.machineReviewRuleDraftRepo.listByTenant({ tenantId })
+    : [];
+  const allRules = mergeRulesWithDrafts(activeRules, drafts);
+  const items = applyFilters(allRules, query || req?.query || {});
   return { items };
 }
 
