@@ -45,7 +45,7 @@ services:
       sh -lc "
       cd /app/services/audit-core/server &&
       ALLOW_ASSESSMENT_SEED_IN_PROD=1 npm run seed:assessment &&
-      npm run start
+      node src/index.js
       "
 
 volumes:
