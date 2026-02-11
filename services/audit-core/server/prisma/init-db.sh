@@ -10,6 +10,12 @@ log() {
   echo "[db-init] $*"
 }
 
+verify_required_columns() {
+  log "verify required columns"
+  node ./prisma/verify-required-columns.mjs
+  log "required columns verified"
+}
+
 run_seed_if_present() {
   if node -e "const pkg = require('./package.json'); process.exit(pkg.scripts && pkg.scripts.seed ? 0 : 1)"; then
     log "seed start"
@@ -30,6 +36,7 @@ if [ "$DB_RESET_ON_START" = "true" ]; then
     log "migrate reset failed"
     exit 1
   fi
+  verify_required_columns
   run_seed_if_present
   exit 0
 fi
@@ -37,6 +44,7 @@ fi
 log "reset disabled, running prisma migrate deploy"
 if npx prisma migrate deploy --schema "$PRISMA_SCHEMA_PATH" --config "$CONFIG_PATH" 2>&1 | tee "$OUTPUT_FILE"; then
   log "migrate deploy success"
+  verify_required_columns
   run_seed_if_present
   exit 0
 fi
