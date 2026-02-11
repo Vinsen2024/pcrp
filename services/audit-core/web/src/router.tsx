@@ -31,6 +31,8 @@ import { SensitivePendingPage } from './ui/pages/admin-sensitive/SensitivePendin
 import { SensitiveThemesPage } from './ui/pages/admin-sensitive/SensitiveThemesPage'
 import { SensitiveTermsLibraryPage } from './ui/pages/admin-sensitive/SensitiveTermsLibraryPage'
 import { MachineScanTesterPage } from './ui/pages/admin-sensitive/MachineScanTesterPage'
+import { RuleListPage } from './ui/pages/admin-sensitive/RuleListPage'
+import { RuleDetailPage } from './ui/pages/admin-sensitive/RuleDetailPage'
 import { OpsRiskCooccurrencePage } from './ui/pages/ops-risk-factors/OpsRiskCooccurrencePage'
 import { OpsRiskEntitiesPage } from './ui/pages/ops-risk-factors/OpsRiskEntitiesPage'
 import { OpsRiskListGroupsPage } from './ui/pages/ops-risk-factors/OpsRiskListGroupsPage'
@@ -171,6 +173,22 @@ export function AppRouter() {
               element={
                 <RequireAdmin>
                   <MachineScanTesterPage />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="admin/sensitive/rules"
+              element={
+                <RequireAdmin>
+                  <RuleListPage />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="admin/sensitive/rules/:ruleId"
+              element={
+                <RequireAdmin>
+                  <RuleDetailPage />
                 </RequireAdmin>
               }
             />
