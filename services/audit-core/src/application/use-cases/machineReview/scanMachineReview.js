@@ -430,7 +430,7 @@ async function recordListDecisionEvent({
 
 export async function scanMachineReview({ deps, req }) {
   const startedAt = Date.now();
-  const { taskId, segments, ruleVersion, model, triggeredBy } = req.body || {};
+  const { taskId, segments, ruleVersion, model, triggeredBy, selectedRuleId } = req.body || {};
   if (!taskId || !Array.isArray(segments)) {
     return { status: 400, body: { error: "taskId and segments are required" } };
   }
@@ -550,6 +550,17 @@ export async function scanMachineReview({ deps, req }) {
   const combinedHits = [...listSignalHits, ...metadataHits, ...scanResult.hits];
   if (combinedHits.length !== scanResult.hits.length) {
     scanResult.hits = sortHitsWithPriority(combinedHits);
+    recomputeSummary(scanResult);
+  }
+
+  const selectedRuleIdText = String(selectedRuleId || "").trim();
+  if (selectedRuleIdText) {
+    scanResult.hits = (Array.isArray(scanResult.hits) ? scanResult.hits : []).filter((hit) => {
+      const explainRuleId = hit?.explain?.ruleId;
+      if (explainRuleId && String(explainRuleId) === selectedRuleIdText) return true;
+      if (String(hit?.type || "").toUpperCase() === "LIST_SIGNAL" && String(explainRuleId || "") === selectedRuleIdText) return true;
+      return false;
+    });
     recomputeSummary(scanResult);
   }
 
