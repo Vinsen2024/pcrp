@@ -135,3 +135,13 @@
 ## 最终判定
 - **判定：需要改动后升级（非“可直接升级”）**。
 - 主要原因：当前启动与迁移脚本存在明显的版本锁定与 SQLite 历史残留；这些问题在升级到 Prisma 7.3.x 时具有实际阻断或高误导风险。
+
+---
+
+## 附录：本次评估所用命令（可复现）
+- `rg -n "prisma@5\.22\.0|@prisma/client|\"prisma\"" services/audit-core/server/package.json`
+- `rg -n "\$use\(|new PrismaClient\(|datasources:\s*\{\s*db" services/audit-core/server`
+- `rg -n "dotenv/config|DATABASE_URL|prisma" deploy/docker-compose.local.yml services/audit-core/server/prisma/init-db.sh`
+- `find . -name '.nvmrc' -o -name 'prisma.config.ts'`
+
+以上命令用于核对版本锁定、API 兼容点、环境变量加载方式与迁移脚本风险点，便于后续升级复查。

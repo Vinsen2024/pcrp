@@ -18,6 +18,8 @@ import { markMachineReviewRuleReady } from "../../../application/use-cases/machi
 import { disableMachineReviewRule } from "../../../application/use-cases/machineReview/disableMachineReviewRule.js";
 import { publishMachineReviewRuleFast } from "../../../application/use-cases/machineReview/publishMachineReviewRuleFast.js";
 import { publishMachineReviewRuleset } from "../../../application/use-cases/machineReview/publishMachineReviewRuleset.js";
+import { deleteMachineReviewRule } from "../../../application/use-cases/machineReview/deleteMachineReviewRule.js";
+import { listMachineReviewRulesetHistory } from "../../../application/use-cases/machineReview/listMachineReviewRulesetHistory.js";
 import { listElementRuleReferences, listRuleElementReferences } from "../../../application/use-cases/machineReview/ruleReferences.js";
 import { queryMachineReviewFindingsAudit } from "../../../application/use-cases/machineReview/queryMachineReviewFindingsAudit.js";
 import { validateDimensionReason } from "./riskDimensionValidation.js";
@@ -106,6 +108,14 @@ router.get("/rulesets/active", asyncHandler(async (req, res) => {
     effectiveAt: active.effectiveAt || null,
   });
 }));
+
+router.get("/rulesets/history", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await listMachineReviewRulesetHistory({ deps, req });
+  if (payload?.error) return res.status(payload.status).json({ error: payload.error });
+  return res.json(payload);
+}));
+
 
 router.get("/rules/:ruleId", asyncHandler(async (req, res) => {
   const deps = req.deps;
@@ -234,6 +244,13 @@ router.post("/rules", asyncHandler(async (req, res) => {
 router.patch("/rules/:ruleId", asyncHandler(async (req, res) => {
   const deps = req.deps;
   const payload = await updateMachineReviewRule({ deps, req });
+  if (payload?.error) return res.status(payload.status).json({ error: payload.error });
+  return res.json(payload);
+}));
+
+router.delete("/rules/:ruleId", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await deleteMachineReviewRule({ deps, req });
   if (payload?.error) return res.status(payload.status).json({ error: payload.error });
   return res.json(payload);
 }));

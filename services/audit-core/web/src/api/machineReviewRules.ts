@@ -8,14 +8,20 @@ export type RuleStatus = 'DRAFT' | 'READY' | 'ACTIVE' | 'DISABLED'
 
 export type RuleView = {
   ruleId: string
+  ruleName?: string
   ruleType: RuleType
   ruleTrack: RuleTrack
+  matchMode?: string
+  elementCount?: number
   summary: string
   ruleEvidence: Record<string, unknown>
   scope?: RuleScopeFieldKey[]
   effectiveAt?: string | null
   rulesetHash?: string | null
   updatedAt?: string | null
+  createdAt?: string | null
+  createdBy?: number | null
+  createdByName?: string | null
   ruleStatus?: RuleStatus
   hasUnpublishedChanges?: boolean
   isInActiveRuleset?: boolean
@@ -68,6 +74,14 @@ export async function createRule(payload: {
 export async function updateRule(ruleId: string, payload: Record<string, unknown>): Promise<RuleView> {
   const resp = await apiPatch<{ item: RuleView }>(`/api/machine-review/rules/${encodeURIComponent(ruleId)}`, payload)
   return resp.item
+}
+
+export async function deleteRule(ruleId: string): Promise<void> {
+  const resp = await fetch(`/api/machine-review/rules/${encodeURIComponent(ruleId)}`, { method: 'DELETE' })
+  const payload = await resp.json().catch(() => ({}))
+  if (!resp.ok || payload?.error) {
+    throw new Error(payload?.error || `delete failed: ${resp.status}`)
+  }
 }
 
 export async function markRuleReady(ruleId: string): Promise<RuleView> {
@@ -163,4 +177,31 @@ export async function ensureTermElement(payload: {
 }): Promise<{ created: boolean; item: TermElementCandidate }> {
   const resp = await apiPost<{ ok: true; created: boolean; item: TermElementCandidate }>(`/api/machine-review/elements/terms/ensure`, payload)
   return { created: Boolean(resp.created), item: resp.item }
+}
+
+
+export type RulesetHistoryRuleItem = {
+  ruleId: string
+  ruleType: string
+  ruleTrack: string
+  ruleName: string
+  publishedAt?: string | null
+}
+
+export type RulesetHistoryItem = {
+  rulesetHash: string
+  publishedAt?: string | null
+  isActive: boolean
+  ruleCount: number
+  rules: RulesetHistoryRuleItem[]
+}
+
+export async function getRulesetHistory(limit = 20): Promise<{ activeRulesetHash: string | null; items: RulesetHistoryItem[] }> {
+  const query = new URLSearchParams()
+  query.set('limit', String(limit))
+  const resp = await apiGet<{ activeRulesetHash?: string | null; items?: RulesetHistoryItem[] }>(`/api/machine-review/rulesets/history?${query.toString()}`)
+  return {
+    activeRulesetHash: resp?.activeRulesetHash ?? null,
+    items: Array.isArray(resp?.items) ? resp.items : [],
+  }
 }

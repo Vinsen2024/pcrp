@@ -6,6 +6,7 @@ import { RULE_SCOPE_FIELD_OPTIONS, type RuleScopeFieldKey } from '../review-new/
 import {
   createRule,
   disableRule,
+  deleteRule,
   ensureTermElement,
   fastPublishRule,
   getRules,
@@ -65,6 +66,7 @@ export function RuleListPage() {
   const [ruleType, setRuleType] = useState('')
   const [listType, setListType] = useState('')
   const [q, setQ] = useState('')
+  const [activeTab, setActiveTab] = useState<'all' | 'running' | 'pending' | 'disabled'>('all')
 
   const [showCreate, setShowCreate] = useState(false)
   const [createStep, setCreateStep] = useState<1 | 2>(1)
@@ -97,6 +99,17 @@ export function RuleListPage() {
     [items],
   )
   const showManagementOnlyHint = message.includes('MANAGEMENT_ONLY')
+  const tabbedItems = useMemo(() => {
+    const normalized = (items || []).map((item) => {
+      const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
+      const pending = Boolean(item.hasUnpublishedChanges) || status === 'READY' || (status === 'DISABLED' && item.isInActiveRuleset)
+      return { item, status, pending }
+    })
+    if (activeTab === 'running') return normalized.filter(({ status }) => status === 'ACTIVE').map(({ item }) => item)
+    if (activeTab === 'pending') return normalized.filter(({ pending }) => pending).map(({ item }) => item)
+    if (activeTab === 'disabled') return normalized.filter(({ status }) => status === 'DISABLED').map(({ item }) => item)
+    return normalized.map(({ item }) => item)
+  }, [activeTab, items])
 
   async function load() {
     setLoading(true)
@@ -250,7 +263,7 @@ export function RuleListPage() {
     }
   }
 
-  async function handleAction(action: 'ready' | 'disable' | 'fastPublish' | 'copyDraft' | 'restoreDraft', rule: RuleView) {
+  async function handleAction(action: 'ready' | 'disable' | 'fastPublish' | 'copyDraft' | 'restoreDraft' | 'deleteDraft', rule: RuleView) {
     try {
       setError('')
       setMessage('')
@@ -307,6 +320,10 @@ export function RuleListPage() {
           setMessage(`当前后端不支持直接恢复同 ID 草稿，已建议使用“复制为草稿”。`)
         }
       }
+      if (action === 'deleteDraft') {
+        await deleteRule(rule.ruleId)
+        setMessage(`已删除草稿 ${rule.ruleId}。`)
+      }
       await load()
     } catch (err: any) {
       setError(err?.message || '操作失败')
@@ -339,15 +356,15 @@ export function RuleListPage() {
     <div>
       <div className="pageHeader">
         <div>
-          <div className="title">规则定义与发布（判定逻辑）</div>
-          <div className="small">本页负责规则草稿与规则集发布。若涉及词/实体/主题本体变更，请先到「元素快照发布」完成 Active 切换。</div>
+          <div className="title">过滤规则管理</div>
+          <div className="small">本页负责规则草稿管理与发布入口。规则变更需走统一规则集发布后才生效。</div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button onClick={load}>刷新</button>
           <button id="publish-ruleset-btn" onClick={handlePublishRuleset} disabled={!hasPendingChanges} title={hasPendingChanges ? '发布待发布变更' : '暂无待发布变更'}>
             发布规则集
           </button>
-          <button className="primary" onClick={() => setShowCreate((prev) => !prev)}>{showCreate ? "收起草稿入口" : "新增草稿"}</button>
+          <button className="primary" onClick={() => setShowCreate((prev) => !prev)}>{showCreate ? "收起新增规则" : "新增规则"}</button>
         </div>
       </div>
 
@@ -359,6 +376,15 @@ export function RuleListPage() {
         <div className="small muted">effectiveAt: {activeEffectiveAt || '—'}</div>
         <div className="small" style={{ marginTop: 6 }}>
           元素输入版本请在 <Link to="/app/admin/sensitive/releases">元素快照发布</Link> 查看/切换。
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <button className={activeTab === 'all' ? 'primary' : ''} onClick={() => setActiveTab('all')}>全部规则</button>
+          <button className={activeTab === 'running' ? 'primary' : ''} onClick={() => setActiveTab('running')}>运行中规则</button>
+          <button className={activeTab === 'pending' ? 'primary' : ''} onClick={() => setActiveTab('pending')}>待发布规则</button>
+          <button className={activeTab === 'disabled' ? 'primary' : ''} onClick={() => setActiveTab('disabled')}>已停用规则</button>
         </div>
       </div>
 
@@ -478,6 +504,7 @@ export function RuleListPage() {
               </div>
               <div className="row" style={{ marginTop: 8, gap: 8 }}>
                 <button onClick={() => setCreateStep(1)}>上一步</button>
+                <button onClick={() => navigate('/app/admin/sensitive/tester')}>快捷测试器</button>
                 <button className="primary" onClick={handleCreate}>创建草稿</button>
               </div>
             </div>
@@ -522,26 +549,33 @@ export function RuleListPage() {
           <table className="table" style={{ marginTop: 12 }}>
             <thead>
               <tr>
-                <th>规则层 / 类型</th>
-                <th>Rule ID</th>
+                <th>规则名</th>
+                <th>规则ID / 类型</th>
+                <th>匹配方式</th>
+                <th>元素(数量)</th>
                 <th>双状态</th>
-                <th>判定逻辑摘要</th>
+                <th>创建信息</th>
                 <th>操作</th>
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => {
+              {tabbedItems.map((item) => {
                 const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
                 return (
                   <tr key={item.ruleId}>
                     <td>
-                      <span className="tag" style={{ marginRight: 6 }}>过滤规则</span>
-                      <span className="tag" style={{ marginRight: 6 }}>{item.ruleType}</span>
-                      <span className="tag muted">{item.ruleTrack}</span>
+                      <div style={{ fontWeight: 700 }}>{item.ruleName || item.summary || item.ruleId}</div>
+                      <div className="small muted">{item.summary}</div>
                     </td>
                     <td>
+                      <span className="tag" style={{ marginRight: 6 }}>{item.ruleType}</span>
+                      <span className="tag muted">{item.ruleTrack}</span>
+                      <div style={{ marginTop: 4 }}>
                       <Link to={`/app/admin/sensitive/rules/${encodeURIComponent(item.ruleId)}`}>{item.ruleId}</Link>
+                      </div>
                     </td>
+                    <td>{item.matchMode || '—'}</td>
+                    <td>{item.elementCount == null ? '—' : item.elementCount}</td>
                     <td>
                       <div className="small">
                         草稿状态：<span className="tag" style={{ ...statusTagStyle(status), marginRight: 6 }}>{status}</span>
@@ -555,7 +589,10 @@ export function RuleListPage() {
                         <div className="small" style={{ color: '#92400e' }}>已加入待发布变更，发布后生效</div>
                       )}
                     </td>
-                    <td>{item.summary}</td>
+                    <td>
+                      <div className="small">创建时间：{item.createdAt || '—'}</div>
+                      <div className="small muted">创建人：{item.createdByName || (item.createdBy == null ? '—' : `user#${item.createdBy}`)}</div>
+                    </td>
                     <td>
                       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                         <button className="ghostButton" onClick={() => navigate(`/app/admin/sensitive/rules/${encodeURIComponent(item.ruleId)}`)}>
@@ -580,14 +617,17 @@ export function RuleListPage() {
                         )}
 
                         {canDisable(item) && <button className="ghostButton" onClick={() => handleAction('disable', item)}>停用</button>}
+                        {status === 'DRAFT' && !item.isInActiveRuleset && (
+                          <button className="ghostButton" onClick={() => handleAction('deleteDraft', item)}>删除</button>
+                        )}
                       </div>
                     </td>
                   </tr>
                 )
               })}
-              {items.length === 0 && (
+              {tabbedItems.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="small muted">暂无规则</td>
+                  <td colSpan={7} className="small muted">暂无规则</td>
                 </tr>
               )}
             </tbody>

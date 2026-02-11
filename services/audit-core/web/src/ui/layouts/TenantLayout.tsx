@@ -144,18 +144,15 @@ export function TenantLayout() {
             </div>
 
             <div className="navGroup" style={{ marginTop: 12 }}>
-              <div className="navGroupTitle">发布与生效中心（方案A）</div>
-              <NavLink to="/app/admin/sensitive/publish-center" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-                <span className="navTitle">发布中心（统一视图）</span>
-              </NavLink>
+              <div className="navGroupTitle">过滤规则库</div>
               <NavLink to="/app/admin/sensitive/rules" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-                <span className="navTitle">规则定义与发布</span>
+                <span className="navTitle">过滤规则管理</span>
               </NavLink>
-              <NavLink to="/app/admin/sensitive/releases" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-                <span className="navTitle">元素快照发布</span>
+              <NavLink to="/app/admin/sensitive/publish-center" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+                <span className="navTitle">过滤版本管理</span>
               </NavLink>
               <NavLink to="/app/admin/sensitive/tester" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-                <span className="navTitle">机审测试器</span>
+                <span className="navTitle">过滤规则测试器</span>
               </NavLink>
             </div>
           </>

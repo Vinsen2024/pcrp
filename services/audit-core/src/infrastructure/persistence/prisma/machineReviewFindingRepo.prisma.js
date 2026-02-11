@@ -37,6 +37,14 @@ export function createMachineReviewFindingRepo(prisma) {
         },
       });
     },
+    async countByRuleId({ tenantId, ruleId }) {
+      return prisma.machineReviewFinding.count({
+        where: {
+          tenantId: Number(tenantId),
+          ruleId: String(ruleId),
+        },
+      });
+    },
     async createMany({ data }) {
       await prisma.machineReviewFinding.createMany({ data });
     }

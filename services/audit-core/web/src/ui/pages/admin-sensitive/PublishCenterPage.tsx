@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { apiGet } from '../../../api/client'
-import { getActiveRuleset, getRules } from '../../../api/machineReviewRules'
+import { getActiveRuleset, getRules, getRulesetHistory, type RulesetHistoryItem } from '../../../api/machineReviewRules'
 import type { SensitiveLibraryReleaseItem } from '../../../types/dto'
 
 export function PublishCenterPage() {
@@ -11,6 +11,8 @@ export function PublishCenterPage() {
   const [ruleExecutionHash, setRuleExecutionHash] = useState<string | null>(null)
   const [ruleEffectiveAt, setRuleEffectiveAt] = useState<string | null>(null)
   const [pendingRuleCount, setPendingRuleCount] = useState(0)
+  const [releaseHistory, setReleaseHistory] = useState<RulesetHistoryItem[]>([])
+  const [selectedRelease, setSelectedRelease] = useState<RulesetHistoryItem | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -18,10 +20,11 @@ export function PublishCenterPage() {
       setLoading(true)
       setError('')
       try {
-        const [releaseResp, activeRuleset, rules] = await Promise.all([
+        const [releaseResp, activeRuleset, rules, rulesetHistory] = await Promise.all([
           apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active'),
           getActiveRuleset(),
           getRules({}),
+          getRulesetHistory(30),
         ])
         if (cancelled) return
         setElementActive(releaseResp.item)
@@ -32,6 +35,7 @@ export function PublishCenterPage() {
           return Boolean(item.hasUnpublishedChanges) || status === 'READY' || (status === 'DISABLED' && item.isInActiveRuleset)
         }).length
         setPendingRuleCount(pending)
+        setReleaseHistory(Array.isArray(rulesetHistory.items) ? rulesetHistory.items : [])
       } catch (err: any) {
         if (cancelled) return
         setError(err?.message || '加载发布中心失败')
@@ -50,11 +54,18 @@ export function PublishCenterPage() {
     return `Active=${elementActive.configVersion}`
   }, [elementActive])
 
+  function formatTime(value?: string | null) {
+    if (!value) return '—'
+    const date = new Date(value)
+    if (Number.isNaN(date.getTime())) return value
+    return date.toLocaleString()
+  }
+
   return (
     <div>
       <div className="pageHeader">
         <div>
-          <div className="title">发布中心（统一视图）</div>
+          <div className="title">过滤版本管理</div>
           <div className="small">将“元素快照版本（识别输入）”与“规则执行版本（判定逻辑）”放在同一页面观察，减少发布认知成本。</div>
         </div>
       </div>
@@ -70,7 +81,7 @@ export function PublishCenterPage() {
             <div style={{ fontWeight: 700 }}>{elementStatus}</div>
             <div className="small muted">publishedAt: {elementActive?.publishedAt || '—'}</div>
             <div style={{ marginTop: 8 }}>
-              <Link to="/app/admin/sensitive/releases">进入元素快照发布</Link>
+              <Link to="/app/admin/sensitive/releases">查看元素快照发布历史</Link>
             </div>
           </div>
           <div>
@@ -78,7 +89,7 @@ export function PublishCenterPage() {
             <div style={{ fontWeight: 700 }}>{ruleExecutionHash || '—'}</div>
             <div className="small muted">effectiveAt: {ruleEffectiveAt || '—'}</div>
             <div style={{ marginTop: 8 }}>
-              <Link to="/app/admin/sensitive/rules">进入规则定义与发布</Link>
+              <Link to="/app/admin/sensitive/rules">进入过滤规则管理</Link>
             </div>
           </div>
         </div>
@@ -99,6 +110,71 @@ export function PublishCenterPage() {
           <Link to="/app/admin/sensitive/rules"><button className="primary">步骤2/3：规则发布</button></Link>
         </div>
       </div>
+
+      <div className="card">
+        <div className="sectionTitle">规则发布历史（近半年）</div>
+        <table style={{ marginTop: 10 }}>
+          <thead>
+            <tr>
+              <th style={{ width: 220 }}>执行版本号</th>
+              <th style={{ width: 100 }}>规则数</th>
+              <th style={{ width: 180 }}>发布时间</th>
+              <th style={{ width: 180 }}>失效状态</th>
+              <th style={{ width: 160 }}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {releaseHistory.map((item) => (
+              <tr key={item.rulesetHash}>
+                <td>{item.rulesetHash}</td>
+                <td>{item.ruleCount}</td>
+                <td>{formatTime(item.publishedAt)}</td>
+                <td>{item.isActive ? '当前生效' : '已失效'}</td>
+                <td>
+                  <button className="ghostButton" onClick={() => setSelectedRelease(item)}>查看版本详情</button>
+                </td>
+              </tr>
+            ))}
+            {releaseHistory.length === 0 && (
+              <tr>
+                <td colSpan={5} className="small muted">近半年暂无发布记录。</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {selectedRelease && (
+        <div className="card" style={{ borderColor: '#bfdbfe', background: '#eff6ff' }}>
+          <div className="sectionTitle">版本详情：{selectedRelease.rulesetHash}</div>
+          <div className="small" style={{ marginTop: 8 }}>发布时间：{formatTime(selectedRelease.publishedAt)}</div>
+          <div className="small">失效状态：{selectedRelease.isActive ? '当前生效' : '已失效'}</div>
+          <div className="small" style={{ marginTop: 8 }}>规则明细（{selectedRelease.ruleCount}）</div>
+          <table style={{ marginTop: 8 }}>
+            <thead>
+              <tr>
+                <th>规则ID</th>
+                <th>规则名</th>
+                <th>类型/轨道</th>
+                <th>发布时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              {selectedRelease.rules.map((rule) => (
+                <tr key={rule.ruleId}>
+                  <td>{rule.ruleId}</td>
+                  <td>{rule.ruleName || '—'}</td>
+                  <td>{rule.ruleType} / {rule.ruleTrack}</td>
+                  <td>{formatTime(rule.publishedAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div style={{ marginTop: 10 }}>
+            <button onClick={() => setSelectedRelease(null)}>关闭详情</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
