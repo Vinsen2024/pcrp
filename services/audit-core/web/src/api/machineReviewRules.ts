@@ -134,3 +134,33 @@ export async function getActiveRuleset(): Promise<{ executionRulesetHash: string
     effectiveAt: resp.effectiveAt ?? null,
   }
 }
+
+export type TermElementCandidate = {
+  id: number
+  elementId: string
+  term: string
+  language: string
+  dimension: string
+  reasonCode?: string | null
+  level: 'HIGH' | 'MEDIUM' | 'LOW'
+  enabled: boolean
+}
+
+export async function suggestTermElements(query: string, pageSize = 10): Promise<TermElementCandidate[]> {
+  const params = new URLSearchParams()
+  if (query.trim()) params.set('query', query.trim())
+  params.set('pageSize', String(pageSize))
+  const resp = await apiGet<{ ok: true; items: TermElementCandidate[] }>(`/api/machine-review/elements/terms/suggest?${params.toString()}`)
+  return Array.isArray(resp?.items) ? resp.items : []
+}
+
+export async function ensureTermElement(payload: {
+  term: string
+  language?: string
+  dimension: string
+  reasonCode?: string | null
+  level?: 'HIGH' | 'MEDIUM' | 'LOW'
+}): Promise<{ created: boolean; item: TermElementCandidate }> {
+  const resp = await apiPost<{ ok: true; created: boolean; item: TermElementCandidate }>(`/api/machine-review/elements/terms/ensure`, payload)
+  return { created: Boolean(resp.created), item: resp.item }
+}
