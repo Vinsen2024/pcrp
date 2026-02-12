@@ -27,7 +27,16 @@ function normalizeTypeFromRef(ref, fallbackRuleType = 'TERM') {
 }
 
 function collectElementRefs(payloadJson = {}) {
+  const selector = payloadJson?.selector && typeof payloadJson.selector === 'object' ? payloadJson.selector : null;
+  const leftSelector = payloadJson?.leftSelector && typeof payloadJson.leftSelector === 'object' ? payloadJson.leftSelector : null;
+  const rightSelector = payloadJson?.rightSelector && typeof payloadJson.rightSelector === 'object' ? payloadJson.rightSelector : null;
   const refs = [];
+  if (selector?.elementId) refs.push(selector.elementId);
+  if (Array.isArray(selector?.elementIds)) refs.push(...selector.elementIds);
+  if (leftSelector?.elementId) refs.push(leftSelector.elementId);
+  if (Array.isArray(leftSelector?.elementIds)) refs.push(...leftSelector.elementIds);
+  if (rightSelector?.elementId) refs.push(rightSelector.elementId);
+  if (Array.isArray(rightSelector?.elementIds)) refs.push(...rightSelector.elementIds);
   if (payloadJson.elementId) refs.push(payloadJson.elementId);
   if (Array.isArray(payloadJson.elementIds)) refs.push(...payloadJson.elementIds);
   if (Array.isArray(payloadJson.leftElementIds)) refs.push(...payloadJson.leftElementIds);
@@ -38,8 +47,29 @@ function collectElementRefs(payloadJson = {}) {
 }
 
 function collectTagGroupRefs(payloadJson = {}) {
+  const selector = payloadJson?.selector && typeof payloadJson.selector === 'object' ? payloadJson.selector : null;
+  const leftSelector = payloadJson?.leftSelector && typeof payloadJson.leftSelector === 'object' ? payloadJson.leftSelector : null;
+  const rightSelector = payloadJson?.rightSelector && typeof payloadJson.rightSelector === 'object' ? payloadJson.rightSelector : null;
   const tagIds = [];
   const groupIds = [];
+  if (selector?.tag) tagIds.push(selector.tag);
+  if (Array.isArray(selector?.tags)) tagIds.push(...selector.tags);
+  if (Array.isArray(selector?.tagIds)) tagIds.push(...selector.tagIds);
+  if (selector?.groupId) groupIds.push(selector.groupId);
+  if (selector?.collectionId) groupIds.push(selector.collectionId);
+  if (Array.isArray(selector?.groupIds)) groupIds.push(...selector.groupIds);
+  if (leftSelector?.tag) tagIds.push(leftSelector.tag);
+  if (Array.isArray(leftSelector?.tags)) tagIds.push(...leftSelector.tags);
+  if (Array.isArray(leftSelector?.tagIds)) tagIds.push(...leftSelector.tagIds);
+  if (leftSelector?.groupId) groupIds.push(leftSelector.groupId);
+  if (leftSelector?.collectionId) groupIds.push(leftSelector.collectionId);
+  if (Array.isArray(leftSelector?.groupIds)) groupIds.push(...leftSelector.groupIds);
+  if (rightSelector?.tag) tagIds.push(rightSelector.tag);
+  if (Array.isArray(rightSelector?.tags)) tagIds.push(...rightSelector.tags);
+  if (Array.isArray(rightSelector?.tagIds)) tagIds.push(...rightSelector.tagIds);
+  if (rightSelector?.groupId) groupIds.push(rightSelector.groupId);
+  if (rightSelector?.collectionId) groupIds.push(rightSelector.collectionId);
+  if (Array.isArray(rightSelector?.groupIds)) groupIds.push(...rightSelector.groupIds);
   if (payloadJson.tag) tagIds.push(payloadJson.tag);
   if (Array.isArray(payloadJson.tags)) tagIds.push(...payloadJson.tags);
   if (Array.isArray(payloadJson.tagIds)) tagIds.push(...payloadJson.tagIds);

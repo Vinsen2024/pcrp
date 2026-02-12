@@ -17,7 +17,6 @@ import { updateMachineReviewRule } from "../../../application/use-cases/machineR
 import { markMachineReviewRuleReady } from "../../../application/use-cases/machineReview/markMachineReviewRuleReady.js";
 import { disableMachineReviewRule } from "../../../application/use-cases/machineReview/disableMachineReviewRule.js";
 import { publishMachineReviewRuleFast } from "../../../application/use-cases/machineReview/publishMachineReviewRuleFast.js";
-import { publishMachineReviewRuleset } from "../../../application/use-cases/machineReview/publishMachineReviewRuleset.js";
 import { deleteMachineReviewRule } from "../../../application/use-cases/machineReview/deleteMachineReviewRule.js";
 import { listMachineReviewRulesetHistory } from "../../../application/use-cases/machineReview/listMachineReviewRulesetHistory.js";
 import { listElementRuleReferences, listRuleElementReferences } from "../../../application/use-cases/machineReview/ruleReferences.js";
@@ -241,10 +240,12 @@ router.post("/rules/:ruleId/publish-fast", asyncHandler(async (req, res) => {
 }));
 
 router.post("/ruleset/publish", asyncHandler(async (req, res) => {
-  const deps = req.deps;
-  const payload = await publishMachineReviewRuleset({ deps, req });
-  if (payload?.error) return res.status(payload.status).json({ error: payload.error });
-  return res.json(payload);
+  return res.status(410).json({
+    ok: false,
+    code: "DEPRECATED_ENDPOINT",
+    message: "规则集直接发布已下线，请在发布中心使用 RuleBundle 发布。",
+    migrateTo: "/api/bundles/publish",
+  });
 }));
 
 router.get("/findings", asyncHandler(async (req, res) => {

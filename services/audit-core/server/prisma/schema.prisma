@@ -156,7 +156,7 @@ model ReviewDecisionHistory {
 
 model RiskSignal {
   id        Int      @id @default(autoincrement())
-  tenantId  Int?
+  tenantId  Int
   bundleId  String?  @db.Uuid
   isbn      String
   recordId  Int?
@@ -752,7 +752,7 @@ model PlatformSensitiveAssignment {
 
 model MachineReviewJob {
   id          Int       @id @default(autoincrement())
-  tenantId    Int?
+  tenantId    Int
   bundleId    String?   @db.Uuid
   taskId      Int
   status      String // PENDING / RUNNING / DONE / FAILED
@@ -780,7 +780,7 @@ model MachineReviewJob {
 
 model MachineReviewFinding {
   id          Int      @id @default(autoincrement())
-  tenantId    Int?
+  tenantId    Int
   bundleId    String?  @db.Uuid
   jobId       Int
   taskId      Int

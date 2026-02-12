@@ -119,6 +119,12 @@ export function SensitivePendingPage() {
         </div>
       </div>
 
+      <div className="card" style={{ borderColor: '#f6d9a8', background: '#fff8eb', marginBottom: 12 }}>
+        <div className="small" style={{ color: '#8a5a00' }}>
+          历史遗留/人工导入工具：该页面不参与规则保存、RuleBundle 发布与机审主链路。
+        </div>
+      </div>
+
       {error && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{error}</div>}
       {message && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{message}</div>}
 

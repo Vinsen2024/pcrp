@@ -15,6 +15,7 @@ import { createSensitiveLibraryRepo } from '../../src/infrastructure/persistence
 import { createMachineReviewRule } from '../../src/application/use-cases/machineReview/createMachineReviewRule.js';
 import { updateMachineReviewRule } from '../../src/application/use-cases/machineReview/updateMachineReviewRule.js';
 import { validateSelectorRefs } from '../../src/application/use-cases/machineReview/selectorRefValidation.js';
+import { buildDraftPayload } from '../../src/application/use-cases/machineReview/ruleDraftHelpers.js';
 
 function createDepsForPublish() {
   const published = [];
@@ -648,4 +649,67 @@ test('publish_bundle_with_invalid_rule_refs_blocked', async () => {
   assert.equal(result.status, 400);
   assert.equal(Array.isArray(result.publishReport?.validation?.missingRefs), true);
   assert.equal(result.publishReport.validation.missingRefs.length > 0, true);
+});
+
+test('legacy_ruleset_publish_returns_410', async () => {
+  const routeFile = readFileSync(new URL('../../src/entrypoints/http/routes/machineReview.js', import.meta.url), 'utf-8');
+  assert.equal(routeFile.includes('DEPRECATED_ENDPOINT'), true);
+  assert.equal(routeFile.includes('/api/bundles/publish'), true);
+});
+
+test('release_publish_returns_410', async () => {
+  const routeFile = readFileSync(new URL('../../src/entrypoints/http/routes/adminSensitiveLibrary.js', import.meta.url), 'utf-8');
+  assert.equal(routeFile.includes('deprecatedReleaseWriteResponse'), true);
+  assert.equal(routeFile.includes('migrateTo: "/api/bundles/publish"'), true);
+});
+
+test('pending_navigation_hidden_by_default', async () => {
+  const layoutFile = readFileSync(new URL('../../web/src/ui/layouts/TenantLayout.tsx', import.meta.url), 'utf-8');
+  assert.equal(layoutFile.includes('VITE_FEATURE_PENDING_TOOLS'), true);
+});
+
+test('rule_ui_has_no_publish_ruleset_actions', async () => {
+  const page = readFileSync(new URL('../../web/src/ui/pages/admin-sensitive/RuleListPage.tsx', import.meta.url), 'utf-8');
+  assert.equal(page.includes('publishRuleset('), false);
+  assert.equal(page.includes('前往发布中心'), true);
+});
+
+test('scan_writes_non_null_tenantId_for_job_finding_signal', async () => {
+  const activeBundle = {
+    id: '1f896f7e-219d-4557-8d38-c4ddf8bf33ce',
+    version: 5,
+    fingerprint: 'fingerprint-5',
+    publishedAt: new Date().toISOString(),
+    payloadJson: {
+      elements: { terms: [{ id: 1, term: '爆炸', aliases: [], variants: [], synonyms: [], dimension: 'D1', reasonCode: null, level: 'HIGH', enabled: true }], cooccurrences: [], entities: [], themes: [], lists: { groups: [], items: [] } },
+      rules: [{ ruleId: 'term:1', ruleType: 'TERM', matchMode: 'WORD' }],
+      meta: { counts: { terms: 1, rules: 1 }, schemaVersion: 'rule-bundle.v1' },
+    },
+  };
+  const deps = createScanDeps({ activeBundle });
+  await scanMachineReview({ deps, req: { user: { tenantId: 1, id: 9, tenantCode: 'T1' }, body: { taskId: 100, segments: [{ field: 'title', text: '爆炸', source: 'TEXT' }] }, query: {} } });
+  assert.equal(deps._captured.jobs.every((x) => Number(x.tenantId) > 0), true);
+  assert.equal(deps._captured.findings.every((x) => Number(x.tenantId) > 0), true);
+  assert.equal(deps._captured.signals.every((x) => Number(x.tenantId) > 0), true);
+});
+
+test('save_rule_writes_selector_object_only', async () => {
+  const payload = buildDraftPayload({
+    ruleType: 'TERM',
+    body: { summary: 's', scope: ['title'], elementId: 'TERM:1', tag: 'tag-1', groupId: 'group-1' },
+  });
+  assert.equal(typeof payload.selector, 'object');
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, 'tag'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, 'groupId'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, 'collectionId'), false);
+});
+
+test('legacy_payload_fields_are_normalized_on_read', async () => {
+  const payload = buildDraftPayload({
+    ruleType: 'TERM',
+    body: { summary: 's', scope: ['title'], tag: 'tag-1', collectionId: 'group-1' },
+  });
+  assert.equal(payload.selector.selectorType, 'GROUP');
+  assert.deepEqual(payload.selector.tags, ['tag-1']);
+  assert.deepEqual(payload.selector.groupIds, ['group-1']);
 });

@@ -151,7 +151,7 @@ function toFindingFromHit({ hit, jobId, taskId, tenantId, bundle, useMatrix, sta
   };
 
   return {
-    tenantId: tenantId || null,
+    tenantId,
     bundleId: bundle?.id || null,
     jobId,
     taskId,
@@ -536,7 +536,8 @@ export async function scanMachineReview({ deps, req }) {
     }
   }
 
-  const tenantId = req.user?.tenantId || null;
+  const tenantId = Number(req.user?.tenantId || 0);
+  if (!tenantId) return { status: 400, body: { error: "tenantId is required" } };
   const dryRun = String(req.query?.dryRun || "").toLowerCase() === "true";
   const includeLegacy = String(req.query?.includeLegacy || "") === "1";
   const includeDecision = parseIncludeDecision(req);
@@ -569,7 +570,7 @@ export async function scanMachineReview({ deps, req }) {
       provider: SCAN_PROVIDER.LOCAL,
       configVersion: null,
       hits: [],
-      jobSummary: { totalHits: 0, byType: {}, byLevel: {}, meta: { mode: 'bundle_missing', tenantId: tenantId ?? null } },
+      jobSummary: { totalHits: 0, byType: {}, byLevel: {}, meta: { mode: 'bundle_missing', tenantId } },
     };
     const decision = {
       action: 'REVIEW_REQUIRED',
@@ -596,7 +597,7 @@ export async function scanMachineReview({ deps, req }) {
 
     const job = await deps.machineReviewJobWriteRepo.createJob({
       data: {
-        tenantId: tenantId || null,
+        tenantId,
         bundleId: null,
         taskId: task.id,
         status: 'DONE',
@@ -885,7 +886,7 @@ export async function scanMachineReview({ deps, req }) {
   try {
     job = await deps.machineReviewJobWriteRepo.createJob({
       data: {
-        tenantId: tenantId || null,
+        tenantId,
         bundleId: activeBundle.id,
         taskId: task.id,
         status: "RUNNING",
@@ -1010,7 +1011,7 @@ export async function scanMachineReview({ deps, req }) {
       await deps.machineReviewFindingWriteRepo.createManyFindings({ data: findings });
 
       const signals = findings.map((f) => ({
-        tenantId: tenantId || null,
+        tenantId,
         bundleId: activeBundle.id,
         isbn: task.isbn,
         recordId: null,
@@ -1038,7 +1039,7 @@ export async function scanMachineReview({ deps, req }) {
         });
         if (matched.signalMap.size > 0) {
           const patternSignals = Array.from(matched.signalMap.values()).map((item) => ({
-            tenantId: tenantId || null,
+            tenantId,
             bundleId: activeBundle.id,
             isbn: task.isbn,
             recordId: null,

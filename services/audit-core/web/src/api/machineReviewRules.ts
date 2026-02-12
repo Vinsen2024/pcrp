@@ -121,29 +121,6 @@ export async function fastPublishRule(ruleId: string): Promise<{
   }
 }
 
-export async function publishRuleset(payload: { effectiveAt?: string; note?: string } = {}): Promise<{
-  rulesetHash: string
-  executionRulesetHash?: string | null
-  managementRulesetHash?: string | null
-  publishEffect?: 'EXECUTION_CHANGED' | 'MANAGEMENT_ONLY' | 'NO_OP'
-  effectiveAt: string
-}> {
-  const resp = await apiPost<{
-    rulesetHash: string
-    executionRulesetHash?: string | null
-    managementRulesetHash?: string | null
-    publishEffect?: 'EXECUTION_CHANGED' | 'MANAGEMENT_ONLY' | 'NO_OP'
-    effectiveAt: string
-  }>('/api/machine-review/ruleset/publish', payload)
-  return {
-    rulesetHash: resp.rulesetHash,
-    executionRulesetHash: resp.executionRulesetHash ?? null,
-    managementRulesetHash: resp.managementRulesetHash ?? null,
-    publishEffect: resp.publishEffect,
-    effectiveAt: resp.effectiveAt,
-  }
-}
-
 
 export async function getActiveRuleset(): Promise<{ executionRulesetHash: string | null; effectiveAt: string | null }> {
   const resp = await apiGet<{ executionRulesetHash?: string | null; effectiveAt?: string | null }>(`/api/machine-review/rulesets/active`)

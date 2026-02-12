@@ -7,6 +7,21 @@ import { generateRecommendedRuleFromElement } from '../../../application/use-cas
 
 const router = express.Router();
 
+const RELEASE_DEPRECATION = {
+  deprecated: true,
+  bannerMessage: "敏感库 Release 链路已废弃，不再参与机审主链路；请使用 /api/bundles/publish 与 /api/bundles/:id/activate。",
+};
+
+function deprecatedReleaseWriteResponse(res) {
+  return res.status(410).json({
+    ok: false,
+    code: "DEPRECATED_ENDPOINT",
+    message: "旧 Release 写入能力已下线，请迁移到 RuleBundle 发布与激活接口。",
+    migrateTo: "/api/bundles/publish",
+    ...RELEASE_DEPRECATION,
+  });
+}
+
 router.use(requireRoleAny(["ADMIN", "TENANT_ADMIN"]));
 
 
@@ -750,7 +765,7 @@ router.get("/releases", async (req, res) => {
   if (tenantId == null) return null;
   const { page, pageSize } = parsePaging(req);
   const payload = await deps.sensitiveLibraryRepo.listReleases({ tenantId, page, pageSize });
-  return res.json({ ok: true, ...payload });
+  return res.json({ ok: true, ...payload, ...RELEASE_DEPRECATION });
 });
 
 router.get("/releases/preview", async (req, res) => {
@@ -762,7 +777,7 @@ router.get("/releases/preview", async (req, res) => {
     nextConfigVersion,
     tenantId,
   });
-  return res.json({ ok: true, ...preview });
+  return res.json({ ok: true, ...preview, ...RELEASE_DEPRECATION });
 });
 
 router.get("/releases/active", async (req, res) => {
@@ -770,15 +785,11 @@ router.get("/releases/active", async (req, res) => {
   const tenantId = requireTenantId(req, res);
   if (tenantId == null) return null;
   const active = await deps.sensitiveLibraryRepo.findActivePublishedRelease({ tenantId });
-  return res.json({ ok: true, item: active });
+  return res.json({ ok: true, item: active, ...RELEASE_DEPRECATION });
 });
 
 router.post("/releases/draft", async (req, res) => {
-  const deps = req.deps;
-  const tenantId = requireTenantId(req, res);
-  if (tenantId == null) return null;
-  const draft = await deps.sensitiveLibraryRepo.createDraftRelease({ tenantId });
-  return res.json({ ok: true, item: draft });
+  return deprecatedReleaseWriteResponse(res);
 });
 
 router.get("/releases/:id", async (req, res) => {
@@ -788,85 +799,23 @@ router.get("/releases/:id", async (req, res) => {
   const id = Number(req.params.id);
   const item = await deps.sensitiveLibraryRepo.findReleaseById({ tenantId, id });
   if (!item) return res.status(404).json({ ok: false, message: "release not found" });
-  return res.json({ ok: true, item });
+  return res.json({ ok: true, item, ...RELEASE_DEPRECATION });
 });
 
 router.post("/releases/:id/publish", async (req, res) => {
-  const deps = req.deps;
-  const tenantId = requireTenantId(req, res);
-  if (tenantId == null) return null;
-  const id = Number(req.params.id);
-  const configVersion = generateConfigVersion();
-  try {
-    const [draftEntries, publishedReleases] = await Promise.all([
-      deps.sensitiveListRepo.listAllItemsForConflictCheck({ tenantId }),
-      deps.sensitiveLibraryRepo.listPublishedReleases({ tenantId }),
-    ]);
-    const conflictSamples = findGlobalConflictSamples({
-      draftEntries,
-      publishedEntries: collectPublishedListEntries(publishedReleases),
-    });
-    if (conflictSamples.length > 0) {
-      return res.status(409).json({
-        ok: false,
-        code: "LIST_MUTUAL_EXCLUSION_CONFLICT",
-        message: "黑白名单存在冲突 ISBN，发布失败",
-        conflictCount: conflictSamples.length,
-        conflictSamples,
-      });
-    }
-
-    const snapshot = await buildSnapshot(deps, tenantId);
-    const published = await deps.sensitiveLibraryRepo.publishDraftRelease({
-      tenantId,
-      draftId: id,
-      publishedById: req.user.id,
-      configVersion,
-      snapshot,
-    });
-    return res.json({ ok: true, item: published });
-  } catch (error) {
-    return handleRouteError(res, error, "publish failed");
-  }
+  return deprecatedReleaseWriteResponse(res);
 });
 
 router.post("/releases/:id/activate", async (req, res) => {
-  const deps = req.deps;
-  const tenantId = requireTenantId(req, res);
-  if (tenantId == null) return null;
-  const id = Number(req.params.id);
-  try {
-    const activated = await deps.sensitiveLibraryRepo.activateRelease({ tenantId, id });
-    return res.json({ ok: true, item: activated });
-  } catch (error) {
-    return handleRouteError(res, error, "activate failed");
-  }
+  return deprecatedReleaseWriteResponse(res);
 });
 
 router.post("/releases/:id/deactivate", async (req, res) => {
-  const deps = req.deps;
-  const tenantId = requireTenantId(req, res);
-  if (tenantId == null) return null;
-  const id = Number(req.params.id);
-  try {
-    const deactivated = await deps.sensitiveLibraryRepo.deactivateRelease({ tenantId, id });
-    return res.json({ ok: true, item: deactivated });
-  } catch (error) {
-    return handleRouteError(res, error, "deactivate failed");
-  }
+  return deprecatedReleaseWriteResponse(res);
 });
 
 router.delete("/releases/:id", async (req, res) => {
-  const deps = req.deps;
-  const tenantId = requireTenantId(req, res);
-  if (tenantId == null) return null;
-  const id = Number(req.params.id);
-  try {
-    const deleted = await deps.sensitiveLibraryRepo.deleteDraftRelease({ tenantId, id });
-    return res.json({ ok: true, item: deleted });
-  } catch (error) {
-    return handleRouteError(res, error, "delete failed");
-  }
+  return deprecatedReleaseWriteResponse(res);
 });
 
 export default router;

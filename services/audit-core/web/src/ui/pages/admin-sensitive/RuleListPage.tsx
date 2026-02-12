@@ -9,7 +9,6 @@ import {
   deleteRule,
   getRules,
   markRuleReady,
-  publishRuleset,
   selectorSearch,
   getActiveRuleset,
   getRuleCoverage,
@@ -286,7 +285,7 @@ export function RuleListPage() {
           scope: newScope,
         })
       }
-      setMessage('规则草稿已创建。提示：创建后仍需发布 ruleset 才会影响机审。')
+      setMessage('规则草稿已创建。提示：需前往发布中心发布 RuleBundle 后才会生效。')
       setShowCreate(false)
       setCreateStep(1)
       setNewRuleId('')
@@ -326,27 +325,6 @@ export function RuleListPage() {
     }
   }
 
-  async function handlePublishRuleset() {
-    if (!hasPendingChanges) return
-    try {
-      setError('')
-      const result = await publishRuleset({ note: versionName.trim() || undefined })
-      const managementHash = String(result.managementRulesetHash || result.rulesetHash || '').slice(0, 8)
-      const executionHash = String(result.executionRulesetHash || '').slice(0, 8)
-      const effect = result.publishEffect || 'NO_OP'
-      const tip = `规则集发布完成：管理版本 ${managementHash || '—'} / 执行版本 ${executionHash || '—'} · ${effect} · ${result.effectiveAt}`
-      setMessage(tip)
-      dispatchToast(tip, 'success')
-      if (effect === 'MANAGEMENT_ONLY') {
-        dispatchToast('本次发布仅更新规则管理态，不会影响机审结果（执行规则未变）。', 'info')
-      }
-      await load()
-    } catch (err: any) {
-      setError(err?.message || '发布失败')
-      dispatchToast(err?.message || '发布失败', 'error')
-    }
-  }
-
   async function handlePublishSelectedPending() {
     const ids = selectedPendingRuleIds
     if (ids.length === 0) {
@@ -363,9 +341,9 @@ export function RuleListPage() {
           await markRuleReady(id)
         }
       }
-      await handlePublishRuleset()
+      navigate('/app/admin/sensitive/publish-center')
     } catch (err: any) {
-      setError(err?.message || '发布失败')
+      setError(err?.message || '准备待发布规则失败')
     }
   }
 
@@ -388,8 +366,8 @@ export function RuleListPage() {
             placeholder="发布版本名称（可修改）"
             style={{ minWidth: 240 }}
           />
-          <button id="publish-ruleset-btn" onClick={handlePublishRuleset} disabled={!hasPendingChanges} title={hasPendingChanges ? '发布待发布变更' : '暂无待发布变更'}>
-            发布规则集
+          <button id="publish-ruleset-btn" onClick={() => navigate('/app/admin/sensitive/publish-center')}>
+            前往发布中心
           </button>
           <button className="primary" onClick={() => setShowCreate((prev) => !prev)}>{showCreate ? "收起新增规则" : "新增规则"}</button>
         </div>
@@ -402,7 +380,7 @@ export function RuleListPage() {
         <div className="small" style={{ marginTop: 6 }}>机审按此版本运行：{activeExecutionHash || '—'}</div>
         <div className="small muted">effectiveAt: {activeEffectiveAt || '—'}</div>
         <div className="small" style={{ marginTop: 6 }}>
-          元素输入版本请在 <Link to="/app/admin/sensitive/releases">元素快照发布</Link> 查看/切换。
+          规则与元素统一在 <Link to="/app/admin/sensitive/publish-center">发布中心</Link> 以 RuleBundle 发布与激活。
         </div>
       </div>
 

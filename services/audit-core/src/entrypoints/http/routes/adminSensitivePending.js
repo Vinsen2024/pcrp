@@ -6,6 +6,10 @@ import approvePendingElement from "../../../application/use-cases/adminSensitive
 import rejectPendingElement from "../../../application/use-cases/adminSensitivePending/rejectPendingElement.js";
 
 const router = express.Router();
+const PENDING_DEPRECATION = {
+  deprecated: true,
+  bannerMessage: "待确认元素页面仅用于历史遗留/人工导入，不参与 RuleBundle 主链路。",
+};
 
 function handleRouteError(res, error, fallbackMessage) {
   const status = Number(error?.status) || 500;
@@ -32,7 +36,7 @@ router.get("/", requireRoleAny(["ADMIN", "TENANT_ADMIN"]), async (req, res) => {
       createdByName: item.createdBy ? userMap.get(item.createdBy)?.displayName || userMap.get(item.createdBy)?.username || null : null,
       reviewedByName: item.reviewedBy ? userMap.get(item.reviewedBy)?.displayName || userMap.get(item.reviewedBy)?.username || null : null,
     }));
-    return res.json({ ok: true, items: enriched });
+    return res.json({ ok: true, items: enriched, ...PENDING_DEPRECATION });
   } catch (error) {
     return handleRouteError(res, error, "failed to list pending elements");
   }
@@ -45,7 +49,7 @@ router.post("/", requireRoleAny(["ADMIN", "TENANT_ADMIN", "REVIEWER"]), async (r
       actor: req.user,
       body: req.body,
     });
-    return res.json({ ok: true, item });
+    return res.json({ ok: true, item, ...PENDING_DEPRECATION });
   } catch (error) {
     return handleRouteError(res, error, "failed to create pending element");
   }
@@ -58,7 +62,7 @@ router.post("/:id/approve", requireRoleAny(["ADMIN", "TENANT_ADMIN"]), async (re
       actor: req.user,
       id: req.params.id,
     });
-    return res.json({ ok: true, ...result });
+    return res.json({ ok: true, ...result, ...PENDING_DEPRECATION });
   } catch (error) {
     return handleRouteError(res, error, "failed to approve pending element");
   }
@@ -72,7 +76,7 @@ router.post("/:id/reject", requireRoleAny(["ADMIN", "TENANT_ADMIN"]), async (req
       id: req.params.id,
       note: req.body?.note,
     });
-    return res.json({ ok: true, ...result });
+    return res.json({ ok: true, ...result, ...PENDING_DEPRECATION });
   } catch (error) {
     return handleRouteError(res, error, "failed to reject pending element");
   }
@@ -87,7 +91,7 @@ router.delete("/:id", requireRoleAny(["ADMIN", "TENANT_ADMIN"]), async (req, res
       id: req.params.id,
     });
     if (!removed) return res.status(404).json({ ok: false, message: "pending item not found" });
-    return res.json({ ok: true });
+    return res.json({ ok: true, ...PENDING_DEPRECATION });
   } catch (error) {
     return handleRouteError(res, error, "failed to delete pending element");
   }

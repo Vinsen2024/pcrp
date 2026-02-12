@@ -12,6 +12,7 @@ export function TenantLayout() {
   const isTenantMember = !!me?.role && ['REVIEWER', 'REVIEW_LEAD', 'REVIEW_FINAL'].includes(me.role)
   const canViewReviewTasks = isTenantAdmin || isTenantMember
   const canViewDashboardAndAccount = isTenantMember
+  const pendingToolsEnabled = String(import.meta.env.VITE_FEATURE_PENDING_TOOLS || 'false').toLowerCase() === 'true'
   const [toasts, setToasts] = useState<Array<{ id: number; message: string; variant: 'success' | 'error' | 'info' }>>([])
 
   useEffect(() => {
@@ -129,9 +130,11 @@ export function TenantLayout() {
               <NavLink to="/app/admin/sensitive/terms" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
                 <span className="navTitle">敏感词</span>
               </NavLink>
-              <NavLink to="/app/admin/sensitive/pending" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-                <span className="navTitle">待处理敏感元素（历史/人工导入）</span>
-              </NavLink>
+              {pendingToolsEnabled && (
+                <NavLink to="/app/admin/sensitive/pending" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+                  <span className="navTitle">待处理敏感元素（历史/人工导入）</span>
+                </NavLink>
+              )}
               <NavLink to="/app/admin/sensitive/entities" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
                 <span className="navTitle">敏感主体</span>
               </NavLink>

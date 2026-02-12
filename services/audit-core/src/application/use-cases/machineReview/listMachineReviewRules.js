@@ -174,6 +174,10 @@ function buildRuleFromDraft(draft, baseRule) {
   };
 
   if (ruleType === "TERM") {
+    const selector = payload?.selector && typeof payload.selector === 'object' ? payload.selector : null;
+    const selectorElementId = Array.isArray(selector?.elementIds) && selector.elementIds.length > 0
+      ? selector.elementIds[0]
+      : selector?.elementId ?? payload.elementId ?? null;
     ruleEvidence = {
       ruleId,
       ruleType,
@@ -184,7 +188,7 @@ function buildRuleFromDraft(draft, baseRule) {
       semantics: payload.semantics ?? null,
       matchMode: payload.matchMode || "WORD",
       elements: [{
-        elementId: payload.elementId ?? null,
+        elementId: selectorElementId,
         canonical: payload.canonical ?? null,
         language: payload.language ?? null,
         dimension1: payload.dimension1 ?? null,

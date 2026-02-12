@@ -31,10 +31,26 @@ export function buildDraftPayload({ ruleType, body }) {
     ? body.scope.filter((item) => typeof item === "string" && item.trim())
     : [];
   const type = normalizeRuleType(ruleType);
+
+  const normalizedSelector = body?.selector && typeof body.selector === 'object'
+    ? body.selector
+    : {
+      selectorType: body?.elementId || body?.elementIds ? 'EXPLICIT_LIST' : body?.groupId || body?.collectionId ? 'GROUP' : body?.tag || body?.tags ? 'TAG' : 'TERM_QUERY',
+      ...(body?.elementId ? { elementIds: [String(body.elementId)] } : {}),
+      ...(Array.isArray(body?.elementIds) ? { elementIds: body.elementIds.map((item) => String(item)) } : {}),
+      ...(body?.tag ? { tags: [String(body.tag)] } : {}),
+      ...(Array.isArray(body?.tags) ? { tags: body.tags.map((item) => String(item)) } : {}),
+      ...(body?.groupId ? { groupIds: [String(body.groupId)] } : {}),
+      ...(body?.collectionId ? { groupIds: [String(body.collectionId)] } : {}),
+      query: {
+        enabled: true,
+        ...(body?.dimension1 ? { dimension: String(body.dimension1) } : {}),
+        ...(body?.level ? { level: String(body.level).toUpperCase() } : {}),
+      },
+    };
   if (type === "TERM") {
     return {
       canonical: body?.canonical ? String(body.canonical).trim() : null,
-      elementId: body?.elementId == null ? null : String(body.elementId),
       language: body?.language == null ? null : String(body.language),
       matchMode: body?.matchMode == null ? "WORD" : String(body.matchMode).toUpperCase(),
       semantics: body?.semantics == null ? null : String(body.semantics),
@@ -43,10 +59,7 @@ export function buildDraftPayload({ ruleType, body }) {
       dimension2: body?.dimension2 == null ? null : String(body.dimension2),
       level: body?.level == null ? null : String(body.level).toUpperCase(),
       scope: normalizedScope,
-      tag: body?.tag == null ? null : String(body.tag),
-      tags: Array.isArray(body?.tags) ? body.tags.map((item) => String(item)) : undefined,
-      groupId: body?.groupId == null ? null : String(body.groupId),
-      collectionId: body?.collectionId == null ? null : String(body.collectionId),
+      selector: normalizedSelector,
     };
   }
   if (type === "LIST") {

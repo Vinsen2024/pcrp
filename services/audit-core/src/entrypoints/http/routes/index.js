@@ -66,7 +66,6 @@ export function createRoutesRouter({ createRequestDeps }) {
   router.use("/upload-sessions", uploadSessions);
   router.use("/files", files);
   router.use("/import", imports);
-  router.use("/import", imports);
   router.use("/sensitive-terms", sensitiveTerms);
   router.use("/machine-review", machineReview);
   router.use("/platform-machine-review", platformMachineReview);
