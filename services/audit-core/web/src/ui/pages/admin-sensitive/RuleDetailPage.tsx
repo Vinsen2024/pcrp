@@ -5,7 +5,6 @@ import { RulePublishChecklist } from './RulePublishChecklist'
 import { RULE_SCOPE_FIELD_LABELS, type RuleScopeFieldKey } from '../review-new/modules/ruleScopeFields'
 import {
   deleteRule,
-  disableRule,
   getRuleDetail,
   markRuleReady,
   type RuleView,
@@ -79,6 +78,13 @@ function detectElementType(kind: string) {
 
 function detectElementSource(elementId?: string | null) {
   return elementId ? '引用' : '自建'
+}
+
+function selectorPreview(ruleEvidence: Record<string, unknown> | undefined) {
+  const record = asRecord(ruleEvidence)
+  const selector = asRecord(record?.selector)
+  if (!selector) return '—'
+  return JSON.stringify(selector)
 }
 
 export function RuleDetailPage() {
@@ -304,11 +310,10 @@ export function RuleDetailPage() {
             <div className="sectionTitle">基础信息</div>
             <div className="small" style={{ marginTop: 8 }}>规则名：{item.ruleName || item.summary || item.ruleId}</div>
             <div className="small">规则类型：{item.ruleType}</div>
-            <div className="small">匹配方式：{item.matchMode || '—'}</div>
-            <div className="small">过滤范围：{formatScopeLabels(item.scope)}</div>
+            <div className="small">Selector：{selectorPreview(item.ruleEvidence)}</div>
+            <div className="small">Action：{item.matchMode || '—'}</div>
             <div className="small">状态：<span className="tag" style={statusTagStyle(status)}>{formatRuleStatusText(status)}</span></div>
-            <div className="small muted">ruleId: {item.ruleId}</div>
-            <div className="small muted">ruleTrack: {item.ruleTrack}</div>
+            <div className="small">过滤范围：{formatScopeLabels(item.scope)}</div>
             <div className="small">线上生效: {item.isInActiveRuleset ? '是' : '否'}</div>
             <div className="small">未发布变更: {item.hasUnpublishedChanges ? '是' : '否'}</div>
             {status === 'DISABLED' && item.isInActiveRuleset && (
@@ -317,9 +322,6 @@ export function RuleDetailPage() {
             {status === 'READY' && (
               <div className="small" style={{ color: '#92400e', marginTop: 6 }}>已加入待发布变更，发布后生效</div>
             )}
-            <div className="small">lastPublishedAt: {item.lastPublishedAt || '—'}</div>
-            <div className="small">effectiveAt: {item.effectiveAt || '—'}</div>
-            <div className="small">rulesetHash: {item.rulesetHash || '—'}</div>
             {item.ruleType === 'LIST' && (
               <div style={{ marginTop: 10 }}>
                 <Link to="/app/admin/sensitive/lists/groups">进入清单管理（只读入口）</Link>
