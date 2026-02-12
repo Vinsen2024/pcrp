@@ -42,7 +42,6 @@ function TermsPanel() {
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
   const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
-  const [activeLoading, setActiveLoading] = useState(false)
 
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
@@ -97,18 +96,14 @@ function TermsPanel() {
   }, [])
 
   useEffect(() => {
-    const loadActive = async () => {
-      setActiveLoading(true)
+    ;(async () => {
       try {
         const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active')
         setActiveRelease(resp.item)
       } catch {
         setActiveRelease(null)
-      } finally {
-        setActiveLoading(false)
       }
-    }
-    loadActive()
+    })()
   }, [])
 
   function startEdit(item: SensitiveLibraryTermItem) {
@@ -215,15 +210,6 @@ function TermsPanel() {
       {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
       {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
 
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="sectionTitle">当前元素快照版本</div>
-        <div className="small" style={{ marginTop: 6 }}>
-          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未入快照'}`}
-        </div>
-        <div className="small muted" style={{ marginTop: 4 }}>
-          变更仅更新草稿，需在版本快照切换后被机审读取。
-        </div>
-      </div>
 
       <div className="card">
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
