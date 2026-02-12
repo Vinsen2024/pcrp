@@ -40,7 +40,7 @@ function normalizeCompanions(input) {
     .filter(Boolean);
 }
 
-function toCooccurrenceDto(row) {
+function toCooccurrenceDto(row, bindings = null) {
   return {
     id: row.id,
     tenantId: row.tenantId,
@@ -51,6 +51,8 @@ function toCooccurrenceDto(row) {
     enabled: row.enabled,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    tagIds: bindings?.tagIds || [],
+    groupIds: bindings?.groupIds || [],
   };
 }
 
@@ -104,6 +106,37 @@ async function replaceTermBindings(prisma, { tenantId, termId, tagIds = [], grou
     }
   });
 }
+
+
+async function loadCooccurrenceBindingsMap(prisma, tenantId, cooccurrenceIds = []) {
+  const ids = Array.from(new Set((Array.isArray(cooccurrenceIds) ? cooccurrenceIds : []).map((id) => Number(id)).filter(Number.isFinite)));
+  if (ids.length === 0) return new Map();
+  const [tags, groups] = await Promise.all([
+    prisma.sensitiveCooccurrenceTag.findMany({ where: { tenantId: Number(tenantId), cooccurrenceId: { in: ids } }, select: { cooccurrenceId: true, tagId: true } }),
+    prisma.sensitiveCooccurrenceGroup.findMany({ where: { tenantId: Number(tenantId), cooccurrenceId: { in: ids } }, select: { cooccurrenceId: true, groupId: true } }),
+  ]);
+  const map = new Map();
+  ids.forEach((id) => map.set(id, { tagIds: [], groupIds: [] }));
+  tags.forEach((row) => map.get(row.cooccurrenceId)?.tagIds.push(String(row.tagId)));
+  groups.forEach((row) => map.get(row.cooccurrenceId)?.groupIds.push(String(row.groupId)));
+  return map;
+}
+
+async function replaceCooccurrenceBindings(prisma, { tenantId, cooccurrenceId, tagIds = [], groupIds = [] }) {
+  const safeTagIds = Array.from(new Set((Array.isArray(tagIds) ? tagIds : []).map((id) => String(id)).filter(Boolean)));
+  const safeGroupIds = Array.from(new Set((Array.isArray(groupIds) ? groupIds : []).map((id) => String(id)).filter(Boolean)));
+  await prisma.$transaction(async (tx) => {
+    await tx.sensitiveCooccurrenceTag.deleteMany({ where: { tenantId: Number(tenantId), cooccurrenceId: Number(cooccurrenceId) } });
+    await tx.sensitiveCooccurrenceGroup.deleteMany({ where: { tenantId: Number(tenantId), cooccurrenceId: Number(cooccurrenceId) } });
+    if (safeTagIds.length > 0) {
+      await tx.sensitiveCooccurrenceTag.createMany({ data: safeTagIds.map((tagId) => ({ tenantId: Number(tenantId), cooccurrenceId: Number(cooccurrenceId), tagId })) });
+    }
+    if (safeGroupIds.length > 0) {
+      await tx.sensitiveCooccurrenceGroup.createMany({ data: safeGroupIds.map((groupId) => ({ tenantId: Number(tenantId), cooccurrenceId: Number(cooccurrenceId), groupId })) });
+    }
+  });
+}
+
 function toReleaseDto(row) {
   const terms = parseJsonArray(row.termsJson);
   const cooccurrences = parseJsonArray(row.cooccurrencesJson);
@@ -445,7 +478,6 @@ export function createSensitiveLibraryRepo(prisma) {
         where: { id: Number(id) },
         data: { enabled: Boolean(enabled) },
       });
-      await replaceTermBindings(prisma, { tenantId: safeTenantId, termId: updated.id, tagIds: data?.tagIds || [], groupIds: data?.groupIds || [] });
       const bound = (await loadTermBindingsMap(prisma, safeTenantId, [updated.id])).get(updated.id);
       return toTermDto(updated, bound);
     },
@@ -474,11 +506,12 @@ export function createSensitiveLibraryRepo(prisma) {
           take: safePageSize,
         }),
       ]);
+      const bindingMap = await loadCooccurrenceBindingsMap(prisma, safeTenantId, items.map((item) => item.id));
       return {
         total,
         page: safePage,
         pageSize: safePageSize,
-        items: items.map(toCooccurrenceDto),
+        items: items.map((item) => toCooccurrenceDto(item, bindingMap.get(item.id))),
       };
     },
 
@@ -495,7 +528,9 @@ export function createSensitiveLibraryRepo(prisma) {
           enabled: data.enabled,
         },
       });
-      return toCooccurrenceDto(created);
+      await replaceCooccurrenceBindings(prisma, { tenantId: safeTenantId, cooccurrenceId: created.id, tagIds: data?.tagIds || [], groupIds: data?.groupIds || [] });
+      const bound = (await loadCooccurrenceBindingsMap(prisma, safeTenantId, [created.id])).get(created.id);
+      return toCooccurrenceDto(created, bound);
     },
 
     async updateCooccurrence({ tenantId, id, data }) {
@@ -519,7 +554,9 @@ export function createSensitiveLibraryRepo(prisma) {
           enabled: data.enabled,
         },
       });
-      return toCooccurrenceDto(updated);
+      await replaceCooccurrenceBindings(prisma, { tenantId: safeTenantId, cooccurrenceId: updated.id, tagIds: data?.tagIds || [], groupIds: data?.groupIds || [] });
+      const bound = (await loadCooccurrenceBindingsMap(prisma, safeTenantId, [updated.id])).get(updated.id);
+      return toCooccurrenceDto(updated, bound);
     },
 
     async findCooccurrenceById({ tenantId, id }) {
@@ -527,7 +564,9 @@ export function createSensitiveLibraryRepo(prisma) {
       const row = await prisma.sensitiveLibraryCooccurrence.findFirst({
         where: { id: Number(id), tenantId: safeTenantId },
       });
-      return row ? toCooccurrenceDto(row) : null;
+      if (!row) return null;
+      const bound = (await loadCooccurrenceBindingsMap(prisma, safeTenantId, [row.id])).get(row.id);
+      return toCooccurrenceDto(row, bound);
     },
 
     async toggleCooccurrenceEnabled({ tenantId, id, enabled }) {
@@ -544,7 +583,8 @@ export function createSensitiveLibraryRepo(prisma) {
         where: { id: Number(id) },
         data: { enabled: Boolean(enabled) },
       });
-      return toCooccurrenceDto(updated);
+      const bound = (await loadCooccurrenceBindingsMap(prisma, safeTenantId, [updated.id])).get(updated.id);
+      return toCooccurrenceDto(updated, bound);
     },
 
     async listReleases({ tenantId, page, pageSize }) {

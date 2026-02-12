@@ -57,7 +57,7 @@ function normalizeBooleanFilter(value) {
   return null;
 }
 
-function toEntityDto(row) {
+function toEntityDto(row, bindings = null) {
   const aliases = dedupeAliases(parseJsonArray(row.aliasesJson), row.name);
   return {
     id: row.id,
@@ -74,7 +74,34 @@ function toEntityDto(row) {
     createdBy: row.createdBy ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    tagIds: bindings?.tagIds || [],
+    groupIds: bindings?.groupIds || [],
   };
+}
+
+async function loadEntityBindingsMap(prisma, tenantId, entityIds = []) {
+  const ids = Array.from(new Set((Array.isArray(entityIds) ? entityIds : []).map((id) => Number(id)).filter(Number.isFinite)));
+  if (ids.length === 0) return new Map();
+  const [tags, groups] = await Promise.all([
+    prisma.sensitiveEntityTag.findMany({ where: { tenantId: Number(tenantId), entityId: { in: ids } }, select: { entityId: true, tagId: true } }),
+    prisma.sensitiveEntityGroup.findMany({ where: { tenantId: Number(tenantId), entityId: { in: ids } }, select: { entityId: true, groupId: true } }),
+  ]);
+  const map = new Map();
+  ids.forEach((id) => map.set(id, { tagIds: [], groupIds: [] }));
+  tags.forEach((row) => map.get(row.entityId)?.tagIds.push(String(row.tagId)));
+  groups.forEach((row) => map.get(row.entityId)?.groupIds.push(String(row.groupId)));
+  return map;
+}
+
+async function replaceEntityBindings(prisma, { tenantId, entityId, tagIds = [], groupIds = [] }) {
+  const safeTagIds = Array.from(new Set((Array.isArray(tagIds) ? tagIds : []).map((id) => String(id)).filter(Boolean)));
+  const safeGroupIds = Array.from(new Set((Array.isArray(groupIds) ? groupIds : []).map((id) => String(id)).filter(Boolean)));
+  await prisma.$transaction(async (tx) => {
+    await tx.sensitiveEntityTag.deleteMany({ where: { tenantId: Number(tenantId), entityId: Number(entityId) } });
+    await tx.sensitiveEntityGroup.deleteMany({ where: { tenantId: Number(tenantId), entityId: Number(entityId) } });
+    if (safeTagIds.length > 0) await tx.sensitiveEntityTag.createMany({ data: safeTagIds.map((tagId) => ({ tenantId: Number(tenantId), entityId: Number(entityId), tagId })) });
+    if (safeGroupIds.length > 0) await tx.sensitiveEntityGroup.createMany({ data: safeGroupIds.map((groupId) => ({ tenantId: Number(tenantId), entityId: Number(entityId), groupId })) });
+  });
 }
 
 function buildWhere({ tenantId, type, enabled }) {
@@ -111,12 +138,15 @@ export function createSensitiveEntityRepo(prisma) {
         where,
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       });
-      return rows.map(toEntityDto);
+      const bindingMap = await loadEntityBindingsMap(prisma, Number(tenantId), rows.map((row) => row.id));
+      return rows.map((row) => toEntityDto(row, bindingMap.get(row.id)));
     },
 
     async findById({ id }) {
       const row = await prisma.sensitiveEntity.findUnique({ where: { id: Number(id) } });
-      return row ? toEntityDto(row) : null;
+      if (!row) return null;
+      const bound = (await loadEntityBindingsMap(prisma, row.tenantId, [row.id])).get(row.id);
+      return toEntityDto(row, bound);
     },
 
     async createEntity({ tenantId, createdBy, data }) {
@@ -128,9 +158,10 @@ export function createSensitiveEntityRepo(prisma) {
         throw error;
       }
       const aliases = dedupeAliases(normalizeAliasesInput(data?.aliases), name);
+      const safeTenantId = Number(tenantId);
       const created = await prisma.sensitiveEntity.create({
         data: {
-          tenantId: Number(tenantId),
+          tenantId: safeTenantId,
           type: normalizedType,
           name,
           aliasesJson: aliases.length > 0 ? JSON.stringify(aliases) : null,
@@ -141,7 +172,9 @@ export function createSensitiveEntityRepo(prisma) {
           createdBy: createdBy == null ? null : Number(createdBy),
         },
       });
-      return toEntityDto(created);
+      await replaceEntityBindings(prisma, { tenantId: safeTenantId, entityId: created.id, tagIds: data?.tagIds || [], groupIds: data?.groupIds || [] });
+      const bound = (await loadEntityBindingsMap(prisma, safeTenantId, [created.id])).get(created.id);
+      return toEntityDto(created, bound);
     },
 
     async updateEntity({ id, data }) {
@@ -167,7 +200,9 @@ export function createSensitiveEntityRepo(prisma) {
           enabled: data?.enabled ?? existing.enabled,
         },
       });
-      return toEntityDto(updated);
+      await replaceEntityBindings(prisma, { tenantId: existing.tenantId, entityId: updated.id, tagIds: data?.tagIds || [], groupIds: data?.groupIds || [] });
+      const bound = (await loadEntityBindingsMap(prisma, existing.tenantId, [updated.id])).get(updated.id);
+      return toEntityDto(updated, bound);
     },
 
     async toggleEnabled({ id, enabled }) {
@@ -175,7 +210,8 @@ export function createSensitiveEntityRepo(prisma) {
         where: { id: Number(id) },
         data: { enabled: Boolean(enabled) },
       });
-      return toEntityDto(updated);
+      const bound = (await loadEntityBindingsMap(prisma, updated.tenantId, [updated.id])).get(updated.id);
+      return toEntityDto(updated, bound);
     },
 
     async getEnabledSnapshot({ tenantId }) {

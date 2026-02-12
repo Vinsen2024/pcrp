@@ -43,6 +43,10 @@ export function buildDraftPayload({ ruleType, body }) {
       dimension2: body?.dimension2 == null ? null : String(body.dimension2),
       level: body?.level == null ? null : String(body.level).toUpperCase(),
       scope: normalizedScope,
+      tag: body?.tag == null ? null : String(body.tag),
+      tags: Array.isArray(body?.tags) ? body.tags.map((item) => String(item)) : undefined,
+      groupId: body?.groupId == null ? null : String(body.groupId),
+      collectionId: body?.collectionId == null ? null : String(body.collectionId),
     };
   }
   if (type === "LIST") {

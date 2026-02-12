@@ -34,7 +34,7 @@ function normalizeBooleanFilter(value) {
   return null;
 }
 
-function toThemeDto(row) {
+function toThemeDto(row, bindings = null) {
   return {
     id: row.id,
     tenantId: row.tenantId,
@@ -51,7 +51,34 @@ function toThemeDto(row) {
     createdBy: row.createdBy ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    tagIds: bindings?.tagIds || [],
+    groupIds: bindings?.groupIds || [],
   };
+}
+
+async function loadThemeBindingsMap(prisma, tenantId, themeIds = []) {
+  const ids = Array.from(new Set((Array.isArray(themeIds) ? themeIds : []).map((id) => Number(id)).filter(Number.isFinite)));
+  if (ids.length === 0) return new Map();
+  const [tags, groups] = await Promise.all([
+    prisma.sensitiveThemeTag.findMany({ where: { tenantId: Number(tenantId), themeId: { in: ids } }, select: { themeId: true, tagId: true } }),
+    prisma.sensitiveThemeGroup.findMany({ where: { tenantId: Number(tenantId), themeId: { in: ids } }, select: { themeId: true, groupId: true } }),
+  ]);
+  const map = new Map();
+  ids.forEach((id) => map.set(id, { tagIds: [], groupIds: [] }));
+  tags.forEach((row) => map.get(row.themeId)?.tagIds.push(String(row.tagId)));
+  groups.forEach((row) => map.get(row.themeId)?.groupIds.push(String(row.groupId)));
+  return map;
+}
+
+async function replaceThemeBindings(prisma, { tenantId, themeId, tagIds = [], groupIds = [] }) {
+  const safeTagIds = Array.from(new Set((Array.isArray(tagIds) ? tagIds : []).map((id) => String(id)).filter(Boolean)));
+  const safeGroupIds = Array.from(new Set((Array.isArray(groupIds) ? groupIds : []).map((id) => String(id)).filter(Boolean)));
+  await prisma.$transaction(async (tx) => {
+    await tx.sensitiveThemeTag.deleteMany({ where: { tenantId: Number(tenantId), themeId: Number(themeId) } });
+    await tx.sensitiveThemeGroup.deleteMany({ where: { tenantId: Number(tenantId), themeId: Number(themeId) } });
+    if (safeTagIds.length > 0) await tx.sensitiveThemeTag.createMany({ data: safeTagIds.map((tagId) => ({ tenantId: Number(tenantId), themeId: Number(themeId), tagId })) });
+    if (safeGroupIds.length > 0) await tx.sensitiveThemeGroup.createMany({ data: safeGroupIds.map((groupId) => ({ tenantId: Number(tenantId), themeId: Number(themeId), groupId })) });
+  });
 }
 
 function buildWhere({ tenantId, enabled }) {
@@ -78,12 +105,15 @@ export function createSensitiveThemeRepo(prisma) {
         where,
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       });
-      return rows.map(toThemeDto);
+      const bindingMap = await loadThemeBindingsMap(prisma, Number(tenantId), rows.map((row) => row.id));
+      return rows.map((row) => toThemeDto(row, bindingMap.get(row.id)));
     },
 
     async findById({ id }) {
       const row = await prisma.sensitiveTheme.findUnique({ where: { id: Number(id) } });
-      return row ? toThemeDto(row) : null;
+      if (!row) return null;
+      const bound = (await loadThemeBindingsMap(prisma, row.tenantId, [row.id])).get(row.id);
+      return toThemeDto(row, bound);
     },
 
     async createTheme({ tenantId, createdBy, data }) {
@@ -94,9 +124,10 @@ export function createSensitiveThemeRepo(prisma) {
         error.status = 400;
         throw error;
       }
+      const safeTenantId = Number(tenantId);
       const created = await prisma.sensitiveTheme.create({
         data: {
-          tenantId: Number(tenantId),
+          tenantId: safeTenantId,
           code,
           name,
           description: data?.description == null ? null : String(data.description),
@@ -110,7 +141,9 @@ export function createSensitiveThemeRepo(prisma) {
           createdBy: createdBy == null ? null : Number(createdBy),
         },
       });
-      return toThemeDto(created);
+      await replaceThemeBindings(prisma, { tenantId: safeTenantId, themeId: created.id, tagIds: data?.tagIds || [], groupIds: data?.groupIds || [] });
+      const bound = (await loadThemeBindingsMap(prisma, safeTenantId, [created.id])).get(created.id);
+      return toThemeDto(created, bound);
     },
 
     async updateTheme({ id, data }) {
@@ -138,7 +171,9 @@ export function createSensitiveThemeRepo(prisma) {
           enabled: data?.enabled ?? existing.enabled,
         },
       });
-      return toThemeDto(updated);
+      await replaceThemeBindings(prisma, { tenantId: existing.tenantId, themeId: updated.id, tagIds: data?.tagIds || [], groupIds: data?.groupIds || [] });
+      const bound = (await loadThemeBindingsMap(prisma, existing.tenantId, [updated.id])).get(updated.id);
+      return toThemeDto(updated, bound);
     },
 
     async toggleEnabled({ id, enabled }) {
@@ -146,7 +181,8 @@ export function createSensitiveThemeRepo(prisma) {
         where: { id: Number(id) },
         data: { enabled: Boolean(enabled) },
       });
-      return toThemeDto(updated);
+      const bound = (await loadThemeBindingsMap(prisma, updated.tenantId, [updated.id])).get(updated.id);
+      return toThemeDto(updated, bound);
     },
 
     async getEnabledSnapshot({ tenantId }) {

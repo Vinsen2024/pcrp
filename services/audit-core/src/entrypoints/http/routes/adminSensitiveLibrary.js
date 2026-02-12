@@ -438,6 +438,7 @@ router.post("/cooccurrence", async (req, res) => {
     return res.status(400).json({ ok: false, message: "anchor/companions/level are required" });
   }
   try {
+    const bindings = await validateTaxonomyBindings(deps, tenantId, req.body?.tagIds || [], req.body?.groupIds || []);
     const created = await deps.sensitiveLibraryRepo.createCooccurrence({
       tenantId,
       data: {
@@ -474,6 +475,7 @@ router.put("/cooccurrence/:id", async (req, res) => {
     return res.status(400).json({ ok: false, message: "anchor/companions/level are required" });
   }
 
+  const bindings = await validateTaxonomyBindings(deps, tenantId, req.body?.tagIds || existing.tagIds || [], req.body?.groupIds || existing.groupIds || []);
   const updated = await deps.sensitiveLibraryRepo.updateCooccurrence({
     tenantId,
     id,
@@ -538,6 +540,7 @@ router.post("/entities", async (req, res) => {
     return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
   try {
+    const bindings = await validateTaxonomyBindings(deps, tenantId, req.body?.tagIds || [], req.body?.groupIds || []);
     const created = await deps.sensitiveEntityRepo.createEntity({
       tenantId,
       createdBy: req.user?.id ?? null,
@@ -585,6 +588,7 @@ router.put("/entities/:id", async (req, res) => {
     return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
   try {
+    const bindings = await validateTaxonomyBindings(deps, tenantId, req.body?.tagIds || existing.tagIds || [], req.body?.groupIds || existing.groupIds || []);
     const updated = await deps.sensitiveEntityRepo.updateEntity({
       id,
       data: {
@@ -650,6 +654,7 @@ router.post("/themes", async (req, res) => {
     return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
   try {
+    const bindings = await validateTaxonomyBindings(deps, tenantId, req.body?.tagIds || [], req.body?.groupIds || []);
     const created = await deps.sensitiveThemeRepo.createTheme({
       tenantId,
       createdBy: req.user?.id ?? null,
@@ -700,6 +705,7 @@ router.put("/themes/:id", async (req, res) => {
     return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
   try {
+    const bindings = await validateTaxonomyBindings(deps, tenantId, req.body?.tagIds || existing.tagIds || [], req.body?.groupIds || existing.groupIds || []);
     const updated = await deps.sensitiveThemeRepo.updateTheme({
       id,
       data: {

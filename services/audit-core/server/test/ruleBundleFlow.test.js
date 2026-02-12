@@ -9,6 +9,9 @@ import { getRuleCoverage } from '../../src/application/use-cases/bundles/ruleCov
 import { generateRecommendedRuleFromElement } from '../../src/application/use-cases/machineReview/generateRecommendedRuleFromElement.js';
 import { createTaxonomyRepo } from '../../src/infrastructure/persistence/prisma/taxonomyRepo.prisma.js';
 import { buildRuleBundlePayload } from '../../src/application/use-cases/bundles/buildRuleBundlePayload.js';
+import { buildImpactReport } from '../../src/application/use-cases/bundles/coverageImpact.js';
+import { createSensitiveLibraryRepo } from '../../src/infrastructure/persistence/prisma/sensitiveLibraryRepo.prisma.js';
+import { createMachineReviewRule } from '../../src/application/use-cases/machineReview/createMachineReviewRule.js';
 
 function createDepsForPublish() {
   const published = [];
@@ -435,4 +438,110 @@ test('bundle_build_includes_tag_group_in_elementProfile', async () => {
   const result = await buildRuleBundlePayload({ deps, tenantId: 1 });
   assert.equal(result.payload.elements.terms[0].tags.includes('tag-1'), true);
   assert.equal(result.payload.elements.terms[0].groups.includes('group-1'), true);
+});
+
+
+test('bind_term_to_tag_group_success', async () => {
+  const terms = [];
+  const termTags = [];
+  const termGroups = [];
+  const prisma = {
+    sensitiveLibraryTerm: {
+      create: async ({ data }) => { const row = { id: terms.length + 1, createdAt: new Date(), updatedAt: new Date(), ...data, aliasesJson: data.aliasesJson || '[]', variantsJson: data.variantsJson || '[]', synonymsJson: data.synonymsJson || '[]' }; terms.push(row); return row; },
+      findFirst: async ({ where }) => terms.find((t) => t.id === where.id && t.tenantId === where.tenantId) || null,
+      update: async ({ where, data }) => { const idx = terms.findIndex((t) => t.id === where.id); terms[idx] = { ...terms[idx], ...data, updatedAt: new Date() }; return terms[idx]; },
+      count: async () => terms.length,
+      findMany: async () => terms,
+    },
+    sensitiveTermTag: {
+      findMany: async ({ where }) => termTags.filter((r) => r.tenantId === where.tenantId && where.termId?.in?.includes(r.termId)),
+      deleteMany: async ({ where }) => { for (let i = termTags.length - 1; i >= 0; i -= 1) if (termTags[i].tenantId === where.tenantId && termTags[i].termId === where.termId) termTags.splice(i, 1); },
+      createMany: async ({ data }) => { termTags.push(...data); },
+    },
+    sensitiveTermGroup: {
+      findMany: async ({ where }) => termGroups.filter((r) => r.tenantId === where.tenantId && where.termId?.in?.includes(r.termId)),
+      deleteMany: async ({ where }) => { for (let i = termGroups.length - 1; i >= 0; i -= 1) if (termGroups[i].tenantId === where.tenantId && termGroups[i].termId === where.termId) termGroups.splice(i, 1); },
+      createMany: async ({ data }) => { termGroups.push(...data); },
+    },
+    $transaction: async (arg) => Array.isArray(arg) ? Promise.all(arg) : arg(prisma),
+  };
+  const repo = createSensitiveLibraryRepo(prisma);
+  const row = await repo.createTerm({ tenantId: 1, data: { term: '测试词', language: 'ZH', aliases: [], variants: [], synonyms: [], dimension: 'POLITICS', level: 'HIGH', enabled: true, tagIds: ['tag-1'], groupIds: ['group-1'] } });
+  assert.deepEqual(row.tagIds, ['tag-1']);
+  assert.deepEqual(row.groupIds, ['group-1']);
+});
+
+test('bind_term_to_tag_wrong_tenant_404_or_400', async () => {
+  const deps = {
+    prisma: {
+      sensitiveTag: { findMany: async () => [] },
+      sensitiveGroup: { findMany: async () => [] },
+    },
+    machineReviewRuleDraftRepo: {
+      findById: async () => null,
+      upsert: async () => ({ id: 'rule-1' }),
+    },
+  };
+  const resp = await createMachineReviewRule({
+    deps,
+    req: {
+      user: { tenantId: 1, id: 2 },
+      body: { summary: 's', scope: ['title'], ruleType: 'TERM', ruleTrack: 'ELEMENT_BASED', tags: ['cross-tenant-tag'] },
+    },
+  });
+  assert.equal(resp.status, 400);
+});
+
+test('rule_selector_tag_group_validation_fails_if_disabled', async () => {
+  const deps = {
+    prisma: {
+      sensitiveTag: { findMany: async () => [] },
+      sensitiveGroup: { findMany: async () => [] },
+    },
+    machineReviewRuleDraftRepo: {
+      findById: async () => null,
+      upsert: async () => ({ id: 'rule-1' }),
+    },
+  };
+  const resp = await createMachineReviewRule({
+    deps,
+    req: {
+      user: { tenantId: 1, id: 2 },
+      body: { summary: 's', scope: ['title'], ruleType: 'TERM', ruleTrack: 'ELEMENT_BASED', tag: 'disabled-tag', groupId: 'disabled-group' },
+    },
+  });
+  assert.equal(resp.status, 400);
+  assert.equal(String(resp.error).includes('invalid selector'), true);
+});
+
+test('coverage_tag_selector_counts_correct', async () => {
+  const deps = {
+    ruleBundleRepo: {
+      findActive: async () => ({
+        id: 'b1',
+        version: 1,
+        payloadJson: {
+          elements: { terms: [{ id: 1, term: 'a', tags: ['tag-1'], groups: [], enabled: true }, { id: 2, term: 'b', tags: ['tag-2'], groups: [], enabled: true }], entities: [], themes: [], cooccurrences: [], lists: { groups: [], items: [] } },
+          rules: [{ ruleId: 'r-tag', ruleType: 'TERM', selector: { selectorType: 'TAG', tags: ['tag-1'] }, payload: { tags: ['tag-1'] } }],
+        },
+      }),
+    },
+  };
+  const resp = await getRuleCoverage({ deps, req: { user: { tenantId: 1 }, params: { ruleId: 'r-tag' }, query: {} } });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.coveredCount, 1);
+});
+
+test('impact_report_changes_when_element_tag_changes', async () => {
+  const report = buildImpactReport({
+    previousBundlePayload: {
+      elements: { terms: [{ id: 1, term: '爆炸', tags: [], groups: [], enabled: true }], entities: [], themes: [], cooccurrences: [], lists: { groups: [], items: [] } },
+      rules: [{ ruleId: 'r-tag', ruleType: 'TERM', payload: { tags: ['tag-1'] } }],
+    },
+    nextBundlePayload: {
+      elements: { terms: [{ id: 1, term: '爆炸', tags: ['tag-1'], groups: [], enabled: true }], entities: [], themes: [], cooccurrences: [], lists: { groups: [], items: [] } },
+      rules: [{ ruleId: 'r-tag', ruleType: 'TERM', payload: { tags: ['tag-1'] } }],
+    },
+  });
+  assert.equal(report.rulesImpacted.some((item) => item.ruleId === 'r-tag' && item.impactType === 'INPUT_EXPANDED'), true);
 });
