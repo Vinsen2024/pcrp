@@ -56,7 +56,6 @@ export function SensitiveEntitiesPage() {
   const [publishedFilter, setPublishedFilter] = useState('')
   const [query, setQuery] = useState('')
   const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
-  const [activeLoading, setActiveLoading] = useState(false)
 
   const [form, setForm] = useState<EntityFormState>(() => buildEmptyForm('CONTRIBUTOR'))
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -102,18 +101,14 @@ export function SensitiveEntitiesPage() {
   }, [activeType, enabledFilter, publishedFilter])
 
   useEffect(() => {
-    const loadActive = async () => {
-      setActiveLoading(true)
+    ;(async () => {
       try {
         const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active')
         setActiveRelease(resp.item)
       } catch {
         setActiveRelease(null)
-      } finally {
-        setActiveLoading(false)
       }
-    }
-    loadActive()
+    })()
   }, [])
 
   function resetForm(type: SensitiveEntityType = activeType) {
@@ -210,17 +205,6 @@ export function SensitiveEntitiesPage() {
 
       {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
       {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
-
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="sectionTitle">当前元素快照版本</div>
-        <div className="small" style={{ marginTop: 6 }}>
-          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未入快照'}`}
-        </div>
-        <div className="small muted" style={{ marginTop: 4 }}>
-          变更仅更新草稿，需在版本快照切换后被机审读取。
-        </div>
-      </div>
-
       <ElementRuleReferencesCard elementId={editingId ? `ENTITY:${editingId}` : null} />
 
       <div className="card" style={{ marginBottom: 12 }}>
