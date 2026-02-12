@@ -52,14 +52,30 @@ function parseTermQuery(rule) {
 
 export function buildRuleSelector(rule = {}) {
   const payload = rule?.payload && typeof rule.payload === 'object' ? rule.payload : {};
-  if (Array.isArray(payload.elementIds) && payload.elementIds.length > 0) {
-    return { selectorType: 'EXPLICIT_LIST', elementIds: payload.elementIds.map((id) => String(id)) };
+  const selector = payload?.selector && typeof payload.selector === 'object' ? payload.selector : null;
+  if (selector?.type === 'EXPLICIT_LIST') {
+    return { selectorType: 'EXPLICIT_LIST', elementIds: normalizeArray(selector.ids).map((id) => String(id)) };
   }
-  if (payload.groupId || payload.collectionId) {
-    return { selectorType: 'GROUP', groupIds: uniq([payload.groupId, payload.collectionId].map((x) => (x == null ? null : String(x)))) };
+  if (selector?.type === 'GROUP') {
+    return { selectorType: 'GROUP', groupIds: normalizeArray(selector.ids).map((id) => String(id)) };
   }
-  if (payload.tag || payload.tags) {
-    return { selectorType: 'TAG', tags: uniq([payload.tag, ...(normalizeArray(payload.tags))].map((x) => String(x))) };
+  if (selector?.type === 'TAG') {
+    return { selectorType: 'TAG', tags: normalizeArray(selector.ids).map((id) => String(id)) };
+  }
+  if (selector?.type === 'TERM_QUERY') {
+    return { selectorType: 'TERM_QUERY', query: selector.query && typeof selector.query === 'object' ? selector.query : parseTermQuery(rule) };
+  }
+
+  if (String(process.env.RULE_SELECTOR_COMPAT_MODE || '1') !== '0') {
+    if (Array.isArray(payload.elementIds) && payload.elementIds.length > 0) {
+      return { selectorType: 'EXPLICIT_LIST', elementIds: payload.elementIds.map((id) => String(id)) };
+    }
+    if (payload.groupId || payload.collectionId) {
+      return { selectorType: 'GROUP', groupIds: uniq([payload.groupId, payload.collectionId].map((x) => (x == null ? null : String(x)))) };
+    }
+    if (payload.tag || payload.tags) {
+      return { selectorType: 'TAG', tags: uniq([payload.tag, ...(normalizeArray(payload.tags))].map((x) => String(x))) };
+    }
   }
   if (rule.ruleType === 'TERM' && rule.refElementId) {
     return { selectorType: 'EXPLICIT_LIST', elementIds: [String(rule.refElementId)] };

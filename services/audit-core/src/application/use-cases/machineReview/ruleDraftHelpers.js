@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { listMachineReviewRules } from "./listMachineReviewRules.js";
+import { normalizeRuleDraftSelector } from './selectorNormalization.js';
 
 const RULE_TYPES_MUTABLE = new Set(["TERM", "MATRIX", "LIST"]);
 const STATUS_MUTABLE = new Set(["DRAFT", "READY"]);
@@ -32,22 +33,8 @@ export function buildDraftPayload({ ruleType, body }) {
     : [];
   const type = normalizeRuleType(ruleType);
 
-  const normalizedSelector = body?.selector && typeof body.selector === 'object'
-    ? body.selector
-    : {
-      selectorType: body?.elementId || body?.elementIds ? 'EXPLICIT_LIST' : body?.groupId || body?.collectionId ? 'GROUP' : body?.tag || body?.tags ? 'TAG' : 'TERM_QUERY',
-      ...(body?.elementId ? { elementIds: [String(body.elementId)] } : {}),
-      ...(Array.isArray(body?.elementIds) ? { elementIds: body.elementIds.map((item) => String(item)) } : {}),
-      ...(body?.tag ? { tags: [String(body.tag)] } : {}),
-      ...(Array.isArray(body?.tags) ? { tags: body.tags.map((item) => String(item)) } : {}),
-      ...(body?.groupId ? { groupIds: [String(body.groupId)] } : {}),
-      ...(body?.collectionId ? { groupIds: [String(body.collectionId)] } : {}),
-      query: {
-        enabled: true,
-        ...(body?.dimension1 ? { dimension: String(body.dimension1) } : {}),
-        ...(body?.level ? { level: String(body.level).toUpperCase() } : {}),
-      },
-    };
+  const selectorNormalized = normalizeRuleDraftSelector(body && typeof body === 'object' ? body : {}, type || 'TERM');
+  const normalizedSelector = selectorNormalized.normalizedPayload?.selector;
   if (type === "TERM") {
     return {
       canonical: body?.canonical ? String(body.canonical).trim() : null,
@@ -90,6 +77,8 @@ export function buildDraftPayload({ ruleType, body }) {
       dimension2: body?.dimension2 == null ? null : String(body.dimension2),
       level: body?.level == null ? null : String(body.level).toUpperCase(),
       scope: normalizedScope,
+      leftSelector: selectorNormalized.normalizedPayload?.leftSelector,
+      rightSelector: selectorNormalized.normalizedPayload?.rightSelector,
     };
   }
   return body && typeof body === "object" ? body : {};

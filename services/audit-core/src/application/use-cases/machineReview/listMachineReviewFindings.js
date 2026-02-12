@@ -16,13 +16,22 @@ export async function listMachineReviewFindings({ deps, req }) {
     orderBy: [{ createdAt: "desc" }],
   });
 
-  const bundleIds = Array.from(new Set(findings.map((item) => String(item.bundleId || '')).filter(Boolean)));
+  const quarantined = deps?.prisma?.machineReviewDataQuarantine
+    ? await deps.prisma.machineReviewDataQuarantine.findMany({
+      where: { recordType: 'FINDING', recordId: { in: findings.map((item) => Number(item.id)).filter(Number.isFinite) } },
+      select: { recordId: true },
+    })
+    : [];
+  const quarantinedSet = new Set(quarantined.map((item) => Number(item.recordId)));
+  const visibleFindings = findings.filter((item) => !quarantinedSet.has(Number(item.id)));
+
+  const bundleIds = Array.from(new Set(visibleFindings.map((item) => String(item.bundleId || '')).filter(Boolean)));
   const bundles = bundleIds.length > 0
     ? await deps.prisma.ruleBundle.findMany({ where: { id: { in: bundleIds } }, select: { id: true, version: true } })
     : [];
   const bundleVersionMap = new Map(bundles.map((item) => [item.id, item.version]));
 
-  const items = findings.map((f) => {
+  const items = visibleFindings.map((f) => {
     const latestFeedback = f.feedbacks.sort((a, b) => b.createdAt - a.createdAt)[0];
     return {
       id: f.id,

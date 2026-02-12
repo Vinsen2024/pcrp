@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { resolveSensitiveLibrarySnapshot } from "./sensitiveLibrarySnapshot.js";
 import { resolveMatrixRules } from "./helpers.js";
 import { computeRulesetHash } from "../../../domain/machineReview/rulesetHash.js";
+import { normalizeRuleDraftSelector } from './selectorNormalization.js';
 
 function asUpper(value) {
   return typeof value === "string" && value.trim() ? value.trim().toUpperCase() : null;
@@ -154,7 +155,12 @@ function buildRuleViews({ sensitiveSnapshot, matrixRules, rulesetHash }) {
 }
 
 function buildRuleFromDraft(draft, baseRule) {
-  const payload = draft?.payloadJson && typeof draft.payloadJson === "object" ? draft.payloadJson : {};
+  const rawPayload = draft?.payloadJson && typeof draft.payloadJson === "object" ? draft.payloadJson : {};
+  const selectorNormalize = normalizeRuleDraftSelector(rawPayload, draft?.ruleType || baseRule?.ruleType || 'TERM');
+  const payload = selectorNormalize.normalizedPayload;
+  if (selectorNormalize.compatHit && String(process.env.RULE_SELECTOR_COMPAT_MODE || '1') !== '0') {
+    console.warn('[rule-selector-compat-hit]', { ruleId: draft?.id, changes: selectorNormalize.changes });
+  }
   const ruleId = String(draft.id);
   const ruleType = String(draft.ruleType || baseRule?.ruleType || "TERM").toUpperCase();
   const ruleTrack = String(draft.ruleTrack || baseRule?.ruleTrack || "ELEMENT_BASED").toUpperCase();
@@ -175,9 +181,9 @@ function buildRuleFromDraft(draft, baseRule) {
 
   if (ruleType === "TERM") {
     const selector = payload?.selector && typeof payload.selector === 'object' ? payload.selector : null;
-    const selectorElementId = Array.isArray(selector?.elementIds) && selector.elementIds.length > 0
-      ? selector.elementIds[0]
-      : selector?.elementId ?? payload.elementId ?? null;
+    const selectorElementId = Array.isArray(selector?.ids) && selector.ids.length > 0
+      ? selector.ids[0]
+      : null;
     ruleEvidence = {
       ruleId,
       ruleType,

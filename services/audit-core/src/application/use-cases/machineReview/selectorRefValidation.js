@@ -1,3 +1,5 @@
+import { normalizeRuleDraftSelector } from './selectorNormalization.js';
+
 function uniq(values = []) {
   return Array.from(new Set(values.map((v) => String(v || '').trim()).filter(Boolean)));
 }
@@ -26,64 +28,39 @@ function normalizeTypeFromRef(ref, fallbackRuleType = 'TERM') {
   return String(fallbackRuleType || 'TERM').toUpperCase();
 }
 
-function collectElementRefs(payloadJson = {}) {
-  const selector = payloadJson?.selector && typeof payloadJson.selector === 'object' ? payloadJson.selector : null;
-  const leftSelector = payloadJson?.leftSelector && typeof payloadJson.leftSelector === 'object' ? payloadJson.leftSelector : null;
-  const rightSelector = payloadJson?.rightSelector && typeof payloadJson.rightSelector === 'object' ? payloadJson.rightSelector : null;
+function collectElementRefs(payloadJson = {}, ruleType = 'TERM') {
+  const normalized = normalizeRuleDraftSelector(payloadJson, ruleType);
+  const selector = normalized.normalizedPayload?.selector;
+  const leftSelector = normalized.normalizedPayload?.leftSelector;
+  const rightSelector = normalized.normalizedPayload?.rightSelector;
   const refs = [];
-  if (selector?.elementId) refs.push(selector.elementId);
-  if (Array.isArray(selector?.elementIds)) refs.push(...selector.elementIds);
-  if (leftSelector?.elementId) refs.push(leftSelector.elementId);
-  if (Array.isArray(leftSelector?.elementIds)) refs.push(...leftSelector.elementIds);
-  if (rightSelector?.elementId) refs.push(rightSelector.elementId);
-  if (Array.isArray(rightSelector?.elementIds)) refs.push(...rightSelector.elementIds);
-  if (payloadJson.elementId) refs.push(payloadJson.elementId);
-  if (Array.isArray(payloadJson.elementIds)) refs.push(...payloadJson.elementIds);
-  if (Array.isArray(payloadJson.leftElementIds)) refs.push(...payloadJson.leftElementIds);
-  if (Array.isArray(payloadJson.rightElementIds)) refs.push(...payloadJson.rightElementIds);
-  if (payloadJson.leftElementId) refs.push(payloadJson.leftElementId);
-  if (payloadJson.rightElementId) refs.push(payloadJson.rightElementId);
+  if (selector?.type === 'EXPLICIT_LIST' && Array.isArray(selector?.ids)) refs.push(...selector.ids);
+  if (leftSelector?.type === 'EXPLICIT_LIST' && Array.isArray(leftSelector?.ids)) refs.push(...leftSelector.ids);
+  if (rightSelector?.type === 'EXPLICIT_LIST' && Array.isArray(rightSelector?.ids)) refs.push(...rightSelector.ids);
   return uniq(refs);
 }
 
-function collectTagGroupRefs(payloadJson = {}) {
-  const selector = payloadJson?.selector && typeof payloadJson.selector === 'object' ? payloadJson.selector : null;
-  const leftSelector = payloadJson?.leftSelector && typeof payloadJson.leftSelector === 'object' ? payloadJson.leftSelector : null;
-  const rightSelector = payloadJson?.rightSelector && typeof payloadJson.rightSelector === 'object' ? payloadJson.rightSelector : null;
+function collectTagGroupRefs(payloadJson = {}, ruleType = 'TERM') {
+  const normalized = normalizeRuleDraftSelector(payloadJson, ruleType);
+  const selector = normalized.normalizedPayload?.selector;
+  const leftSelector = normalized.normalizedPayload?.leftSelector;
+  const rightSelector = normalized.normalizedPayload?.rightSelector;
   const tagIds = [];
   const groupIds = [];
-  if (selector?.tag) tagIds.push(selector.tag);
-  if (Array.isArray(selector?.tags)) tagIds.push(...selector.tags);
-  if (Array.isArray(selector?.tagIds)) tagIds.push(...selector.tagIds);
-  if (selector?.groupId) groupIds.push(selector.groupId);
-  if (selector?.collectionId) groupIds.push(selector.collectionId);
-  if (Array.isArray(selector?.groupIds)) groupIds.push(...selector.groupIds);
-  if (leftSelector?.tag) tagIds.push(leftSelector.tag);
-  if (Array.isArray(leftSelector?.tags)) tagIds.push(...leftSelector.tags);
-  if (Array.isArray(leftSelector?.tagIds)) tagIds.push(...leftSelector.tagIds);
-  if (leftSelector?.groupId) groupIds.push(leftSelector.groupId);
-  if (leftSelector?.collectionId) groupIds.push(leftSelector.collectionId);
-  if (Array.isArray(leftSelector?.groupIds)) groupIds.push(...leftSelector.groupIds);
-  if (rightSelector?.tag) tagIds.push(rightSelector.tag);
-  if (Array.isArray(rightSelector?.tags)) tagIds.push(...rightSelector.tags);
-  if (Array.isArray(rightSelector?.tagIds)) tagIds.push(...rightSelector.tagIds);
-  if (rightSelector?.groupId) groupIds.push(rightSelector.groupId);
-  if (rightSelector?.collectionId) groupIds.push(rightSelector.collectionId);
-  if (Array.isArray(rightSelector?.groupIds)) groupIds.push(...rightSelector.groupIds);
-  if (payloadJson.tag) tagIds.push(payloadJson.tag);
-  if (Array.isArray(payloadJson.tags)) tagIds.push(...payloadJson.tags);
-  if (Array.isArray(payloadJson.tagIds)) tagIds.push(...payloadJson.tagIds);
-  if (payloadJson.groupId) groupIds.push(payloadJson.groupId);
-  if (payloadJson.collectionId) groupIds.push(payloadJson.collectionId);
-  if (Array.isArray(payloadJson.groupIds)) groupIds.push(...payloadJson.groupIds);
+  if (selector?.type === 'TAG') tagIds.push(...(Array.isArray(selector?.ids) ? selector.ids : []));
+  if (selector?.type === 'GROUP') groupIds.push(...(Array.isArray(selector?.ids) ? selector.ids : []));
+  if (leftSelector?.type === 'TAG') tagIds.push(...(Array.isArray(leftSelector?.ids) ? leftSelector.ids : []));
+  if (leftSelector?.type === 'GROUP') groupIds.push(...(Array.isArray(leftSelector?.ids) ? leftSelector.ids : []));
+  if (rightSelector?.type === 'TAG') tagIds.push(...(Array.isArray(rightSelector?.ids) ? rightSelector.ids : []));
+  if (rightSelector?.type === 'GROUP') groupIds.push(...(Array.isArray(rightSelector?.ids) ? rightSelector.ids : []));
   return { tagIds: uniq(tagIds), groupIds: uniq(groupIds) };
 }
 
 export async function validateSelectorRefs({ deps, tenantId, ruleType, payloadJson }) {
   const safeTenantId = Number(tenantId);
   const missing = { elementIds: [], tagIds: [], groupIds: [] };
-  const elementRefs = collectElementRefs(payloadJson);
-  const { tagIds, groupIds } = collectTagGroupRefs(payloadJson);
+  const elementRefs = collectElementRefs(payloadJson, ruleType);
+  const { tagIds, groupIds } = collectTagGroupRefs(payloadJson, ruleType);
 
   if (elementRefs.length > 0) {
     const byType = new Map();

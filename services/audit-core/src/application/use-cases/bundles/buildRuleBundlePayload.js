@@ -53,7 +53,11 @@ function buildRuleShape(draft) {
     rule.matchMode = String(payload.matchMode || 'WORD').toUpperCase();
     rule.distance = payload.distance == null ? null : Number(payload.distance);
     rule.action = String(payload.action || 'ALERT').toUpperCase();
-    rule.refElementId = payload.elementId ? String(payload.elementId) : null;
+    const selector = payload?.selector && typeof payload.selector === 'object' ? payload.selector : null;
+    const selectorIds = Array.isArray(selector?.ids) ? selector.ids : [];
+    rule.refElementId = selector?.type === 'EXPLICIT_LIST' && selectorIds.length > 0
+      ? String(selectorIds[0])
+      : (payload.elementId ? String(payload.elementId) : null);
     rule.refCanonical = payload.canonical ? String(payload.canonical).trim() : null;
   } else if (ruleType === 'MATRIX') {
     rule.matchMode = String(payload.matchMode || (String(payload.order || '').toUpperCase() === 'ORDERED' ? 'ORDERED_DISTANCE' : 'UNORDERED_DISTANCE')).toUpperCase();

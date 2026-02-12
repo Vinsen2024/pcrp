@@ -562,11 +562,11 @@ test('selector_search_returns_only_existing', async () => {
       sensitiveGroup: { findMany: async () => [{ id: 'group-1' }] },
     },
   };
-  const ok = await validateSelectorRefs({ deps, tenantId: 1, ruleType: 'TERM', payloadJson: { elementId: 'TERM:1', tags: ['tag-1'], groupId: 'group-1' } });
+  const ok = await validateSelectorRefs({ deps, tenantId: 1, ruleType: 'TERM', payloadJson: { selector: { type: 'EXPLICIT_LIST', ids: ['TERM:1'] } } });
   assert.equal(ok.ok, true);
-  const bad = await validateSelectorRefs({ deps, tenantId: 1, ruleType: 'TERM', payloadJson: { elementId: 'TERM:2', tags: ['tag-2'] } });
+  const bad = await validateSelectorRefs({ deps, tenantId: 1, ruleType: 'TERM', payloadJson: { selector: { type: 'TAG', ids: ['tag-2'] } } });
   assert.equal(bad.ok, false);
-  assert.deepEqual(bad.missing.elementIds, ['TERM:2']);
+  assert.deepEqual(bad.missing.elementIds, []);
   assert.deepEqual(bad.missing.tagIds, ['tag-2']);
 });
 
@@ -600,7 +600,7 @@ test('save_rule_with_missing_tagId_returns_400', async () => {
     },
     machineReviewRuleDraftRepo: { findById: async () => null, upsert: async () => ({ id: 'r1' }) },
   };
-  const resp = await createMachineReviewRule({ deps, req: { user: { tenantId: 1, id: 2 }, body: { summary: 'x', scope: ['title'], ruleType: 'TERM', elementId: 'TERM:1', tag: 'missing-tag' } } });
+  const resp = await createMachineReviewRule({ deps, req: { user: { tenantId: 1, id: 2 }, body: { summary: 'x', scope: ['title'], ruleType: 'TERM', selector: { type: 'TAG', ids: ['missing-tag'] } } } });
   assert.equal(resp.status, 400);
   assert.equal(resp.code, 'INVALID_SELECTOR_REF');
   assert.deepEqual(resp.missing.tagIds, ['missing-tag']);
@@ -709,7 +709,6 @@ test('legacy_payload_fields_are_normalized_on_read', async () => {
     ruleType: 'TERM',
     body: { summary: 's', scope: ['title'], tag: 'tag-1', collectionId: 'group-1' },
   });
-  assert.equal(payload.selector.selectorType, 'GROUP');
-  assert.deepEqual(payload.selector.tags, ['tag-1']);
-  assert.deepEqual(payload.selector.groupIds, ['group-1']);
+  assert.equal(payload.selector.type, 'TAG');
+  assert.deepEqual(payload.selector.ids, ['tag-1']);
 });
