@@ -16,7 +16,7 @@ import {
   type TermElementCandidate,
   type RuleView,
 } from '../../../api/machineReviewRules'
-import { DIMENSION_OPTIONS, getReasonOptions, GENERAL_REASON_CODE } from './riskDimensions'
+import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
 
 const RULE_TRACK_OPTIONS = ['', 'ELEMENT_BASED', 'AUTHORITATIVE_METADATA'] as const
 const RULE_TYPE_OPTIONS = ['', 'TERM', 'ENTITY', 'THEME', 'MATRIX', 'LIST'] as const
@@ -86,10 +86,10 @@ export function RuleListPage() {
   const [newTextMatchMode, setNewTextMatchMode] = useState<'WORD' | 'PHRASE' | 'UNORDERED_DISTANCE' | 'ORDERED_DISTANCE'>('WORD')
   const [newRuleId, setNewRuleId] = useState('')
   const [newCanonical, setNewCanonical] = useState('')
-  const [newLanguage, setNewLanguage] = useState('ZH')
-  const [newDimension, setNewDimension] = useState('政治')
-  const [newReasonCode, setNewReasonCode] = useState(GENERAL_REASON_CODE)
-  const [newLevel, setNewLevel] = useState<'HIGH' | 'MEDIUM' | 'LOW'>('MEDIUM')
+  const [newLanguage, setNewLanguage] = useState('')
+  const [newDimension, setNewDimension] = useState('')
+  const [newReasonCode, setNewReasonCode] = useState('')
+  const [newLevel, setNewLevel] = useState<'' | 'HIGH' | 'MEDIUM' | 'LOW'>('')
   const [termCandidates, setTermCandidates] = useState<TermElementCandidate[]>([])
   const [termSuggestLoading, setTermSuggestLoading] = useState(false)
   const [termCreatedHint, setTermCreatedHint] = useState('')
@@ -103,6 +103,8 @@ export function RuleListPage() {
   const [activeExecutionHash, setActiveExecutionHash] = useState<string | null>(null)
   const [activeEffectiveAt, setActiveEffectiveAt] = useState<string | null>(null)
   const [showTesterOverlay, setShowTesterOverlay] = useState(false)
+  const [selectedPendingRuleIds, setSelectedPendingRuleIds] = useState<string[]>([])
+  const [versionName, setVersionName] = useState(`过滤规则版本-${new Date().toISOString().slice(0, 19).replace('T', ' ')}`)
 
   const showListType = useMemo(() => ruleType === 'LIST' || ruleTrack === 'AUTHORITATIVE_METADATA', [ruleType, ruleTrack])
   const hasPendingChanges = useMemo(() => items.some((item) => hasPendingChange(item)), [items])
@@ -123,6 +125,15 @@ export function RuleListPage() {
     if (activeTab === 'disabled') return normalized.filter(({ status }) => status === 'DISABLED').map(({ item }) => item)
     return normalized.map(({ item }) => item)
   }, [activeTab, items])
+
+  useEffect(() => {
+    if (activeTab !== 'pending') {
+      setSelectedPendingRuleIds([])
+      return
+    }
+    const ids = tabbedItems.map((item) => item.ruleId)
+    setSelectedPendingRuleIds((prev) => prev.filter((id) => ids.includes(id)))
+  }, [activeTab, tabbedItems])
 
   async function load() {
     setLoading(true)
@@ -232,9 +243,9 @@ export function RuleListPage() {
         const ensured = await ensureTermElement({
           term: newCanonical.trim(),
           language: newLanguage || undefined,
-          dimension: newDimension,
+          dimension: newDimension || '政治',
           reasonCode: newReasonCode || null,
-          level: newLevel,
+          level: (newLevel || 'MEDIUM') as 'HIGH' | 'MEDIUM' | 'LOW',
         })
         if (!useMatrix) {
           await createRule({
@@ -245,9 +256,9 @@ export function RuleListPage() {
             language: newLanguage || undefined,
             summary: newSummary.trim() || undefined,
             matchMode: newTextMatchMode,
-            dimension1: newDimension,
-            dimension2: newReasonCode,
-            level: newLevel,
+            dimension1: newDimension || undefined,
+            dimension2: newReasonCode || undefined,
+            level: newLevel || undefined,
             scope: newScope,
           })
         } else {
@@ -260,9 +271,9 @@ export function RuleListPage() {
             order: newTextMatchMode === 'ORDERED_DISTANCE' ? 'ORDERED' : 'ANY',
             summary: newSummary.trim() || undefined,
             matchMode: newTextMatchMode,
-            dimension1: newDimension,
-            dimension2: newReasonCode,
-            level: newLevel,
+            dimension1: newDimension || undefined,
+            dimension2: newReasonCode || undefined,
+            level: newLevel || undefined,
             scope: newScope,
           })
         }
@@ -283,9 +294,9 @@ export function RuleListPage() {
           matchKey: newMatchKey.trim(),
           summary: newSummary.trim() || undefined,
           matchMode: 'EXACT',
-          dimension1: newDimension,
-          dimension2: newReasonCode,
-          level: newLevel,
+          dimension1: newDimension || undefined,
+          dimension2: newReasonCode || undefined,
+          level: newLevel || undefined,
           scope: newScope,
         })
       }
@@ -296,6 +307,10 @@ export function RuleListPage() {
       setNewCanonical('')
       setNewContexts('')
       setNewSummary('')
+      setNewLanguage('')
+      setNewDimension('')
+      setNewReasonCode('')
+      setNewLevel('')
       setTermCandidates([])
       await load()
     } catch (err: any) {
@@ -330,7 +345,7 @@ export function RuleListPage() {
     if (!hasPendingChanges) return
     try {
       setError('')
-      const result = await publishRuleset({})
+      const result = await publishRuleset({ note: versionName.trim() || undefined })
       const managementHash = String(result.managementRulesetHash || result.rulesetHash || '').slice(0, 8)
       const executionHash = String(result.executionRulesetHash || '').slice(0, 8)
       const effect = result.publishEffect || 'NO_OP'
@@ -347,6 +362,32 @@ export function RuleListPage() {
     }
   }
 
+  async function handlePublishSelectedPending() {
+    const ids = selectedPendingRuleIds
+    if (ids.length === 0) {
+      setError('请先选择待发布规则')
+      return
+    }
+    try {
+      setError('')
+      for (const id of ids) {
+        const row = items.find((item) => item.ruleId === id)
+        if (!row) continue
+        const status = String(row.ruleStatus || '').toUpperCase()
+        if (status === 'DRAFT') {
+          await markRuleReady(id)
+        }
+      }
+      await handlePublishRuleset()
+    } catch (err: any) {
+      setError(err?.message || '发布失败')
+    }
+  }
+
+  function togglePendingSelection(ruleId: string, checked: boolean) {
+    setSelectedPendingRuleIds((prev) => (checked ? Array.from(new Set([...prev, ruleId])) : prev.filter((id) => id !== ruleId)))
+  }
+
   return (
     <div>
       <div className="pageHeader">
@@ -356,6 +397,12 @@ export function RuleListPage() {
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button onClick={load}>刷新</button>
+          <input
+            value={versionName}
+            onChange={(e) => setVersionName(e.target.value)}
+            placeholder="发布版本名称（可修改）"
+            style={{ minWidth: 240 }}
+          />
           <button id="publish-ruleset-btn" onClick={handlePublishRuleset} disabled={!hasPendingChanges} title={hasPendingChanges ? '发布待发布变更' : '暂无待发布变更'}>
             发布规则集
           </button>
@@ -392,6 +439,20 @@ export function RuleListPage() {
         showManagementOnlyHint={showManagementOnlyHint}
       />
 
+      {activeTab === 'pending' && (
+        <div className="row" style={{ marginBottom: 8, gap: 8 }}>
+          <button
+            onClick={() => setSelectedPendingRuleIds(tabbedItems.map((item) => item.ruleId))}
+            disabled={tabbedItems.length === 0}
+          >
+            全选
+          </button>
+          <button onClick={() => setSelectedPendingRuleIds([])} disabled={selectedPendingRuleIds.length === 0}>清空选择</button>
+          <button className="primary" onClick={handlePublishSelectedPending} disabled={selectedPendingRuleIds.length === 0}>发布选中（全量）</button>
+          <span className="small muted">已选 {selectedPendingRuleIds.length} 条</span>
+        </div>
+      )}
+
       {!hasPendingChanges && <div className="small muted" style={{ marginBottom: 8 }}>暂无待发布变更</div>}
 
       {message && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{message}</div>}
@@ -417,7 +478,7 @@ export function RuleListPage() {
                 <input placeholder="规则名（必填）" value={newSummary} onChange={(e) => setNewSummary(e.target.value)} style={{ minWidth: 280 }} />
               </div>
               <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
-                <select value={newDimension} onChange={(e) => { setNewDimension(e.target.value); setNewReasonCode(GENERAL_REASON_CODE) }}>
+                <select value={newDimension} onChange={(e) => { setNewDimension(e.target.value); setNewReasonCode('') }}>
                   <option value="">敏感维度一级（选填）</option>
                   {DIMENSION_OPTIONS.map((dimension) => (
                     <option key={dimension} value={dimension}>{dimension}</option>
@@ -444,12 +505,7 @@ export function RuleListPage() {
                     </select>
                     <input placeholder="canonical（元素）" value={newCanonical} onChange={(e) => setNewCanonical(e.target.value)} style={{ minWidth: 220 }} />
                   </div>
-                  <select value={newLanguage} onChange={(e) => setNewLanguage(e.target.value)}>
-                    <option value="">自动识别（推荐）</option>
-                    <option value="ZH">ZH</option>
-                    <option value="EN">EN</option>
-                  </select>
-                  <div className="small muted" style={{ marginTop: 6 }}>输入即快速检索元素库；创建规则时会先确保元素存在（不存在则自动新增并写入元素库）。</div>
+                  <div className="small muted" style={{ marginTop: 6 }}>输入即快速检索元素库；创建规则时会先确保元素存在（不存在则自动新增并写入元素库）。语言自动识别，无需手填。</div>
                   {termSuggestLoading && <div className="small muted" style={{ marginTop: 6 }}>元素检索中…</div>}
                   {!termSuggestLoading && newCanonical.trim() && termCandidates.length > 0 && (
                     <div style={{ marginTop: 8 }}>
@@ -464,8 +520,8 @@ export function RuleListPage() {
                               setNewCanonical(candidate.term)
                               setNewLanguage(candidate.language || '')
                               if (candidate.dimension) setNewDimension(candidate.dimension)
-                              setNewReasonCode(candidate.reasonCode || GENERAL_REASON_CODE)
-                              setNewLevel(candidate.level || 'MEDIUM')
+                              setNewReasonCode(candidate.reasonCode || '')
+                              setNewLevel(candidate.level || '')
                             }}
                           >
                             {candidate.term} · {candidate.elementId}
@@ -551,6 +607,7 @@ export function RuleListPage() {
           <table className="table" style={{ marginTop: 12 }}>
             <thead>
               <tr>
+                {activeTab === 'pending' && <th style={{ width: 60 }}>选择</th>}
                 <th>规则名</th>
                 <th>规则类型</th>
                 <th>匹配方式</th>
@@ -565,6 +622,15 @@ export function RuleListPage() {
                 const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
                 return (
                   <tr key={item.ruleId}>
+                    {activeTab === 'pending' && (
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={selectedPendingRuleIds.includes(item.ruleId)}
+                          onChange={(e) => togglePendingSelection(item.ruleId, e.target.checked)}
+                        />
+                      </td>
+                    )}
                     <td>
                       <div style={{ fontWeight: 700 }}>{item.ruleName || item.summary || item.ruleId}</div>
                       <div className="small muted">{item.summary}</div>
@@ -599,6 +665,17 @@ export function RuleListPage() {
                         </button>
 
                         {canEdit(item) && <button className="ghostButton" onClick={() => handleAction('ready', item)}>去发布</button>}
+                        {activeTab === 'pending' && (
+                          <button
+                            className="ghostButton"
+                            onClick={async () => {
+                              setSelectedPendingRuleIds([item.ruleId])
+                              await handlePublishSelectedPending()
+                            }}
+                          >
+                            发布此条（全量）
+                          </button>
+                        )}
 
                         {canDisable(item) && <button className="ghostButton" onClick={() => handleAction('disable', item)}>停用</button>}
                         {canDeleteRule(item) && (
@@ -611,7 +688,7 @@ export function RuleListPage() {
               })}
               {tabbedItems.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="small muted">暂无规则</td>
+                  <td colSpan={activeTab === 'pending' ? 8 : 7} className="small muted">暂无规则</td>
                 </tr>
               )}
             </tbody>
