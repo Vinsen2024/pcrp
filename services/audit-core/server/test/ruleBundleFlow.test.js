@@ -12,6 +12,8 @@ import { buildRuleBundlePayload } from '../../src/application/use-cases/bundles/
 import { buildImpactReport } from '../../src/application/use-cases/bundles/coverageImpact.js';
 import { createSensitiveLibraryRepo } from '../../src/infrastructure/persistence/prisma/sensitiveLibraryRepo.prisma.js';
 import { createMachineReviewRule } from '../../src/application/use-cases/machineReview/createMachineReviewRule.js';
+import { updateMachineReviewRule } from '../../src/application/use-cases/machineReview/updateMachineReviewRule.js';
+import { validateSelectorRefs } from '../../src/application/use-cases/machineReview/selectorRefValidation.js';
 
 function createDepsForPublish() {
   const published = [];
@@ -511,7 +513,7 @@ test('rule_selector_tag_group_validation_fails_if_disabled', async () => {
     },
   });
   assert.equal(resp.status, 400);
-  assert.equal(String(resp.error).includes('invalid selector'), true);
+  assert.equal(resp.code, 'INVALID_SELECTOR_REF');
 });
 
 test('coverage_tag_selector_counts_correct', async () => {
@@ -544,4 +546,80 @@ test('impact_report_changes_when_element_tag_changes', async () => {
     },
   });
   assert.equal(report.rulesImpacted.some((item) => item.ruleId === 'r-tag' && item.impactType === 'INPUT_EXPANDED'), true);
+});
+
+
+test('selector_search_returns_only_existing', async () => {
+  const deps = {
+    prisma: {
+      sensitiveLibraryTerm: { findMany: async () => [{ id: 1 }] },
+      sensitiveEntity: { findMany: async () => [] },
+      sensitiveTheme: { findMany: async () => [] },
+      sensitiveLibraryCooccurrence: { findMany: async () => [] },
+      sensitiveTag: { findMany: async () => [{ id: 'tag-1' }] },
+      sensitiveGroup: { findMany: async () => [{ id: 'group-1' }] },
+    },
+  };
+  const ok = await validateSelectorRefs({ deps, tenantId: 1, ruleType: 'TERM', payloadJson: { elementId: 'TERM:1', tags: ['tag-1'], groupId: 'group-1' } });
+  assert.equal(ok.ok, true);
+  const bad = await validateSelectorRefs({ deps, tenantId: 1, ruleType: 'TERM', payloadJson: { elementId: 'TERM:2', tags: ['tag-2'] } });
+  assert.equal(bad.ok, false);
+  assert.deepEqual(bad.missing.elementIds, ['TERM:2']);
+  assert.deepEqual(bad.missing.tagIds, ['tag-2']);
+});
+
+test('save_rule_with_missing_elementId_returns_400', async () => {
+  const deps = {
+    prisma: {
+      sensitiveLibraryTerm: { findMany: async () => [] },
+      sensitiveEntity: { findMany: async () => [] },
+      sensitiveTheme: { findMany: async () => [] },
+      sensitiveLibraryCooccurrence: { findMany: async () => [] },
+      sensitiveTag: { findMany: async () => [] },
+      sensitiveGroup: { findMany: async () => [] },
+    },
+    machineReviewRuleDraftRepo: { findById: async () => null, upsert: async () => ({ id: 'r1' }) },
+  };
+  const resp = await createMachineReviewRule({ deps, req: { user: { tenantId: 1, id: 2 }, body: { summary: 'x', scope: ['title'], ruleType: 'TERM', elementId: 'TERM:999' } } });
+  assert.equal(resp.status, 400);
+  assert.equal(resp.code, 'INVALID_SELECTOR_REF');
+  assert.deepEqual(resp.missing.elementIds, ['TERM:999']);
+});
+
+test('save_rule_with_missing_tagId_returns_400', async () => {
+  const deps = {
+    prisma: {
+      sensitiveLibraryTerm: { findMany: async () => [{ id: 1 }] },
+      sensitiveEntity: { findMany: async () => [] },
+      sensitiveTheme: { findMany: async () => [] },
+      sensitiveLibraryCooccurrence: { findMany: async () => [] },
+      sensitiveTag: { findMany: async () => [] },
+      sensitiveGroup: { findMany: async () => [] },
+    },
+    machineReviewRuleDraftRepo: { findById: async () => null, upsert: async () => ({ id: 'r1' }) },
+  };
+  const resp = await createMachineReviewRule({ deps, req: { user: { tenantId: 1, id: 2 }, body: { summary: 'x', scope: ['title'], ruleType: 'TERM', elementId: 'TERM:1', tag: 'missing-tag' } } });
+  assert.equal(resp.status, 400);
+  assert.equal(resp.code, 'INVALID_SELECTOR_REF');
+  assert.deepEqual(resp.missing.tagIds, ['missing-tag']);
+});
+
+test('regression_existing_valid_rules_still_editable_and_publishable', async () => {
+  const deps = {
+    prisma: {
+      sensitiveLibraryTerm: { findMany: async () => [{ id: 1 }] },
+      sensitiveEntity: { findMany: async () => [] },
+      sensitiveTheme: { findMany: async () => [] },
+      sensitiveLibraryCooccurrence: { findMany: async () => [] },
+      sensitiveTag: { findMany: async () => [] },
+      sensitiveGroup: { findMany: async () => [] },
+    },
+    machineReviewRuleDraftRepo: {
+      findById: async () => ({ id: 'r1', ruleType: 'TERM', status: 'DRAFT', payloadJson: {} }),
+      update: async ({ id, data }) => ({ id, ...data }),
+      listByTenant: async () => [{ id: 'r1', ruleType: 'TERM', status: 'READY', payloadJson: { elementId: 'TERM:1', summary: 'ok', scope: ['title'] } }],
+    },
+  };
+  const updated = await updateMachineReviewRule({ deps, req: { user: { tenantId: 1, id: 2 }, params: { ruleId: 'r1' }, body: { summary: 'ok', scope: ['title'], elementId: 'TERM:1' } } });
+  assert.equal(Boolean(updated.item), true);
 });

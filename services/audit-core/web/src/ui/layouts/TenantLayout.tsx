@@ -130,7 +130,7 @@ export function TenantLayout() {
                 <span className="navTitle">敏感词</span>
               </NavLink>
               <NavLink to="/app/admin/sensitive/pending" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
-                <span className="navTitle">待处理敏感元素</span>
+                <span className="navTitle">待处理敏感元素（历史/人工导入）</span>
               </NavLink>
               <NavLink to="/app/admin/sensitive/entities" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
                 <span className="navTitle">敏感主体</span>

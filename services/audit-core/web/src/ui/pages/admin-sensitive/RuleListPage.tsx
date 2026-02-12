@@ -7,14 +7,13 @@ import {
   createRule,
   disableRule,
   deleteRule,
-  ensureTermElement,
   getRules,
   markRuleReady,
   publishRuleset,
-  suggestTermElements,
+  selectorSearch,
   getActiveRuleset,
   getRuleCoverage,
-  type TermElementCandidate,
+  type SelectorSearchItem,
   type RuleView,
 } from '../../../api/machineReviewRules'
 import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
@@ -87,15 +86,14 @@ export function RuleListPage() {
   const [newTextMatchMode, setNewTextMatchMode] = useState<'WORD' | 'PHRASE' | 'UNORDERED_DISTANCE' | 'ORDERED_DISTANCE'>('WORD')
   const [newRuleId, setNewRuleId] = useState('')
   const [newCanonical, setNewCanonical] = useState('')
-  const [newLanguage, setNewLanguage] = useState('')
-  const [newDimension, setNewDimension] = useState('')
+    const [newDimension, setNewDimension] = useState('')
   const [newReasonCode, setNewReasonCode] = useState('')
   const [newLevel, setNewLevel] = useState<'' | 'HIGH' | 'MEDIUM' | 'LOW'>('')
-  const [termCandidates, setTermCandidates] = useState<TermElementCandidate[]>([])
+  const [selectorResults, setSelectorResults] = useState<{ elements: SelectorSearchItem[]; tags: SelectorSearchItem[]; groups: SelectorSearchItem[]; counts: { elements: number; tags: number; groups: number } }>({ elements: [], tags: [], groups: [], counts: { elements: 0, tags: 0, groups: 0 } })
   const [termSuggestLoading, setTermSuggestLoading] = useState(false)
-  const [termCreatedHint, setTermCreatedHint] = useState('')
-  const [newSummary, setNewSummary] = useState('')
+    const [newSummary, setNewSummary] = useState('')
   const [newContexts, setNewContexts] = useState('')
+  const [selectedElementId, setSelectedElementId] = useState('')
   const [newSlop, setNewSlop] = useState('30')
 
   const [newListType, setNewListType] = useState<'BLOCKLIST' | 'ALLOWLIST'>('BLOCKLIST')
@@ -166,7 +164,6 @@ export function RuleListPage() {
     if (params.get('create') !== '1') return
 
     const prefillCanonical = params.get('prefillCanonical') || ''
-    const prefillLanguage = params.get('prefillLanguage') || 'ZH'
 
     setShowCreate(true)
     setCreateStep(2)
@@ -175,26 +172,23 @@ export function RuleListPage() {
       setQ(prefillCanonical)
       setMessage(`已为你预填创建 TERM 规则草稿：${prefillCanonical}`)
     }
-    if (prefillLanguage) {
-      setNewLanguage(prefillLanguage)
-    }
   }, [location.search])
 
   useEffect(() => {
     let cancelled = false
     const keyword = newCanonical.trim()
     if (newRuleKind !== 'TEXT' || !keyword) {
-      setTermCandidates([])
+      setSelectorResults({ elements: [], tags: [], groups: [], counts: { elements: 0, tags: 0, groups: 0 } })
       setTermSuggestLoading(false)
       return
     }
     const timer = window.setTimeout(async () => {
       setTermSuggestLoading(true)
       try {
-        const items = await suggestTermElements(keyword, 8)
-        if (!cancelled) setTermCandidates(items)
+        const items = await selectorSearch(keyword, 8)
+        if (!cancelled) setSelectorResults(items)
       } catch {
-        if (!cancelled) setTermCandidates([])
+        if (!cancelled) setSelectorResults({ elements: [], tags: [], groups: [], counts: { elements: 0, tags: 0, groups: 0 } })
       } finally {
         if (!cancelled) setTermSuggestLoading(false)
       }
@@ -241,20 +235,16 @@ export function RuleListPage() {
           setError('距离匹配请至少填写一项上下文元素')
           return
         }
-        const ensured = await ensureTermElement({
-          term: newCanonical.trim(),
-          language: newLanguage || undefined,
-          dimension: newDimension || '政治',
-          reasonCode: newReasonCode || null,
-          level: (newLevel || 'MEDIUM') as 'HIGH' | 'MEDIUM' | 'LOW',
-        })
+        if (!selectedElementId) {
+          setError('请选择一个已存在元素；若未找到请先去元素库创建')
+          return
+        }
         if (!useMatrix) {
           await createRule({
             ruleId: newRuleId.trim() || undefined,
             ruleType: 'TERM',
             canonical: newCanonical.trim(),
-            elementId: ensured.item.elementId,
-            language: newLanguage || undefined,
+            elementId: selectedElementId,
             summary: newSummary.trim() || undefined,
             matchMode: newTextMatchMode,
             dimension1: newDimension || undefined,
@@ -277,11 +267,6 @@ export function RuleListPage() {
             level: newLevel || undefined,
             scope: newScope,
           })
-        }
-        if (ensured.created) {
-          setTermCreatedHint(`元素库已新增：${ensured.item.term}（${ensured.item.elementId}）`)
-        } else {
-          setTermCreatedHint(`已复用元素库词条：${ensured.item.term}（${ensured.item.elementId}）`)
         }
       } else {
         if (!newMatchKey.trim()) {
@@ -308,11 +293,10 @@ export function RuleListPage() {
       setNewCanonical('')
       setNewContexts('')
       setNewSummary('')
-      setNewLanguage('')
       setNewDimension('')
       setNewReasonCode('')
       setNewLevel('')
-      setTermCandidates([])
+      setSelectorResults({ elements: [], tags: [], groups: [], counts: { elements: 0, tags: 0, groups: 0 } })
       await load()
     } catch (err: any) {
       setError(err?.message || '创建失败')
@@ -457,7 +441,6 @@ export function RuleListPage() {
       {!hasPendingChanges && <div className="small muted" style={{ marginBottom: 8 }}>暂无待发布变更</div>}
 
       {message && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{message}</div>}
-      {termCreatedHint && <div className="card" style={{ borderColor: '#bfdbfe', color: '#1d4ed8' }}>{termCreatedHint}</div>}
       {error && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{error}</div>}
       <div className="card" style={{ borderColor: '#facc15', color: '#854d0e', marginBottom: 12 }}>
         已保存为草稿，需发布规则包后生效。
@@ -508,35 +491,45 @@ export function RuleListPage() {
                     <select value={newTextMatchMode} onChange={(e) => setNewTextMatchMode(e.target.value as any)}>
                       {TEXT_MATCH_MODE_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                     </select>
-                    <input placeholder="canonical（元素）" value={newCanonical} onChange={(e) => setNewCanonical(e.target.value)} style={{ minWidth: 220 }} />
+                    <input placeholder="检索元素/标签/集合" value={newCanonical} onChange={(e) => { setNewCanonical(e.target.value); setSelectedElementId('') }} style={{ minWidth: 260 }} />
                   </div>
-                  <div className="small muted" style={{ marginTop: 6 }}>输入即快速检索元素库；创建规则时会先确保元素存在（不存在则自动新增并写入元素库）。语言自动识别，无需手填。</div>
+                  <div className="small muted" style={{ marginTop: 6 }}>仅可选择已存在对象（元素/标签/集合）；保存草稿后需发布规则包方可生效。</div>
                   {termSuggestLoading && <div className="small muted" style={{ marginTop: 6 }}>元素检索中…</div>}
-                  {!termSuggestLoading && newCanonical.trim() && termCandidates.length > 0 && (
+                  {!termSuggestLoading && newCanonical.trim() && (
                     <div style={{ marginTop: 8 }}>
-                      <div className="small" style={{ marginBottom: 6 }}>元素库候选：</div>
+                      <div className="small" style={{ marginBottom: 6 }}>检索结果（只可引用已有对象）</div>
+                      <div className="small muted" style={{ marginBottom: 6 }}>元素 {selectorResults.counts.elements} · 标签 {selectorResults.counts.tags} · 集合 {selectorResults.counts.groups}</div>
                       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                        {termCandidates.map((candidate) => (
+                        {selectorResults.elements.map((item) => (
                           <button
-                            key={candidate.elementId}
+                            key={item.elementId || item.id}
                             type="button"
                             className="ghostButton"
+                            style={selectedElementId === item.elementId ? { borderColor: '#2563eb', color: '#1d4ed8' } : undefined}
                             onClick={() => {
-                              setNewCanonical(candidate.term)
-                              setNewLanguage(candidate.language || '')
-                              if (candidate.dimension) setNewDimension(candidate.dimension)
-                              setNewReasonCode(candidate.reasonCode || '')
-                              setNewLevel(candidate.level || '')
+                              setSelectedElementId(String(item.elementId || ''))
+                              setNewCanonical(String(item.term || ''))
                             }}
                           >
-                            {candidate.term} · {candidate.elementId}
+                            [词] {item.term} · {item.elementId}
                           </button>
                         ))}
+                        {selectorResults.tags.map((item) => <span key={`tag-${item.id}`} className="small" style={{ border: '1px solid #ddd', padding: '4px 8px', borderRadius: 6 }}>[标签] {item.name}</span>)}
+                        {selectorResults.groups.map((item) => <span key={`group-${item.id}`} className="small" style={{ border: '1px solid #ddd', padding: '4px 8px', borderRadius: 6 }}>[集合] {item.name}</span>)}
                       </div>
                     </div>
                   )}
-                  {!termSuggestLoading && newCanonical.trim() && termCandidates.length === 0 && (
-                    <div className="small muted" style={{ marginTop: 6 }}>元素库未找到同名词条，创建规则时将自动新增元素并绑定。</div>
+                  {!termSuggestLoading && newCanonical.trim() && selectorResults.counts.elements === 0 && selectorResults.counts.tags === 0 && selectorResults.counts.groups === 0 && (
+                    <div className="small muted" style={{ marginTop: 6 }}>
+                      未找到词/标签/集合，请先创建后再引用。
+                      <div style={{ marginTop: 6 }}>
+                        <Link to={`/app/admin/sensitive/terms?prefill=${encodeURIComponent(newCanonical.trim())}`}>去元素库新增词</Link>
+                        <span style={{ margin: '0 8px' }}>·</span>
+                        <Link to={`/app/admin/sensitive/taxonomy?tab=tags&prefill=${encodeURIComponent(newCanonical.trim())}`}>去标签页新增标签</Link>
+                        <span style={{ margin: '0 8px' }}>·</span>
+                        <Link to={`/app/admin/sensitive/taxonomy?tab=groups&prefill=${encodeURIComponent(newCanonical.trim())}`}>去集合页新增集合</Link>
+                      </div>
+                    </div>
                   )}
                 </div>
               )}
