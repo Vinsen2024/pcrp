@@ -4,6 +4,8 @@ import type { SensitiveLevel, SensitiveThemeItem, SensitiveLibraryReleaseItem } 
 import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
 import { ElementCapabilityBanner } from './ElementCapabilityBanner'
 import { ElementRuleReferencesCard } from './ElementRuleReferencesCard'
+import { useTaxonomyOptions } from '../../components/admin-sensitive/useTaxonomyOptions'
+import { TaxonomyBindingsEditor } from '../../components/admin-sensitive/TaxonomyBindingsEditor'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 
@@ -20,6 +22,8 @@ type ThemeFormState = {
   aliasesText: string
   variantsText: string
   synonymsText: string
+  tagIds: string[]
+  groupIds: string[]
 }
 
 const emptyForm: ThemeFormState = {
@@ -33,6 +37,8 @@ const emptyForm: ThemeFormState = {
   aliasesText: '',
   variantsText: '',
   synonymsText: '',
+  tagIds: [],
+  groupIds: [],
 }
 
 export function SensitiveThemesPage() {
@@ -48,6 +54,7 @@ export function SensitiveThemesPage() {
   const [form, setForm] = useState<ThemeFormState>(emptyForm)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
+  const { tags, groups } = useTaxonomyOptions()
 
   const sortedItems = useMemo(
     () => [...items].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')),
@@ -117,6 +124,8 @@ export function SensitiveThemesPage() {
       aliasesText: (item.aliases || []).join('\n'),
       variantsText: (item.variants || []).join('\n'),
       synonymsText: (item.synonyms || []).join('\n'),
+      tagIds: Array.isArray((item as any).tagIds) ? (item as any).tagIds : [],
+      groupIds: Array.isArray((item as any).groupIds) ? (item as any).groupIds : [],
     })
     setOk('')
     setErr('')
@@ -134,6 +143,8 @@ export function SensitiveThemesPage() {
       aliasesText: form.aliasesText,
       variantsText: form.variantsText,
       synonymsText: form.synonymsText,
+      tagIds: form.tagIds,
+      groupIds: form.groupIds,
     }
     if (!payload.code || !payload.name) {
       setErr('请填写 code 与 name')
@@ -284,6 +295,14 @@ export function SensitiveThemesPage() {
             <input type="checkbox" checked={form.enabled} onChange={(e) => setForm((prev) => ({ ...prev, enabled: e.target.checked }))} />
             启用
           </label>
+          <TaxonomyBindingsEditor
+            tagIds={form.tagIds}
+            groupIds={form.groupIds}
+            tags={tags}
+            groups={groups}
+            onChangeTagIds={(tagIds) => setForm((prev) => ({ ...prev, tagIds }))}
+            onChangeGroupIds={(groupIds) => setForm((prev) => ({ ...prev, groupIds }))}
+          />
         </div>
         <div className="row" style={{ gap: 8, marginTop: 10 }}>
           <button className="primary" disabled={saving} onClick={save}>{saving ? '保存中…' : editingId ? '保存修改' : '新增主题'}</button>

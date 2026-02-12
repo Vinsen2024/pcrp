@@ -250,39 +250,21 @@ export function TaxonomyPage() {
       </div>
 
       {drawerOpen && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.3)', zIndex: 999 }} onClick={() => setDrawerOpen(false)}>
-          <aside
-            className="card"
-            style={{
-              position: 'absolute',
-              right: 0,
-              top: 0,
-              width: 'min(480px, 96vw)',
-              height: '100vh',
-              margin: 0,
-              borderRadius: 0,
-              overflowY: 'auto',
-              paddingTop: 0,
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ position: 'sticky', top: 0, background: '#fff', zIndex: 2, padding: '14px 14px 10px', borderBottom: '1px solid #e5e7eb' }}>
-              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <div className="sectionTitle">{drawerMode === 'create' ? (tab === 'tags' ? '新建标签' : '新建集合') : name || '详情'}</div>
-                  {drawerMode === 'view' && selected && <div className="small">Status：{selected.status}</div>}
-                </div>
-                <div className="row" style={{ gap: 8 }}>
-                  {drawerMode === 'view' && selected && (
-                    <button onClick={() => toggleStatus(selected)}>{selected.status === 'ENABLED' ? 'Disable' : 'Enable'}</button>
-                  )}
-                  <button onClick={() => setDrawerOpen(false)}>Cancel</button>
-                  <button className="primary" onClick={drawerMode === 'create' ? saveCreate : saveDetail}>Save</button>
-                </div>
+        <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)}>
+          <aside className="drawer-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-header">
+              <div>
+                <div className="drawer-title">{drawerMode === 'create' ? (tab === 'tags' ? '新建标签' : '新建集合') : name || '详情'}</div>
+                {drawerMode === 'view' && selected && <div className="small">Status：{selected.status}</div>}
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                {drawerMode === 'view' && selected && (
+                  <button onClick={() => toggleStatus(selected)}>{selected.status === 'ENABLED' ? 'Disable' : 'Enable'}</button>
+                )}
               </div>
             </div>
 
-            <div style={{ padding: 14 }}>
+            <div className="drawer-body">
               <div className="small" style={{ marginBottom: 6 }}>名称</div>
               <input value={name} onChange={(e) => setName(e.target.value)} style={{ width: '100%' }} />
               {tab === 'tags' && (
@@ -306,6 +288,11 @@ export function TaxonomyPage() {
                   </div>
                 </>
               )}
+            </div>
+
+            <div className="drawer-footer">
+              <button onClick={() => setDrawerOpen(false)}>Cancel</button>
+              <button className="primary" onClick={drawerMode === 'create' ? saveCreate : saveDetail}>Save</button>
             </div>
           </aside>
         </div>

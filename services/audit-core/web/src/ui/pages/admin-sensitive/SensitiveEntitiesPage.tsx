@@ -4,6 +4,8 @@ import type { SensitiveEntityItem, SensitiveEntityType, SensitiveLevel, Sensitiv
 import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
 import { ElementCapabilityBanner } from './ElementCapabilityBanner'
 import { ElementRuleReferencesCard } from './ElementRuleReferencesCard'
+import { useTaxonomyOptions } from '../../components/admin-sensitive/useTaxonomyOptions'
+import { TaxonomyBindingsEditor } from '../../components/admin-sensitive/TaxonomyBindingsEditor'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 const ENTITY_TABS: Array<{ key: SensitiveEntityType; label: string }> = [
@@ -21,6 +23,8 @@ type EntityFormState = {
   reasonCode: string
   level: SensitiveLevel
   enabled: boolean
+  tagIds: string[]
+  groupIds: string[]
 }
 
 function joinAliases(aliases: string[]) {
@@ -43,6 +47,8 @@ function buildEmptyForm(type: SensitiveEntityType): EntityFormState {
     reasonCode: '',
     level: 'MEDIUM',
     enabled: true,
+    tagIds: [],
+    groupIds: [],
   }
 }
 
@@ -60,6 +66,7 @@ export function SensitiveEntitiesPage() {
   const [form, setForm] = useState<EntityFormState>(() => buildEmptyForm('CONTRIBUTOR'))
   const [editingId, setEditingId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
+  const { tags, groups } = useTaxonomyOptions()
 
   const sortedItems = useMemo(
     () => [...items].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')),
@@ -133,6 +140,8 @@ export function SensitiveEntitiesPage() {
       reasonCode: item.reasonCode || '',
       level: item.level,
       enabled: item.enabled,
+      tagIds: Array.isArray((item as any).tagIds) ? (item as any).tagIds : [],
+      groupIds: Array.isArray((item as any).groupIds) ? (item as any).groupIds : [],
     })
     setOk('')
     setErr('')
@@ -156,6 +165,8 @@ export function SensitiveEntitiesPage() {
       reasonCode: form.reasonCode || null,
       level: form.level,
       enabled: form.enabled,
+      tagIds: form.tagIds,
+      groupIds: form.groupIds,
     }
     setSaving(true)
     setErr('')
@@ -283,6 +294,14 @@ export function SensitiveEntitiesPage() {
             <input type="checkbox" checked={form.enabled} onChange={(e) => setForm((prev) => ({ ...prev, enabled: e.target.checked }))} />
             启用
           </label>
+          <TaxonomyBindingsEditor
+            tagIds={form.tagIds}
+            groupIds={form.groupIds}
+            tags={tags}
+            groups={groups}
+            onChangeTagIds={(tagIds) => setForm((prev) => ({ ...prev, tagIds }))}
+            onChangeGroupIds={(groupIds) => setForm((prev) => ({ ...prev, groupIds }))}
+          />
         </div>
         <label style={{ display: 'block', marginTop: 10 }}>
           <div className="small muted">别名（每行一个 alias）</div>

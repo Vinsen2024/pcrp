@@ -201,14 +201,10 @@ function TermsPanel() {
       </div>
       <ElementCapabilityBanner />
 
-      <div className="card" style={{ borderColor: '#facc15', color: '#854d0e', marginBottom: 12 }}>
-        已保存为草稿，需发布规则包后生效。
-        <a href="/app/admin/sensitive/publish-center" style={{ marginLeft: 8 }}>去发布中心</a>
+      <div className="card" style={{ borderColor: err ? '#f3c1c1' : ok ? '#bfe3c2' : '#facc15', color: err ? '#a40000' : ok ? '#1e6630' : '#854d0e', marginBottom: 12 }}>
+        {err || ok || '已保存为草稿，需发布规则包后生效。'}
+        {!err && !ok && <a href="/app/admin/sensitive/publish-center" style={{ marginLeft: 8 }}>去发布中心</a>}
       </div>
-
-
-      {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
-      {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
 
 
       <div className="card">

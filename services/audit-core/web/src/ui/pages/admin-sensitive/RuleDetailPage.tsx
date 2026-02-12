@@ -41,6 +41,23 @@ function extractSelector(ruleEvidence?: Record<string, unknown> | null) {
   return { type, ids, query }
 }
 
+function extractDraftSelector(args: { ruleType?: string; termCanonical: string; anchorsText: string; contextsText: string }) {
+  const ids: string[] = []
+  const query: Record<string, unknown> = {}
+  if (args.ruleType === 'TERM') {
+    if (args.termCanonical.trim()) query.canonical = args.termCanonical.trim()
+    return { type: 'TERM_QUERY', ids, query }
+  }
+  if (args.ruleType === 'MATRIX') {
+    const anchors = args.anchorsText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+    const contexts = args.contextsText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+    query.anchors = anchors
+    query.contexts = contexts
+    return { type: 'MATRIX_QUERY', ids, query }
+  }
+  return { type: 'TERM_QUERY', ids, query }
+}
+
 function extractMatrix(ruleEvidence?: Record<string, unknown> | null) {
   const evidence = asRecord(ruleEvidence)
   const leftSelector = asRecord(evidence?.leftSelector)
@@ -150,7 +167,15 @@ export function RuleDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [decodedRuleId])
 
-  const draftSelectorInfo = useMemo(() => extractSelector(item?.ruleEvidence), [item?.ruleEvidence])
+  const draftSelectorInfo = useMemo(
+    () => extractDraftSelector({
+      ruleType: item?.ruleType,
+      termCanonical,
+      anchorsText,
+      contextsText,
+    }),
+    [item?.ruleType, termCanonical, anchorsText, contextsText],
+  )
   const previewSelectorInfo = useMemo(() => extractSelector(item?.ruleEvidence), [item?.ruleEvidence])
   const matrixInfo = useMemo(() => extractMatrix(item?.ruleEvidence), [item?.ruleEvidence])
   const actionInfo = useMemo(() => extractAction(item?.ruleEvidence, item), [item?.ruleEvidence, item])
@@ -273,9 +298,9 @@ export function RuleDetailPage() {
         </div>
       </div>
 
-      {loading && <div className="card">加载中…</div>}
-      {error && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{error}</div>}
-      {message && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{message}</div>}
+      {loading && <div className="small muted" style={{ marginBottom: 8 }}>加载中…</div>}
+      {error && <div className="small" style={{ marginBottom: 8, color: '#a40000' }}>{error}</div>}
+      {message && <div className="small" style={{ marginBottom: 8, color: '#1e6630' }}>{message}</div>}
 
       {item && (
         <>
@@ -363,6 +388,7 @@ export function RuleDetailPage() {
                   <div className="small">type：{previewSelectorInfo.type}</div>
                   <div className="small">idsCount：{previewSelectorInfo.ids.length}</div>
                   <div className="small">query 摘要：{Object.keys(previewSelectorInfo.query).length ? JSON.stringify(previewSelectorInfo.query) : '—'}</div>
+                  <div className="small muted">线上解释（保存后更新）</div>
                   <details style={{ marginTop: 6 }}>
                     <summary className="small">展开 ids（默认前 10）</summary>
                     <div className="small" style={{ marginTop: 4 }}>
@@ -433,7 +459,7 @@ export function RuleDetailPage() {
             </details>
           </details>
 
-          <details className="card" style={{ marginTop: 12 }}>
+          <details style={{ marginTop: 12 }}>
             <summary className="sectionTitle" style={{ cursor: 'pointer' }}>审计信息（默认折叠）</summary>
             <div className="small" style={{ marginTop: 8 }}>severity/level：{actionInfo.level}</div>
             <div className="small">dimension：{actionInfo.dimension}</div>
