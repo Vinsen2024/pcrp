@@ -1,6 +1,7 @@
 import { computeManagementRulesetHash, resolveCurrentExecutionRulesetHash } from "./ruleDraftHelpers.js";
 
 export async function publishMachineReviewRuleset({ deps, req }) {
+  // Deprecated by unified RuleBundle publish flow (/api/bundles/publish).
   const tenantId = Number(req?.user?.tenantId || 0);
   if (!tenantId) return { status: 400, error: "tenantId is required" };
 

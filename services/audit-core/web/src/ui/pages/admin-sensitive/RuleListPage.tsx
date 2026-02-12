@@ -13,6 +13,7 @@ import {
   publishRuleset,
   suggestTermElements,
   getActiveRuleset,
+  getRuleCoverage,
   type TermElementCandidate,
   type RuleView,
 } from '../../../api/machineReviewRules'
@@ -458,6 +459,10 @@ export function RuleListPage() {
       {message && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{message}</div>}
       {termCreatedHint && <div className="card" style={{ borderColor: '#bfdbfe', color: '#1d4ed8' }}>{termCreatedHint}</div>}
       {error && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{error}</div>}
+      <div className="card" style={{ borderColor: '#facc15', color: '#854d0e', marginBottom: 12 }}>
+        已保存为草稿，需发布规则包后生效。
+        <a href="/app/admin/sensitive/publish-center" style={{ marginLeft: 8 }}>去发布中心</a>
+      </div>
 
       {showCreate && (
         <div className="card" style={{ marginBottom: 12 }}>
@@ -665,6 +670,7 @@ export function RuleListPage() {
                         </button>
 
                         {canEdit(item) && <button className="ghostButton" onClick={() => handleAction('ready', item)}>去发布</button>}
+                        <button className="ghostButton" onClick={async () => { const coverage = await getRuleCoverage(item.ruleId, 10); window.alert(`覆盖数: ${coverage.coveredCount}\n样例: ${JSON.stringify((coverage.sampleElements || []).slice(0, 3))}`) }}>覆盖分析</button>
                         {activeTab === 'pending' && (
                           <button
                             className="ghostButton"

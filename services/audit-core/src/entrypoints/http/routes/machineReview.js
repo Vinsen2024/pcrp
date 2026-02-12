@@ -22,6 +22,7 @@ import { deleteMachineReviewRule } from "../../../application/use-cases/machineR
 import { listMachineReviewRulesetHistory } from "../../../application/use-cases/machineReview/listMachineReviewRulesetHistory.js";
 import { listElementRuleReferences, listRuleElementReferences } from "../../../application/use-cases/machineReview/ruleReferences.js";
 import { queryMachineReviewFindingsAudit } from "../../../application/use-cases/machineReview/queryMachineReviewFindingsAudit.js";
+import { replayMachineReviewBundle } from "../../../application/use-cases/machineReview/replayMachineReviewBundle.js";
 import { validateDimensionReason } from "./riskDimensionValidation.js";
 
 const router = express.Router();
@@ -293,6 +294,13 @@ router.get("/findings", asyncHandler(async (req, res) => {
 router.get("/findings/audit", asyncHandler(async (req, res) => {
   const deps = req.deps;
   const payload = await queryMachineReviewFindingsAudit({ deps, req });
+  return res.json(payload);
+}));
+
+router.get("/replay", asyncHandler(async (req, res) => {
+  const deps = req.deps;
+  const payload = await replayMachineReviewBundle({ deps, req });
+  if (payload?.error) return res.status(payload.status).json({ error: payload.error });
   return res.json(payload);
 }));
 

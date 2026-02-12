@@ -22,7 +22,6 @@ import { detectListByIsbn } from "../../../domain/machineReview/detectors/detect
 import { detectEntitiesFromMetadata } from "../../../domain/machineReview/detectors/detectEntitiesFromMetadata.js";
 import { detectThemesFromMetadata } from "../../../domain/machineReview/detectors/detectThemesFromMetadata.js";
 import { ensureConfig, getStandardizeOptions, resolveMatrixRules } from "./helpers.js";
-import { resolveSensitiveLibrarySnapshot } from "./sensitiveLibrarySnapshot.js";
 import { standardizeSegments, standardizeText } from "../../../domain/text/standardizeText.js";
 
 const IDEMPOTENCY_WINDOW_MS = 10 * 60 * 1000;
@@ -99,7 +98,7 @@ function validateSegments(rawSegments) {
   return null;
 }
 
-function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions, rulesetHash }) {
+function toFindingFromHit({ hit, jobId, taskId, tenantId, bundle, useMatrix, standardizeOptions, rulesetHash, ruleLookup }) {
   const spanStart = Number.isFinite(Number(hit?.span?.start)) ? Number(hit.span.start) : null;
   const spanEnd = Number.isFinite(Number(hit?.span?.end)) ? Number(hit.span.end) : null;
   const explain = hit?.explain;
@@ -129,10 +128,31 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions, r
     ? hit?.explain?.ruleName
     : hit?.explain?.evidence?.dimension;
   const ruleMeta = deriveRuleMetaFromHit(hit);
+  const resolvedRule = ruleLookup?.get?.(String(ruleMeta.ruleId || '').trim()) || null;
   // Evidence fields are normalized into normalizationJson.hit and should be read from there first.
-  const normalizationJson = buildNormalizationJsonFromHit(hit, standardizeOptions);
+  const normalizationJson = {
+    ...buildNormalizationJsonFromHit(hit, standardizeOptions),
+    execution: {
+      operator: resolvedRule?.ruleType || ruleMeta.ruleType || null,
+      matchMode: resolvedRule?.matchMode || explain?.matchMode || null,
+      distance: resolvedRule?.distance ?? explain?.slop ?? null,
+      distanceUnit: resolvedRule?.distanceUnit ?? null,
+      action: resolvedRule?.action ?? null,
+      bundleId: bundle?.id || null,
+      bundleVersion: bundle?.version || null,
+      fingerprint: bundle?.fingerprint || null,
+      evidencePositions: Array.isArray(explain?.evidence?.evidencePositions)
+        ? explain.evidence.evidencePositions
+        : Array.isArray(explain?.highlights)
+          ? explain.highlights
+          : (spanStart != null && spanEnd != null ? [{ start: spanStart, end: spanEnd }] : []),
+      selectorHitReason: buildSelectorHitReason({ resolvedRule, ruleMeta, hit }),
+    },
+  };
 
   return {
+    tenantId: tenantId || null,
+    bundleId: bundle?.id || null,
     jobId,
     taskId,
     source,
@@ -153,6 +173,33 @@ function toFindingFromHit({ hit, jobId, taskId, useMatrix, standardizeOptions, r
   };
 }
 
+
+function buildSelectorHitReason({ resolvedRule, ruleMeta, hit }) {
+  const selector = resolvedRule?.selector && typeof resolvedRule.selector === 'object' ? resolvedRule.selector : null;
+  const selectorType = selector?.selectorType || 'UNKNOWN';
+  const explicitIds = Array.isArray(selector?.elementIds) ? selector.elementIds.map(String) : [];
+  const query = selector?.query || {};
+  const tags = Array.isArray(selector?.tags) ? selector.tags.map(String) : [];
+  const groupIds = Array.isArray(selector?.groupIds) ? selector.groupIds.map(String) : [];
+  return {
+    selectorType,
+    selectorId: selector?.selectorId || null,
+    ruleId: String(resolvedRule?.ruleId || ruleMeta?.ruleId || ''),
+    matchedElement: {
+      elementId: hit?.explain?.evidence?.elementId ? String(hit.explain.evidence.elementId) : (resolvedRule?.refElementId || null),
+      elementType: String(hit?.type || resolvedRule?.ruleType || ruleMeta?.ruleType || 'term').toLowerCase(),
+      term: hit?.termMain ? String(hit.termMain) : null,
+    },
+    matchedBy: {
+      dimension: query?.dimension ? [String(query.dimension)] : [],
+      level: query?.level ? [String(query.level)] : [],
+      tags,
+      groupIds,
+      explicitIds,
+    },
+  };
+}
+
 function buildCategorySummary(findings) {
   const categories = {};
   findings.forEach((finding) => {
@@ -162,13 +209,17 @@ function buildCategorySummary(findings) {
   return categories;
 }
 
-function buildScanResponse({ taskId, jobId, scanResult, includeLegacy, legacyMeta, dryRun, includeDecision, decision }) {
+function buildScanResponse({ taskId, jobId, scanResult, includeLegacy, legacyMeta, dryRun, includeDecision, decision, bundle, warningCode }) {
   const body = {
     ok: true,
     jobId,
     taskId,
     provider: scanResult.provider,
     configVersion: scanResult.configVersion,
+    bundleId: bundle?.id || null,
+    bundleVersion: bundle?.version || null,
+    bundleFingerprint: bundle?.fingerprint || null,
+    warningCode: warningCode || null,
     scanResult,
   };
   if (includeDecision) {
@@ -267,6 +318,17 @@ function warnHashMismatch({ jobId, idempotencyKey, provider, configVersion, oldH
 
 function parseIncludeDecision(req) {
   return String(req.query?.includeDecision || "") === "1";
+}
+
+async function resolveBundleForScan({ deps, tenantId, bundleId }) {
+  if (!tenantId) return { bundle: null, error: null };
+  if (bundleId) {
+    const bundle = await deps.ruleBundleRepo.findById({ tenantId, id: bundleId, includePayload: true });
+    if (!bundle) return { bundle: null, error: { status: 404, message: "bundleId not found" } };
+    return { bundle, error: null };
+  }
+  const bundle = await deps.ruleBundleRepo.findActive({ tenantId });
+  return { bundle: bundle || null, error: null };
 }
 
 function normalizeAuthoritativeListType(value) {
@@ -430,7 +492,7 @@ async function recordListDecisionEvent({
 
 export async function scanMachineReview({ deps, req }) {
   const startedAt = Date.now();
-  const { taskId, segments, ruleVersion, model, triggeredBy, selectedRuleId } = req.body || {};
+  const { taskId, segments, ruleVersion, model, triggeredBy, selectedRuleId, bundleId } = req.body || {};
   if (!taskId || !Array.isArray(segments)) {
     return { status: 400, body: { error: "taskId and segments are required" } };
   }
@@ -475,7 +537,6 @@ export async function scanMachineReview({ deps, req }) {
   }
 
   const tenantId = req.user?.tenantId || null;
-  const tenantCode = String(req.user?.tenantCode || "");
   const dryRun = String(req.query?.dryRun || "").toLowerCase() === "true";
   const includeLegacy = String(req.query?.includeLegacy || "") === "1";
   const includeDecision = parseIncludeDecision(req);
@@ -483,7 +544,90 @@ export async function scanMachineReview({ deps, req }) {
   const requestedRuleVersion = ruleVersion ? String(ruleVersion) : null;
   let effectiveRuleVersion = requestedRuleVersion;
 
-  const matrixRules = matrixEnabled ? await resolveMatrixRules(deps, tenantCode) : null;
+  const bundleResult = await resolveBundleForScan({ deps, tenantId, bundleId });
+  if (bundleResult?.error) {
+    return { status: bundleResult.error.status, body: { error: bundleResult.error.message } };
+  }
+  const activeBundle = bundleResult.bundle;
+  const missingActiveBundle = !activeBundle?.payloadJson;
+  const bundlePayload = activeBundle?.payloadJson && typeof activeBundle.payloadJson === 'object'
+    ? activeBundle.payloadJson
+    : {};
+  const ruleLookup = new Map(
+    (Array.isArray(bundlePayload?.rules) ? bundlePayload.rules : [])
+      .map((rule) => [String(rule?.ruleId || '').trim(), rule])
+      .filter(([ruleId]) => Boolean(ruleId))
+  );
+  const bundleElements = bundlePayload.elements && typeof bundlePayload.elements === 'object'
+    ? bundlePayload.elements
+    : {};
+  const bundleMeta = bundlePayload.meta && typeof bundlePayload.meta === 'object' ? bundlePayload.meta : {};
+
+  if (missingActiveBundle) {
+    const warningCode = "MISSING_ACTIVE_BUNDLE";
+    const emptyScanResult = {
+      provider: SCAN_PROVIDER.LOCAL,
+      configVersion: null,
+      hits: [],
+      jobSummary: { totalHits: 0, byType: {}, byLevel: {}, meta: { mode: 'bundle_missing', tenantId: tenantId ?? null } },
+    };
+    const decision = {
+      action: 'REVIEW_REQUIRED',
+      source: 'NONE',
+      reason: '未发布规则包，请发布后生效',
+      configVersion: null,
+      list: null,
+    };
+
+    if (dryRun) {
+      return buildScanResponse({
+        taskId: task.id,
+        jobId: null,
+        scanResult: emptyScanResult,
+        includeLegacy,
+        includeDecision,
+        decision,
+        warningCode,
+        bundle: null,
+        legacyMeta: { idempotencyReused: false },
+        dryRun,
+      });
+    }
+
+    const job = await deps.machineReviewJobWriteRepo.createJob({
+      data: {
+        tenantId: tenantId || null,
+        bundleId: null,
+        taskId: task.id,
+        status: 'DONE',
+        triggeredBy: triggeredBy ? String(triggeredBy) : req.user.id,
+        ruleVersion: null,
+        model: model ? String(model) : null,
+        idempotencyKey: createIdempotencyKey({ tenantId, taskId: task.id, provider: 'LOCAL', configVersion: 'bundle-missing', segmentsHash: hashNormalizedSegments(normalizedSegments) }),
+        startedAt: new Date(),
+        effectiveAt: new Date(),
+        finishedAt: new Date(),
+        summary: JSON.stringify({ totalHits: 0, categories: {}, warningCode }),
+      },
+    });
+
+    await deps.taskRepo.updateTask({ id: task.id, data: { machineResult: 'GRAY_2' } });
+
+    return buildScanResponse({
+      taskId: task.id,
+      jobId: job.id,
+      scanResult: emptyScanResult,
+      includeLegacy,
+      includeDecision,
+      decision,
+      warningCode,
+      bundle: null,
+      legacyMeta: { idempotencyReused: false },
+      dryRun,
+    });
+  }
+
+  const matrixRules = matrixEnabled ? await resolveMatrixRules(deps, String(req.user?.tenantCode || "")) : null;
   const matrixGroups = matrixRules?.groups || [];
   if (matrixRules && !effectiveRuleVersion) {
     effectiveRuleVersion = matrixRules.version;
@@ -493,11 +637,62 @@ export async function scanMachineReview({ deps, req }) {
   const patternSnapshot = computePatternsSnapshot(tenantPatterns);
 
   const useMatrix = matrixEnabled && matrixGroups.length > 0;
-  const resolvedSensitiveSnapshot = await resolveSensitiveLibrarySnapshot(deps, tenantId);
-  if (!effectiveRuleVersion && resolvedSensitiveSnapshot.configVersion) {
-    effectiveRuleVersion = resolvedSensitiveSnapshot.configVersion;
+  if (!effectiveRuleVersion && Number.isFinite(Number(activeBundle?.version))) {
+    effectiveRuleVersion = `bundle:v${activeBundle.version}`;
   }
-  const scanConfigVersion = useMatrix ? effectiveRuleVersion : resolvedSensitiveSnapshot.configVersion;
+  const scanConfigVersion = useMatrix ? effectiveRuleVersion : `bundle:v${activeBundle.version}`;
+  const termRuleByRef = new Map();
+  const coocRuleByAnchor = new Map();
+  (Array.isArray(bundlePayload?.rules) ? bundlePayload.rules : []).forEach((rule) => {
+    const ruleType = String(rule?.ruleType || '').toUpperCase();
+    const payload = rule?.payload && typeof rule.payload === 'object' ? rule.payload : {};
+    if (ruleType === 'TERM') {
+      const ref = String(payload.elementId || '').trim();
+      const canonical = String(payload.canonical || '').trim();
+      if (ref) termRuleByRef.set(ref, rule);
+      if (canonical) termRuleByRef.set(`TERM:${canonical}`, rule);
+    }
+    if (ruleType === 'MATRIX' || ruleType === 'COOC') {
+      const anchor = String(payload.anchor || '').trim();
+      if (anchor) coocRuleByAnchor.set(anchor, rule);
+    }
+  });
+
+  const resolvedTerms = (Array.isArray(bundleElements.terms) ? bundleElements.terms : []).map((item) => {
+    const ref = `TERM:${item?.id}`;
+    const rule = termRuleByRef.get(ref) || termRuleByRef.get(`TERM:${String(item?.term || '').trim()}`) || null;
+    return {
+      ...item,
+      matchMode: String(rule?.matchMode || item?.matchMode || 'WORD').toUpperCase(),
+      distance: rule?.distance ?? item?.distance ?? null,
+      distanceUnit: rule?.distanceUnit ?? item?.distanceUnit ?? 'CHAR',
+      action: rule?.action ?? item?.action ?? 'ALERT',
+    };
+  });
+
+  const resolvedCooccurrences = (Array.isArray(bundleElements.cooccurrences) ? bundleElements.cooccurrences : []).map((item) => {
+    const rule = coocRuleByAnchor.get(String(item?.anchor || '').trim()) || null;
+    return {
+      ...item,
+      matchMode: String(rule?.matchMode || item?.matchMode || 'UNORDERED_DISTANCE').toUpperCase(),
+      order: String(rule?.payload?.order || item?.order || 'ANY').toUpperCase(),
+      action: rule?.action || item?.action || 'ALERT',
+      distance: rule?.distance ?? item?.distance ?? item?.slop ?? 60,
+      distanceUnit: rule?.distanceUnit || item?.distanceUnit || 'CHAR',
+      slop: Number.isFinite(Number(item?.slop)) ? Number(item.slop) : Number(rule?.distance ?? 60),
+    };
+  });
+
+  const resolvedSensitiveSnapshot = {
+    configVersion: scanConfigVersion,
+    terms: resolvedTerms,
+    cooccurrences: resolvedCooccurrences,
+    lists: bundleElements?.lists || { groups: [], items: [] },
+    entities: Array.isArray(bundleElements.entities) ? bundleElements.entities : [],
+    themes: Array.isArray(bundleElements.themes) ? bundleElements.themes : [],
+    source: 'rule_bundle',
+    publishedAt: activeBundle.publishedAt || null,
+  };
   const sensitiveSnapshot = useMatrix
     ? {
         configVersion: scanConfigVersion,
@@ -506,12 +701,12 @@ export async function scanMachineReview({ deps, req }) {
         lists: resolvedSensitiveSnapshot.lists,
         entities: resolvedSensitiveSnapshot.entities,
         themes: resolvedSensitiveSnapshot.themes,
-        source: "matrix",
+        source: "matrix+rule_bundle",
         publishedAt: resolvedSensitiveSnapshot.publishedAt,
       }
     : resolvedSensitiveSnapshot;
 
-  const rulesetHash = computeRulesetHash({
+  const rulesetHash = activeBundle.fingerprint || computeRulesetHash({
     sensitiveSnapshot: useMatrix ? null : resolvedSensitiveSnapshot,
     matrixRules: useMatrix ? matrixRules : null,
   });
@@ -533,11 +728,15 @@ export async function scanMachineReview({ deps, req }) {
     meta: {
       mode: useMatrix ? "matrix" : "terms",
       matrixScope: matrixRules?.scope || null,
-      sensitiveSource: sensitiveSnapshot.source,
-      sensitivePublishedAt: sensitiveSnapshot.publishedAt,
-      dryRun,
-    },
-  };
+        sensitiveSource: sensitiveSnapshot.source,
+        sensitivePublishedAt: sensitiveSnapshot.publishedAt,
+        bundleId: activeBundle.id,
+        bundleVersion: activeBundle.version,
+        bundleFingerprint: activeBundle.fingerprint,
+        bundleSchemaVersion: bundleMeta.schemaVersion || null,
+        dryRun,
+      },
+    };
 
   const scanResult = scanCore({
     tenantId,
@@ -602,6 +801,7 @@ export async function scanMachineReview({ deps, req }) {
       taskId: task.id,
       jobId: null,
       scanResult,
+      bundle: activeBundle,
       includeLegacy,
       includeDecision,
       decision,
@@ -664,6 +864,7 @@ export async function scanMachineReview({ deps, req }) {
       taskId: task.id,
       jobId: reusedJob.id,
       scanResult,
+      bundle: activeBundle,
       includeLegacy,
       includeDecision,
       decision,
@@ -684,6 +885,8 @@ export async function scanMachineReview({ deps, req }) {
   try {
     job = await deps.machineReviewJobWriteRepo.createJob({
       data: {
+        tenantId: tenantId || null,
+        bundleId: activeBundle.id,
         taskId: task.id,
         status: "RUNNING",
         triggeredBy: triggeredBy ? String(triggeredBy) : req.user.id,
@@ -743,6 +946,7 @@ export async function scanMachineReview({ deps, req }) {
           taskId: task.id,
           jobId: existing.id,
           scanResult,
+          bundle: activeBundle,
           includeLegacy,
           includeDecision,
           decision,
@@ -768,9 +972,12 @@ export async function scanMachineReview({ deps, req }) {
         hit,
         jobId: job.id,
         taskId: task.id,
+        tenantId,
+        bundle: activeBundle,
         useMatrix,
         standardizeOptions,
         rulesetHash,
+        ruleLookup,
       }))
       .filter((finding) => finding.term);
 
@@ -803,6 +1010,8 @@ export async function scanMachineReview({ deps, req }) {
       await deps.machineReviewFindingWriteRepo.createManyFindings({ data: findings });
 
       const signals = findings.map((f) => ({
+        tenantId: tenantId || null,
+        bundleId: activeBundle.id,
         isbn: task.isbn,
         recordId: null,
         dimension: useMatrix ? "SENSITIVE_MATRIX" : "SENSITIVE_TERM",
@@ -829,6 +1038,8 @@ export async function scanMachineReview({ deps, req }) {
         });
         if (matched.signalMap.size > 0) {
           const patternSignals = Array.from(matched.signalMap.values()).map((item) => ({
+            tenantId: tenantId || null,
+            bundleId: activeBundle.id,
             isbn: task.isbn,
             recordId: null,
             dimension: "TENANT_PATTERN",
@@ -853,6 +1064,9 @@ export async function scanMachineReview({ deps, req }) {
         dryRun,
         provider: scanResult.provider,
         configVersion: scanResult.configVersion,
+        bundleId: activeBundle.id,
+        bundleVersion: activeBundle.version,
+        bundleFingerprint: activeBundle.fingerprint,
         idempotencyKey,
         segmentsHash,
         scanResultHash,
@@ -927,6 +1141,7 @@ export async function scanMachineReview({ deps, req }) {
       taskId: task.id,
       jobId: job.id,
       scanResult,
+      bundle: activeBundle,
       includeLegacy,
       includeDecision,
       decision,

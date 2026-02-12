@@ -32,6 +32,8 @@ import adminSensitiveLists from "./adminSensitiveLists.js";
 import adminSensitiveLibrary from "./adminSensitiveLibrary.js";
 import adminSensitivePending from "./adminSensitivePending.js";
 import sensitiveRulesMeta from "./sensitiveRulesMeta.js";
+import bundles from "./bundles.js";
+import rules from "./rules.js";
 import dashboard from "../../../../../../services/extensions/dashboard/router.js";
 
 export function createRoutesRouter({ createRequestDeps }) {
@@ -82,6 +84,8 @@ export function createRoutesRouter({ createRequestDeps }) {
   router.use("/admin/sensitive/lists", adminSensitiveLists);
   router.use("/admin/sensitive/pending-elements", adminSensitivePending);
   router.use("/admin/sensitive", adminSensitiveLibrary);
+  router.use("/bundles", bundles);
+  router.use('/rules', rules);
 
   return router;
 }

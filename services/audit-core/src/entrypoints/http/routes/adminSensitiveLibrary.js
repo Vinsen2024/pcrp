@@ -3,10 +3,42 @@ import crypto from "crypto";
 import { requireRoleAny } from "../middleware/auth.js";
 import { validateDimensionReason } from "./riskDimensionValidation.js";
 import { findGlobalConflictSamples } from "../../../application/use-cases/machineReview/listMutualExclusion.js";
+import { generateRecommendedRuleFromElement } from '../../../application/use-cases/machineReview/generateRecommendedRuleFromElement.js';
 
 const router = express.Router();
 
 router.use(requireRoleAny(["ADMIN", "TENANT_ADMIN"]));
+
+
+
+function requireAdminRole(req, res) {
+  const role = String(req.user?.role || '').toUpperCase();
+  if (!['ADMIN', 'TENANT_ADMIN'].includes(role)) {
+    res.status(403).json({ ok: false, message: 'forbidden' });
+    return false;
+  }
+  return true;
+}
+
+async function validateTaxonomyBindings(deps, tenantId, tagIds = [], groupIds = []) {
+  const safeTagIds = Array.from(new Set((Array.isArray(tagIds) ? tagIds : []).map((id) => String(id)).filter(Boolean)));
+  const safeGroupIds = Array.from(new Set((Array.isArray(groupIds) ? groupIds : []).map((id) => String(id)).filter(Boolean)));
+  const [tags, groups] = await Promise.all([
+    safeTagIds.length > 0 ? deps.prisma.sensitiveTag.findMany({ where: { tenantId, id: { in: safeTagIds }, status: 'ENABLED' }, select: { id: true } }) : [],
+    safeGroupIds.length > 0 ? deps.prisma.sensitiveGroup.findMany({ where: { tenantId, id: { in: safeGroupIds }, status: 'ENABLED' }, select: { id: true } }) : [],
+  ]);
+  if (tags.length !== safeTagIds.length) {
+    const err = new Error('invalid tagIds: must belong to tenant and be ENABLED');
+    err.status = 400;
+    throw err;
+  }
+  if (groups.length !== safeGroupIds.length) {
+    const err = new Error('invalid groupIds: must belong to tenant and be ENABLED');
+    err.status = 400;
+    throw err;
+  }
+  return { tagIds: safeTagIds, groupIds: safeGroupIds };
+}
 
 function parsePaging(req) {
   const page = Number.parseInt(String(req.query.page || "1"), 10);
@@ -41,6 +73,8 @@ function normalizeEntityType(type) {
   if (raw === "CONTRIBUTOR" || raw === "PUBLISHER") return raw;
   return null;
 }
+
+
 
 
 function parseMultiLineText(value) {
@@ -135,6 +169,97 @@ function isUniqueConstraintError(error) {
   return message.includes("Unique constraint") || message.includes("unique constraint");
 }
 
+
+router.get('/taxonomy/tags', async (req, res) => {
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
+  const { page, pageSize } = parsePaging(req);
+  const payload = await req.deps.taxonomyRepo.listTags({ tenantId, page, pageSize, query: req.query.query, status: req.query.status });
+  return res.json({ ok: true, ...payload });
+});
+
+router.post('/taxonomy/tags', async (req, res) => {
+  if (!requireAdminRole(req, res)) return null;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
+  const name = String(req.body?.name || '').trim();
+  if (!name) return res.status(400).json({ ok: false, message: 'name is required' });
+  const item = await req.deps.taxonomyRepo.createTag({ tenantId, data: { name, key: req.body?.key ? String(req.body.key).trim() : null, category: req.body?.category ? String(req.body.category).trim() : null, description: req.body?.description ? String(req.body.description).trim() : null, status: req.body?.status || 'ENABLED', createdBy: req.user?.id || null } });
+  return res.json({ ok: true, item });
+});
+
+router.patch('/taxonomy/tags/:id', async (req, res) => {
+  if (!requireAdminRole(req, res)) return null;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
+  const item = await req.deps.taxonomyRepo.updateTag({ tenantId, id: req.params.id, data: { name: req.body?.name, category: req.body?.category, description: req.body?.description, status: req.body?.status } });
+  if (!item) return res.status(404).json({ ok: false, message: 'tag not found' });
+  return res.json({ ok: true, item });
+});
+
+router.get('/taxonomy/tags/:id/usage', async (req, res) => {
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
+  const tagId = String(req.params.id);
+  const [t, e, th, c, rules] = await Promise.all([
+    req.deps.prisma.sensitiveTermTag.count({ where: { tenantId, tagId } }),
+    req.deps.prisma.sensitiveEntityTag.count({ where: { tenantId, tagId } }),
+    req.deps.prisma.sensitiveThemeTag.count({ where: { tenantId, tagId } }),
+    req.deps.prisma.sensitiveCooccurrenceTag.count({ where: { tenantId, tagId } }),
+    req.deps.prisma.machineReviewRuleDraft.findMany({ where: { tenantId }, select: { id: true, payloadJson: true } }),
+  ]);
+  const referencedRulesCount = rules.filter((row) => {
+    const p = row.payloadJson || {};
+    return p?.tag === tagId || (Array.isArray(p?.tags) && p.tags.includes(tagId));
+  }).length;
+  return res.json({ ok: true, boundElementsCount: t + e + th + c, referencedRulesCount });
+});
+
+router.get('/taxonomy/groups', async (req, res) => {
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
+  const { page, pageSize } = parsePaging(req);
+  const payload = await req.deps.taxonomyRepo.listGroups({ tenantId, page, pageSize, query: req.query.query, status: req.query.status });
+  return res.json({ ok: true, ...payload });
+});
+
+router.post('/taxonomy/groups', async (req, res) => {
+  if (!requireAdminRole(req, res)) return null;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
+  const name = String(req.body?.name || '').trim();
+  if (!name) return res.status(400).json({ ok: false, message: 'name is required' });
+  const item = await req.deps.taxonomyRepo.createGroup({ tenantId, data: { name, description: req.body?.description ? String(req.body.description).trim() : null, status: req.body?.status || 'ENABLED', createdBy: req.user?.id || null } });
+  return res.json({ ok: true, item });
+});
+
+router.patch('/taxonomy/groups/:id', async (req, res) => {
+  if (!requireAdminRole(req, res)) return null;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
+  const item = await req.deps.taxonomyRepo.updateGroup({ tenantId, id: req.params.id, data: { name: req.body?.name, description: req.body?.description, status: req.body?.status } });
+  if (!item) return res.status(404).json({ ok: false, message: 'group not found' });
+  return res.json({ ok: true, item });
+});
+
+router.get('/taxonomy/groups/:id/usage', async (req, res) => {
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
+  const groupId = String(req.params.id);
+  const [t, e, th, c, rules] = await Promise.all([
+    req.deps.prisma.sensitiveTermGroup.count({ where: { tenantId, groupId } }),
+    req.deps.prisma.sensitiveEntityGroup.count({ where: { tenantId, groupId } }),
+    req.deps.prisma.sensitiveThemeGroup.count({ where: { tenantId, groupId } }),
+    req.deps.prisma.sensitiveCooccurrenceGroup.count({ where: { tenantId, groupId } }),
+    req.deps.prisma.machineReviewRuleDraft.findMany({ where: { tenantId }, select: { id: true, payloadJson: true } }),
+  ]);
+  const referencedRulesCount = rules.filter((row) => {
+    const p = row.payloadJson || {};
+    return p?.groupId === groupId || p?.collectionId === groupId;
+  }).length;
+  return res.json({ ok: true, boundElementsCount: t + e + th + c, referencedRulesCount });
+});
+
 router.get("/terms", async (req, res) => {
   const deps = req.deps;
   const tenantId = requireTenantId(req, res);
@@ -166,6 +291,7 @@ router.post("/terms", async (req, res) => {
     return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
   try {
+    const bindings = await validateTaxonomyBindings(deps, tenantId, req.body?.tagIds || [], req.body?.groupIds || []);
     const created = await deps.sensitiveLibraryRepo.createTerm({
       tenantId,
       data: {
@@ -178,6 +304,8 @@ router.post("/terms", async (req, res) => {
         reasonCode: dimensionCheck.reasonCode,
         level,
         enabled: req.body?.enabled !== false,
+        tagIds: bindings.tagIds,
+        groupIds: bindings.groupIds,
       },
     });
     return res.json({ ok: true, item: created });
@@ -187,6 +315,45 @@ router.post("/terms", async (req, res) => {
     }
     return handleRouteError(res, error, "failed to create term");
   }
+});
+
+
+router.post('/terms/:id/recommend-rule', async (req, res) => {
+  const deps = req.deps;
+  const tenantId = requireTenantId(req, res);
+  if (tenantId == null) return null;
+  const id = Number(req.params.id);
+  const term = await deps.sensitiveLibraryRepo.findTermById({ tenantId, id });
+  if (!term) return res.status(404).json({ ok: false, message: 'term not found' });
+
+  let coverageCount = 0;
+  const active = await deps.ruleBundleRepo?.findActive?.({ tenantId });
+  if (active?.payloadJson?.rules) {
+    const rules = Array.isArray(active.payloadJson.rules) ? active.payloadJson.rules : [];
+    coverageCount = rules.filter((rule) => {
+      const selector = rule?.selector || {};
+      const query = selector?.query || {};
+      if (selector?.selectorType === 'EXPLICIT_LIST') {
+        return Array.isArray(selector.elementIds) && selector.elementIds.map(String).includes(String(term.id));
+      }
+      if (selector?.selectorType === 'TERM_QUERY') {
+        if (query.dimension && String(query.dimension) !== String(term.dimension)) return false;
+        if (query.level && String(query.level) !== String(term.level)) return false;
+        return true;
+      }
+      return false;
+    }).length;
+  }
+
+  const payload = await generateRecommendedRuleFromElement({
+    deps,
+    tenantId,
+    userId: req?.user?.id || null,
+    term,
+    coverageCount,
+  });
+  if (payload?.error) return res.status(payload.status).json({ ok: false, message: payload.error });
+  return res.json(payload);
 });
 
 router.put("/terms/:id", async (req, res) => {
@@ -211,6 +378,7 @@ router.put("/terms/:id", async (req, res) => {
     return res.status(400).json({ ok: false, message: dimensionCheck.message });
   }
 
+  const bindings = await validateTaxonomyBindings(deps, tenantId, req.body?.tagIds || existing.tagIds || [], req.body?.groupIds || existing.groupIds || []);
   const updated = await deps.sensitiveLibraryRepo.updateTerm({
     tenantId,
     id,
@@ -224,6 +392,8 @@ router.put("/terms/:id", async (req, res) => {
       reasonCode: dimensionCheck.reasonCode,
       level,
       enabled: req.body?.enabled ?? existing.enabled,
+      tagIds: bindings.tagIds,
+      groupIds: bindings.groupIds,
     },
   });
   return res.json({ ok: true, item: updated });
@@ -276,6 +446,8 @@ router.post("/cooccurrence", async (req, res) => {
         slop: normalizeSlop(req.body?.slop),
         level,
         enabled: req.body?.enabled !== false,
+        tagIds: bindings.tagIds,
+        groupIds: bindings.groupIds,
       },
     });
     return res.json({ ok: true, item: created });
@@ -311,6 +483,8 @@ router.put("/cooccurrence/:id", async (req, res) => {
       slop: normalizeSlop(req.body?.slop ?? existing.slop),
       level,
       enabled: req.body?.enabled ?? existing.enabled,
+      tagIds: bindings.tagIds,
+      groupIds: bindings.groupIds,
     },
   });
   return res.json({ ok: true, item: updated });
@@ -375,6 +549,8 @@ router.post("/entities", async (req, res) => {
         reasonCode: dimensionCheck.reasonCode,
         level,
         enabled: req.body?.enabled !== false,
+        tagIds: bindings.tagIds,
+        groupIds: bindings.groupIds,
       },
     });
     return res.json({ ok: true, item: created });
@@ -419,6 +595,8 @@ router.put("/entities/:id", async (req, res) => {
         reasonCode: dimensionCheck.reasonCode,
         level,
         enabled: req.body?.enabled ?? existing.enabled,
+      tagIds: bindings.tagIds,
+      groupIds: bindings.groupIds,
       },
     });
     return res.json({ ok: true, item: updated });
@@ -486,6 +664,8 @@ router.post("/themes", async (req, res) => {
         reasonCode: dimensionCheck.reasonCode,
         level,
         enabled: req.body?.enabled !== false,
+        tagIds: bindings.tagIds,
+        groupIds: bindings.groupIds,
       },
     });
     return res.json({ ok: true, item: created });
@@ -533,6 +713,8 @@ router.put("/themes/:id", async (req, res) => {
         reasonCode: dimensionCheck.reasonCode,
         level,
         enabled: req.body?.enabled ?? existing.enabled,
+      tagIds: bindings.tagIds,
+      groupIds: bindings.groupIds,
       },
     });
     return res.json({ ok: true, item: updated });
@@ -556,6 +738,7 @@ router.patch("/themes/:id/enabled", async (req, res) => {
 });
 
 router.get("/releases", async (req, res) => {
+  // Deprecated: RuleBundle is the only runtime config for machine review.
   const deps = req.deps;
   const tenantId = requireTenantId(req, res);
   if (tenantId == null) return null;

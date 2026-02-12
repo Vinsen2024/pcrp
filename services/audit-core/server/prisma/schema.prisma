@@ -156,6 +156,8 @@ model ReviewDecisionHistory {
 
 model RiskSignal {
   id        Int      @id @default(autoincrement())
+  tenantId  Int?
+  bundleId  String?  @db.Uuid
   isbn      String
   recordId  Int?
   dimension String // SENSITIVE_TERM / SENSITIVE_REASON / MACHINE_RESULT / MANUAL_NOTE ...
@@ -167,6 +169,8 @@ model RiskSignal {
   record ReviewRecord? @relation(fields: [recordId], references: [id])
 
   @@index([isbn, createdAt])
+  @@index([tenantId, createdAt])
+  @@index([bundleId])
 }
 
 model SensitiveTerm {
@@ -418,6 +422,110 @@ model SensitiveTheme {
   @@unique([tenantId, code])
 }
 
+
+model SensitiveTag {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    Int
+  key         String?
+  name        String
+  category    String?
+  description String?
+  status      String   @default("ENABLED")
+  createdBy   Int?
+  createdAt   DateTime @default(now())
+
+  @@unique([tenantId, name])
+  @@unique([tenantId, key])
+  @@index([tenantId, status, createdAt])
+}
+
+model SensitiveGroup {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    Int
+  name        String
+  description String?
+  status      String   @default("ENABLED")
+  createdBy   Int?
+  createdAt   DateTime @default(now())
+
+  @@unique([tenantId, name])
+  @@index([tenantId, status, createdAt])
+}
+
+model SensitiveTermTag {
+  id       Int    @id @default(autoincrement())
+  tenantId Int
+  termId   Int
+  tagId    String @db.Uuid
+
+  @@unique([tenantId, termId, tagId])
+  @@index([tenantId, tagId])
+}
+
+model SensitiveTermGroup {
+  id       Int    @id @default(autoincrement())
+  tenantId Int
+  termId   Int
+  groupId  String @db.Uuid
+
+  @@unique([tenantId, termId, groupId])
+  @@index([tenantId, groupId])
+}
+
+model SensitiveEntityTag {
+  id       Int    @id @default(autoincrement())
+  tenantId Int
+  entityId Int
+  tagId    String @db.Uuid
+
+  @@unique([tenantId, entityId, tagId])
+}
+
+model SensitiveEntityGroup {
+  id       Int    @id @default(autoincrement())
+  tenantId Int
+  entityId Int
+  groupId  String @db.Uuid
+
+  @@unique([tenantId, entityId, groupId])
+}
+
+model SensitiveThemeTag {
+  id       Int    @id @default(autoincrement())
+  tenantId Int
+  themeId  Int
+  tagId    String @db.Uuid
+
+  @@unique([tenantId, themeId, tagId])
+}
+
+model SensitiveThemeGroup {
+  id       Int    @id @default(autoincrement())
+  tenantId Int
+  themeId  Int
+  groupId  String @db.Uuid
+
+  @@unique([tenantId, themeId, groupId])
+}
+
+model SensitiveCooccurrenceTag {
+  id             Int    @id @default(autoincrement())
+  tenantId       Int
+  cooccurrenceId Int
+  tagId          String @db.Uuid
+
+  @@unique([tenantId, cooccurrenceId, tagId])
+}
+
+model SensitiveCooccurrenceGroup {
+  id             Int    @id @default(autoincrement())
+  tenantId       Int
+  cooccurrenceId Int
+  groupId        String @db.Uuid
+
+  @@unique([tenantId, cooccurrenceId, groupId])
+}
+
 model SensitiveListGroup {
   id        Int      @id @default(autoincrement())
   tenantId  Int
@@ -644,6 +752,8 @@ model PlatformSensitiveAssignment {
 
 model MachineReviewJob {
   id          Int       @id @default(autoincrement())
+  tenantId    Int?
+  bundleId    String?   @db.Uuid
   taskId      Int
   status      String // PENDING / RUNNING / DONE / FAILED
   triggeredBy String
@@ -662,12 +772,16 @@ model MachineReviewJob {
   findings MachineReviewFinding[]
 
   @@index([taskId, createdAt])
+  @@index([tenantId, createdAt])
+  @@index([bundleId])
   @@index([rulesetHash])
   @@unique([idempotencyKey])
 }
 
 model MachineReviewFinding {
   id          Int      @id @default(autoincrement())
+  tenantId    Int?
+  bundleId    String?  @db.Uuid
   jobId       Int
   taskId      Int
   source      String // TEXT / OCR
@@ -692,6 +806,8 @@ model MachineReviewFinding {
   feedbacks MachineReviewFeedback[]
 
   @@index([taskId, createdAt])
+  @@index([tenantId, taskId, createdAt])
+  @@index([bundleId])
   @@index([rulesetHash])
   @@index([jobId, rulesetHash])
 }
@@ -725,6 +841,24 @@ model MachineReviewRuleDraft {
   @@id([tenantId, id])
   @@index([tenantId, status])
   @@index([tenantId, ruleType])
+}
+
+model RuleBundle {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    Int
+  version     Int
+  status      String   @default("PUBLISHED")
+  isActive    Boolean  @default(false)
+  note        String?
+  fingerprint String   @db.VarChar(64)
+  payloadJson Json
+  createdBy   Int?
+  createdAt   DateTime @default(now())
+  publishedAt DateTime?
+
+  @@unique([tenantId, version])
+  @@index([tenantId, isActive, createdAt])
+  @@index([tenantId, createdAt])
 }
 
 model MachineReviewConfig {

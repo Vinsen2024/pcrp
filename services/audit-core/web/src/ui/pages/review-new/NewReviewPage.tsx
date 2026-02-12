@@ -71,8 +71,11 @@ type DecisionLayer = {
 type ScanResponse = {
   ok: true
   configVersion?: string | null
+  bundleId?: string | null
+  bundleVersion?: number | null
   scanResult: ScanResult
   decision?: DecisionLayer
+  warningCode?: string | null
 }
 
 type MachineReviewTab = 'SELF' | 'PLATFORM'
@@ -2391,6 +2394,8 @@ export function NewReviewPage() {
   const [taskErr, setTaskErr] = useState<string | null>(null)
   const [scanHits, setScanHits] = useState<ScanHit[]>([])
   const [scanConfigVersion, setScanConfigVersion] = useState<string | null>(null)
+  const [scanBundleVersion, setScanBundleVersion] = useState<number | null>(null)
+  const [scanWarningCode, setScanWarningCode] = useState<string | null>(null)
   const [decision, setDecision] = useState<DecisionLayer | null>(null)
   const [scanErr, setScanErr] = useState<string | null>(null)
   const [ruleMetaMap, setRuleMetaMap] = useState<Map<string, RuleMetaItem>>(new Map())
@@ -2683,11 +2688,15 @@ export function NewReviewPage() {
         })
         setScanHits(resp.scanResult.hits)
         setScanConfigVersion(resp.configVersion ?? resp.scanResult.configVersion ?? null)
+        setScanBundleVersion(typeof resp.bundleVersion === 'number' ? resp.bundleVersion : null)
         setDecision(resp.decision ?? null)
+        setScanWarningCode(resp.warningCode || null)
         setScanErr(null)
       } catch (error) {
         setScanConfigVersion(null)
+        setScanBundleVersion(null)
         setDecision(null)
+        setScanWarningCode(null)
         setScanErr(error instanceof Error ? error.message : '机审加载失败')
       }
     }
@@ -3292,6 +3301,11 @@ export function NewReviewPage() {
       <section className="review-section leads-section">
         <div className="section-title">线索</div>
         {scanErr && <div className="small page-error">{scanErr}</div>}
+        {scanWarningCode === 'MISSING_ACTIVE_BUNDLE' && (
+          <div className="card" style={{ borderColor: '#facc15', color: '#854d0e', marginBottom: 8 }}>
+            未发布规则包，请先到发布中心发布后再进行机审。
+          </div>
+        )}
         {ruleMetaErr && <div className="small page-error">{ruleMetaErr}</div>}
         {loadingRuleMeta && <div className="small">规则元信息加载中…</div>}
         {assessmentFeedbackErr && <div className="small page-error">{assessmentFeedbackErr}</div>}
@@ -3304,6 +3318,7 @@ export function NewReviewPage() {
           <div className="summary-row">
             <div className="summary-sub">维度筛选：{leadDimensionFilter}</div>
             <div className="summary-time">规则版本：{scanConfigVersion || '—'}</div>
+            <div className="summary-time">规则包版本：{scanBundleVersion == null ? '—' : `v${scanBundleVersion}`}</div>
           </div>
         </div>
 

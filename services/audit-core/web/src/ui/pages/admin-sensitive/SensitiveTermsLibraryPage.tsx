@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
+import { generateRecommendedRuleFromTerm } from '../../../api/machineReviewRules'
 import type { Paged, SensitiveLevel, SensitiveLibraryReleaseItem, SensitiveLibraryTermItem } from '../../../types/dto'
 import { SensitiveCooccurrencePage } from './SensitiveCooccurrencePage'
 import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
@@ -22,6 +23,8 @@ const emptyForm = {
   aliasesText: '',
   variantsText: '',
   synonymsText: '',
+  tagIds: [] as string[],
+  groupIds: [] as string[],
 }
 
 type TermsResponse = Paged<SensitiveLibraryTermItem> & { ok: true }
@@ -49,6 +52,8 @@ function TermsPanel() {
   const [form, setForm] = useState(emptyForm)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
+  const [tags, setTags] = useState<Array<{id:string;name:string}>>([])
+  const [groups, setGroups] = useState<Array<{id:string;name:string}>>([])
 
   const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
   const activeTermIds = useMemo(
@@ -78,6 +83,16 @@ function TermsPanel() {
 
   useEffect(() => {
     load(1)
+    ;(async () => {
+      try {
+        const [tagResp, groupResp] = await Promise.all([
+          apiGet<{items:Array<{id:string;name:string}>}>(`/api/admin/sensitive/taxonomy/tags?status=ENABLED&pageSize=200`),
+          apiGet<{items:Array<{id:string;name:string}>}>(`/api/admin/sensitive/taxonomy/groups?status=ENABLED&pageSize=200`),
+        ])
+        setTags(tagResp.items || [])
+        setGroups(groupResp.items || [])
+      } catch {}
+    })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -108,6 +123,8 @@ function TermsPanel() {
       aliasesText: (item.aliases || []).join('\n'),
       variantsText: (item.variants || []).join('\n'),
       synonymsText: (item.synonyms || []).join('\n'),
+      tagIds: (item as any).tagIds || [],
+      groupIds: (item as any).groupIds || [],
     })
     setOk('')
     setErr('')
@@ -129,6 +146,8 @@ function TermsPanel() {
       aliasesText: form.aliasesText,
       variantsText: form.variantsText,
       synonymsText: form.synonymsText,
+      tagIds: form.tagIds,
+      groupIds: form.groupIds,
     }
     if (!payload.term) {
       setErr('请填写 term')
@@ -186,6 +205,11 @@ function TermsPanel() {
         </div>
       </div>
       <ElementCapabilityBanner />
+
+      <div className="card" style={{ borderColor: '#facc15', color: '#854d0e', marginBottom: 12 }}>
+        已保存为草稿，需发布规则包后生效。
+        <a href="/app/admin/sensitive/publish-center" style={{ marginLeft: 8 }}>去发布中心</a>
+      </div>
 
 
       {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
@@ -298,6 +322,12 @@ function TermsPanel() {
               <option key={level} value={level}>{level}</option>
             ))}
           </select>
+          <select multiple value={form.tagIds} onChange={(e) => setForm((prev) => ({ ...prev, tagIds: Array.from(e.target.selectedOptions).map((o) => o.value) }))} style={{ minWidth: 180, minHeight: 80 }}>
+            {tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+          <select multiple value={form.groupIds} onChange={(e) => setForm((prev) => ({ ...prev, groupIds: Array.from(e.target.selectedOptions).map((o) => o.value) }))} style={{ minWidth: 180, minHeight: 80 }}>
+            {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </select>
           <label className="row" style={{ gap: 6 }}>
             <input
               type="checkbox"
@@ -308,10 +338,11 @@ function TermsPanel() {
           </label>
           <button className="primary" disabled={saving} onClick={save}>{saving ? '保存中…' : editingId ? '更新' : '新增'}</button>
           {editingId && <button onClick={resetForm}>取消编辑</button>}
+          {editingId && <button onClick={async () => { try { const resp = await generateRecommendedRuleFromTerm(editingId); setOk(resp.message || `已生成规则 ${resp.ruleId}`) } catch (error: any) { setErr(error?.message || '生成推荐规则失败') } }}>生成推荐规则</button>}
         </div>
       </div>
 
-      <ElementRuleReferencesCard elementId={editingId ? `TERM:${editingId}` : null} />
+      <ElementRuleReferencesCard elementId={editingId ? String(editingId) : null} />
 
       <div className="card">
         <div className="sectionTitle">要素列表</div>

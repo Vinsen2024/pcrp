@@ -24,6 +24,8 @@ import { createReviewDecisionEventRepo } from "./reviewDecisionEventRepo.prisma.
 import { createReviewRecordRepo } from "./reviewRecordRepo.prisma.js";
 import { createRiskFactRepo } from "./riskFactRepo.prisma.js";
 import { createRiskSignalRepo } from "./riskSignalRepo.prisma.js";
+import { createTaxonomyRepo } from "./taxonomyRepo.prisma.js";
+import { createRuleBundleRepo } from "./ruleBundleRepo.prisma.js";
 import { createSensitiveTermRepo } from "./sensitiveTermRepo.prisma.js";
 import { createSensitiveLibraryRepo } from "./sensitiveLibraryRepo.prisma.js";
 import { createSensitiveListRepo } from "./sensitiveListRepo.prisma.js";
@@ -79,6 +81,8 @@ export function createPrismaRepos(prisma) {
   const platformSensitiveThemeRepo = createPlatformSensitiveThemeRepo(prisma);
   const riskFactRepo = createRiskFactRepo(prisma);
   const riskSignalRepo = createRiskSignalRepo(prisma);
+  const taxonomyRepo = createTaxonomyRepo(prisma);
+  const ruleBundleRepo = createRuleBundleRepo(prisma);
   const platformMatrixRepo = createPlatformMatrixRepo(prisma);
   const userMatrixRepo = createUserMatrixRepo(prisma);
   const userRepo = createUserRepo(prisma);
@@ -124,6 +128,8 @@ export function createPrismaRepos(prisma) {
     platformSensitiveThemeRepo,
     riskFactRepo,
     riskSignalRepo,
+    taxonomyRepo,
+    ruleBundleRepo,
     platformMatrixRepo,
     userMatrixRepo,
     userRepo,

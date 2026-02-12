@@ -1,11 +1,10 @@
 import { createPrismaRepos } from "../../src/infrastructure/persistence/prisma/index.js";
 import { createMeteringService } from "../../src/infrastructure/metering/meteringService.js";
 import { createManualTask } from "../../src/application/use-cases/reviewTasks/createManualTask.js";
-import { runMachineReview } from "../../src/application/use-cases/machineReview/runMachineReview.js";
+import { scanMachineReview } from "../../src/application/use-cases/machineReview/scanMachineReview.js";
 import { submitMachineReviewFeedback } from "../../src/application/use-cases/machineReview/submitMachineReviewFeedback.js";
 import { listMachineReviewFindings } from "../../src/application/use-cases/machineReview/listMachineReviewFindings.js";
-import { PrismaPg } from "@prisma/adapter-pg";
-import pg from "pg";
+import { publishRuleBundle } from "../../src/application/use-cases/bundles/publishRuleBundle.js";
 import { execSync } from "child_process";
 import bcrypt from "bcryptjs";
 
@@ -22,9 +21,19 @@ async function createPrismaClient() {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is required");
   const PrismaClient = await loadPrismaClientCtor();
-  const { Pool } = pg;
-  const adapter = new PrismaPg(new Pool({ connectionString }));
-  return new PrismaClient({ adapter });
+
+  try {
+    const [{ PrismaPg }, pgMod] = await Promise.all([
+      import("@prisma/adapter-pg"),
+      import("pg"),
+    ]);
+    const { Pool } = pgMod.default || pgMod;
+    const adapter = new PrismaPg(new Pool({ connectionString }));
+    return new PrismaClient({ adapter });
+  } catch (_error) {
+    // Fallback for minimal/runtime images where @prisma/adapter-pg is not present.
+    return new PrismaClient({ datasources: { db: { url: connectionString } } });
+  }
 }
 
 let prisma = null;
@@ -236,10 +245,11 @@ async function upsertTerm({ tenantId, term, dimension, reasonCode, level }) {
 }
 
 async function ensureLibraryData({ tenantId, userId }) {
-  await upsertTerm({ tenantId, term: "taiwan independence", dimension: "主权", reasonCode: "独立分裂", level: "HIGH" });
-  await upsertTerm({ tenantId, term: "terrorist manual", dimension: "暴恐", reasonCode: "实操方法", level: "HIGH" });
-  await upsertTerm({ tenantId, term: "xi jinping", dimension: "领导人", reasonCode: "提及", level: "MEDIUM" });
-  await upsertTerm({ tenantId, term: "historical nihilism", dimension: "历史", reasonCode: "叙事方式", level: "MEDIUM" });
+  const terms = [];
+  terms.push(await upsertTerm({ tenantId, term: "taiwan independence", dimension: "主权", reasonCode: "独立分裂", level: "HIGH" }));
+  terms.push(await upsertTerm({ tenantId, term: "terrorist manual", dimension: "暴恐", reasonCode: "实操方法", level: "HIGH" }));
+  terms.push(await upsertTerm({ tenantId, term: "xi jinping", dimension: "领导人", reasonCode: "提及", level: "MEDIUM" }));
+  terms.push(await upsertTerm({ tenantId, term: "historical nihilism", dimension: "历史", reasonCode: "叙事方式", level: "MEDIUM" }));
 
   const entity = await prisma.sensitiveEntity.findFirst({ where: { tenantId, type: "CONTRIBUTOR", name: "Xi Jinping" } });
   if (entity) {
@@ -275,6 +285,50 @@ async function ensureLibraryData({ tenantId, userId }) {
         level: "MEDIUM",
         enabled: true,
         createdBy: userId,
+      },
+    });
+  }
+
+  return { terms };
+}
+
+async function ensureRuleDraftsForAssessment({ tenantId, userId, terms }) {
+  for (const term of terms || []) {
+    const ruleId = `assessment:term:${term.id}`;
+    await prisma.machineReviewRuleDraft.upsert({
+      where: { tenantId_id: { tenantId, id: ruleId } },
+      update: {
+        ruleType: "TERM",
+        ruleTrack: "ELEMENT_BASED",
+        status: "READY",
+        payloadJson: {
+          summary: `Assessment-${term.term}`,
+          matchMode: "WORD",
+          elementId: `TERM:${term.id}`,
+          dimension1: term.dimension,
+          level: String(term.level || "MEDIUM").toUpperCase(),
+          action: "ALERT",
+          scope: ["summary", "catalog", "authorIntro", "otherInfo"],
+        },
+        updatedBy: userId,
+      },
+      create: {
+        tenantId,
+        id: ruleId,
+        ruleType: "TERM",
+        ruleTrack: "ELEMENT_BASED",
+        status: "READY",
+        payloadJson: {
+          summary: `Assessment-${term.term}`,
+          matchMode: "WORD",
+          elementId: `TERM:${term.id}`,
+          dimension1: term.dimension,
+          level: String(term.level || "MEDIUM").toUpperCase(),
+          action: "ALERT",
+          scope: ["summary", "catalog", "authorIntro", "otherInfo"],
+        },
+        createdBy: userId,
+        updatedBy: userId,
       },
     });
   }
@@ -335,8 +389,20 @@ async function main() {
   await ensureCoreLoginUsers({ demoTenantId: demoTenant.id, tenantId: tenant.id });
   const admin = await ensureAdminUser(tenant.id);
 
-  await ensureLibraryData({ tenantId: tenant.id, userId: admin.id });
+  const { terms } = await ensureLibraryData({ tenantId: tenant.id, userId: admin.id });
+  await ensureRuleDraftsForAssessment({ tenantId: tenant.id, userId: admin.id, terms });
   const release = await publishRelease(repos, tenant.id, admin.id);
+  const bundlePublish = await publishRuleBundle({
+    deps,
+    req: {
+      user: { id: admin.id, tenantId: tenant.id },
+      body: { note: "assessment-seed bundle publish", allowNoOp: true, includeImpact: true },
+      query: { includeImpact: "1" },
+    },
+  });
+  if (!bundlePublish?.ok) {
+    throw new Error(`publishRuleBundle failed: ${JSON.stringify(bundlePublish)}`);
+  }
 
   const isbn = `9787${String(Date.now()).slice(-9)}`;
   const manualTaskResp = await createManualTask({
@@ -360,7 +426,7 @@ async function main() {
   }
   const taskId = manualTaskResp.body.taskId;
 
-  const runResp = await runMachineReview({
+  const runResp = await scanMachineReview({
     deps,
     req: {
       body: {
@@ -369,6 +435,7 @@ async function main() {
         triggeredBy: String(admin.id),
         model: "local-seed",
       },
+      query: {},
       user: {
         id: String(admin.id),
         tenantId: tenant.id,
@@ -377,14 +444,23 @@ async function main() {
     },
   });
 
-  if (!runResp?.ok) {
-    throw new Error(`runMachineReview failed: ${JSON.stringify(runResp)}`);
+  if (runResp?.status !== 200) {
+    throw new Error(`scanMachineReview failed: ${JSON.stringify(runResp)}`);
   }
 
-  const findingsResp = await listMachineReviewFindings({ deps, req: { query: { taskId } } });
+  const findingsResp = await listMachineReviewFindings({
+    deps,
+    req: {
+      query: { taskId },
+      user: { id: String(admin.id), tenantId: tenant.id, tenantCode: tenant.code },
+    },
+  });
+  if (findingsResp?.error) {
+    throw new Error(`listMachineReviewFindings failed: ${JSON.stringify(findingsResp)}`);
+  }
   const findings = findingsResp.items || [];
   if (findings.length < 2) {
-    throw new Error(`expected findings >= 2, got ${findings.length}`);
+    throw new Error(`expected findings >= 2, got ${findings.length}; runResp=${JSON.stringify(runResp?.body || runResp)}; findingsResp=${JSON.stringify(findingsResp)}`);
   }
 
   await submitMachineReviewFeedback({
@@ -396,10 +472,17 @@ async function main() {
     req: { params: { id: String(findings[1].id) }, body: { status: "FALSE_POSITIVE", note: "seeded false positive" }, user: { id: String(admin.id) } },
   });
 
-  const verifyFindings = await listMachineReviewFindings({ deps, req: { query: { taskId } } });
+  const verifyFindings = await listMachineReviewFindings({
+    deps,
+    req: {
+      query: { taskId },
+      user: { id: String(admin.id), tenantId: tenant.id, tenantCode: tenant.code },
+    },
+  });
 
   console.log("[assessment-seed] tenant:", { id: tenant.id, code: tenant.code });
   console.log("[assessment-seed] activeRelease:", { id: release.id, configVersion: release.configVersion, isActive: release.isActive, status: release.status });
+  console.log("[assessment-seed] activeBundle:", { id: bundlePublish.bundleId, version: bundlePublish.version, noOp: bundlePublish?.publishReport?.flags?.noOp || false });
   console.log("[assessment-seed] taskId:", taskId);
   console.log(`[assessment-seed] assessmentURL: /app/review/tasks/${taskId}/assessment`);
   console.log("[assessment-seed] findingsApi:", `/api/machine-review/findings?taskId=${taskId}`, "count=", (verifyFindings.items || []).length);

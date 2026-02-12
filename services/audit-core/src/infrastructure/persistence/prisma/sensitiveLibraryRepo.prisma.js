@@ -54,7 +54,7 @@ function toCooccurrenceDto(row) {
   };
 }
 
-function toTermDto(row) {
+function toTermDto(row, bindings = null) {
   return {
     id: row.id,
     tenantId: row.tenantId,
@@ -69,9 +69,41 @@ function toTermDto(row) {
     enabled: row.enabled,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    tagIds: bindings?.tagIds || [],
+    groupIds: bindings?.groupIds || [],
   };
 }
 
+
+
+async function loadTermBindingsMap(prisma, tenantId, termIds = []) {
+  const ids = Array.from(new Set((Array.isArray(termIds) ? termIds : []).map((id) => Number(id)).filter(Number.isFinite)));
+  if (ids.length === 0) return new Map();
+  const [tags, groups] = await Promise.all([
+    prisma.sensitiveTermTag.findMany({ where: { tenantId: Number(tenantId), termId: { in: ids } }, select: { termId: true, tagId: true } }),
+    prisma.sensitiveTermGroup.findMany({ where: { tenantId: Number(tenantId), termId: { in: ids } }, select: { termId: true, groupId: true } }),
+  ]);
+  const map = new Map();
+  ids.forEach((id) => map.set(id, { tagIds: [], groupIds: [] }));
+  tags.forEach((row) => map.get(row.termId)?.tagIds.push(String(row.tagId)));
+  groups.forEach((row) => map.get(row.termId)?.groupIds.push(String(row.groupId)));
+  return map;
+}
+
+async function replaceTermBindings(prisma, { tenantId, termId, tagIds = [], groupIds = [] }) {
+  const safeTagIds = Array.from(new Set((Array.isArray(tagIds) ? tagIds : []).map((id) => String(id)).filter(Boolean)));
+  const safeGroupIds = Array.from(new Set((Array.isArray(groupIds) ? groupIds : []).map((id) => String(id)).filter(Boolean)));
+  await prisma.$transaction(async (tx) => {
+    await tx.sensitiveTermTag.deleteMany({ where: { tenantId: Number(tenantId), termId: Number(termId) } });
+    await tx.sensitiveTermGroup.deleteMany({ where: { tenantId: Number(tenantId), termId: Number(termId) } });
+    if (safeTagIds.length > 0) {
+      await tx.sensitiveTermTag.createMany({ data: safeTagIds.map((tagId) => ({ tenantId: Number(tenantId), termId: Number(termId), tagId })) });
+    }
+    if (safeGroupIds.length > 0) {
+      await tx.sensitiveTermGroup.createMany({ data: safeGroupIds.map((groupId) => ({ tenantId: Number(tenantId), termId: Number(termId), groupId })) });
+    }
+  });
+}
 function toReleaseDto(row) {
   const terms = parseJsonArray(row.termsJson);
   const cooccurrences = parseJsonArray(row.cooccurrencesJson);
@@ -360,7 +392,9 @@ export function createSensitiveLibraryRepo(prisma) {
           enabled: data.enabled,
         },
       });
-      return toTermDto(created);
+      await replaceTermBindings(prisma, { tenantId: safeTenantId, termId: created.id, tagIds: data?.tagIds || [], groupIds: data?.groupIds || [] });
+      const bound = (await loadTermBindingsMap(prisma, safeTenantId, [created.id])).get(created.id);
+      return toTermDto(created, bound);
     },
 
     async updateTerm({ tenantId, id, data }) {
@@ -382,7 +416,9 @@ export function createSensitiveLibraryRepo(prisma) {
           synonymsJson: data?.synonyms === undefined ? undefined : JSON.stringify(normalizeStringList(data.synonyms)),
         },
       });
-      return toTermDto(updated);
+      await replaceTermBindings(prisma, { tenantId: safeTenantId, termId: updated.id, tagIds: data?.tagIds || [], groupIds: data?.groupIds || [] });
+      const bound = (await loadTermBindingsMap(prisma, safeTenantId, [updated.id])).get(updated.id);
+      return toTermDto(updated, bound);
     },
 
     async findTermById({ tenantId, id }) {
@@ -390,7 +426,9 @@ export function createSensitiveLibraryRepo(prisma) {
       const row = await prisma.sensitiveLibraryTerm.findFirst({
         where: { id: Number(id), tenantId: safeTenantId },
       });
-      return row ? toTermDto(row) : null;
+      if (!row) return null;
+      const bound = (await loadTermBindingsMap(prisma, safeTenantId, [row.id])).get(row.id);
+      return toTermDto(row, bound);
     },
 
     async toggleTermEnabled({ tenantId, id, enabled }) {
@@ -407,7 +445,9 @@ export function createSensitiveLibraryRepo(prisma) {
         where: { id: Number(id) },
         data: { enabled: Boolean(enabled) },
       });
-      return toTermDto(updated);
+      await replaceTermBindings(prisma, { tenantId: safeTenantId, termId: updated.id, tagIds: data?.tagIds || [], groupIds: data?.groupIds || [] });
+      const bound = (await loadTermBindingsMap(prisma, safeTenantId, [updated.id])).get(updated.id);
+      return toTermDto(updated, bound);
     },
 
     async listCooccurrences({ tenantId, page, pageSize, query, enabled, published }) {

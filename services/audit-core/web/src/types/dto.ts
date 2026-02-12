@@ -133,6 +133,8 @@ export type Attachment = { id: number; url: string; mime?: string | null; size?:
 
 export type RiskSignal = {
   id: number
+  tenantId?: number | null
+  bundleId?: string | null
   isbn: string
   recordId?: number | null
   dimension: string
@@ -152,6 +154,8 @@ export type MachineReviewFeedback = {
 
 export type MachineReviewFinding = {
   id: number
+  bundleId?: string | null
+  bundleVersion?: number | null
   jobId: number
   taskId: number
   source: string
@@ -185,6 +189,8 @@ export type MachineReviewFinding = {
 
 export type MachineReviewJob = {
   id: number
+  tenantId?: number | null
+  bundleId?: string | null
   taskId: number
   status: string
   triggeredBy: string
@@ -195,6 +201,20 @@ export type MachineReviewJob = {
   finishedAt?: string | null
   error?: string | null
   createdAt: string
+}
+
+export type RuleBundleSummary = {
+  id: string
+  tenantId: number
+  version: number
+  status: string
+  isActive: boolean
+  note?: string | null
+  fingerprint: string
+  counts?: Record<string, number> | null
+  createdBy?: number | null
+  createdAt: string
+  publishedAt?: string | null
 }
 
 export type MachineReviewConfig = {
@@ -224,6 +244,8 @@ export type SensitiveLibraryTermItem = {
   aliases?: string[]
   variants?: string[]
   synonyms?: string[]
+  tagIds?: string[]
+  groupIds?: string[]
   createdAt: string
   updatedAt: string
 }
@@ -239,6 +261,8 @@ export type SensitiveLibraryCooccurrenceItem = {
   aliases?: string[]
   variants?: string[]
   synonyms?: string[]
+  tagIds?: string[]
+  groupIds?: string[]
   createdAt: string
   updatedAt: string
 }
@@ -258,6 +282,8 @@ export type SensitiveEntityItem = {
   aliases?: string[]
   variants?: string[]
   synonyms?: string[]
+  tagIds?: string[]
+  groupIds?: string[]
   createdBy?: number | null
   createdAt: string
   updatedAt: string
@@ -276,6 +302,8 @@ export type SensitiveThemeItem = {
   aliases?: string[]
   variants?: string[]
   synonyms?: string[]
+  tagIds?: string[]
+  groupIds?: string[]
   createdBy?: number | null
   createdAt: string
   updatedAt: string
@@ -381,6 +409,8 @@ export type SensitiveListItem = {
   aliases?: string[]
   variants?: string[]
   synonyms?: string[]
+  tagIds?: string[]
+  groupIds?: string[]
   createdAt: string
   updatedAt: string
 }

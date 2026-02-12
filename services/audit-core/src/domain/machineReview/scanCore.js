@@ -104,6 +104,19 @@ function pushHit(result, hit) {
   incrementSummary(result.jobSummary, { type: hit.type, level: hit.level });
 }
 
+
+function escapeRegexLiteral(value) {
+  return String(value || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildWordRegex(candidate) {
+  return new RegExp(`(^|[^\\p{L}\\p{N}_])(${escapeRegexLiteral(candidate)})(?=$|[^\\p{L}\\p{N}_])`, "giu");
+}
+
+function buildPhraseRegex(candidate) {
+  return new RegExp(escapeRegexLiteral(candidate), "gi");
+}
+
 function scanSingleTerms({ result, segments, terms, options = {} }) {
   if (!terms.length) return;
   const compiledTerms = terms.flatMap((t) => {
@@ -133,6 +146,7 @@ function scanSingleTerms({ result, segments, terms, options = {} }) {
           dimension: t.dimension || null,
           reasonCode: t.reasonCode || null,
           level: t.level || null,
+          matchMode: String(t.matchMode || "WORD").toUpperCase(),
           regex: buildVariantRegex(candidate, { enableGapTolerance: options.enablePunctGapFold !== true }),
         });
       });
@@ -145,27 +159,33 @@ function scanSingleTerms({ result, segments, terms, options = {} }) {
     if (!text) return;
 
     compiledTerms.forEach((item) => {
-      item.regex.lastIndex = 0;
-      let match = item.regex.exec(text);
+      const mode = String(item.matchMode || "WORD").toUpperCase();
+      const matcher = mode === "PHRASE"
+        ? buildPhraseRegex(item.candidate)
+        : item.regex;
+      matcher.lastIndex = 0;
+      let match = matcher.exec(text);
       while (match) {
         const matchText = match[0];
-        const snippet = buildContext(text, match.index, matchText.length);
+        const startOffset = match.index;
+        const snippet = buildContext(text, startOffset, matchText.length);
         const explain = {
           evidence: {
-            kind: "VARIANT_REGEX",
-            dimension: item.dimension,
+            kind: mode === "WORD" ? "WORD_MATCH" : mode === "PHRASE" ? "PHRASE_MATCH" : "VARIANT_REGEX",
             dimension: item.dimension || null,
             reasonCode: item.reasonCode || null,
             matchedText: matchText,
             matchedBy: item.matchedBy,
             matchedCanonical: item.term,
+            evidencePositions: [{ start: startOffset, end: startOffset + matchText.length }],
           },
+          matchMode: mode,
           segmentIndex: segment.segmentIndex,
         };
         const hit = createBaseHit({
           type: SCAN_HIT_TYPE.SINGLE,
           termMain: item.term,
-          span: { start: match.index, end: match.index + matchText.length },
+          span: { start: startOffset, end: startOffset + matchText.length },
           snippet,
           segmentText: text,
           explain,
@@ -182,11 +202,12 @@ function scanSingleTerms({ result, segments, terms, options = {} }) {
           hit.termCompanions = [matchText];
         }
         pushHit(result, hit);
-        match = item.regex.exec(text);
+        match = matcher.exec(text);
       }
     });
   });
 }
+
 
 function distanceBetween(a, b) {
   if (!a || !b) return Number.POSITIVE_INFINITY;
@@ -215,6 +236,8 @@ function scanCooccurrences({ result, segments, cooccurrences }) {
       companion: String(companion),
       slop,
       level: rule.level || null,
+      matchMode: String(rule.matchMode || "UNORDERED_DISTANCE").toUpperCase(),
+      order: String(rule.order || "ANY").toUpperCase(),
       regexes: buildMatrixRegex(String(rule.anchor), String(companion), slop),
     }));
   });
@@ -232,15 +255,22 @@ function scanCooccurrences({ result, segments, cooccurrences }) {
         companionHits.forEach((companionHit) => {
           const gap = distanceBetween(anchorHit, companionHit);
           if (gap > pattern.slop) return;
+          const ordered = pattern.matchMode === "ORDERED_DISTANCE" || pattern.order === "ORDERED";
+          if (ordered && anchorHit.start > companionHit.start) return;
           const span = buildSpan(anchorHit, companionHit);
           const snippet = buildContext(text, span.start, span.end - span.start, 20);
           const explain = {
             slop: pattern.slop,
             segmentIndex: segment.segmentIndex,
+            matchMode: pattern.matchMode,
             evidence: {
               anchor: pattern.anchor,
               companion: pattern.companion,
               gap,
+              evidencePositions: [
+                { term: pattern.anchor, start: anchorHit.start, end: anchorHit.end },
+                { term: pattern.companion, start: companionHit.start, end: companionHit.end },
+              ],
             },
           };
           const hit = createBaseHit({

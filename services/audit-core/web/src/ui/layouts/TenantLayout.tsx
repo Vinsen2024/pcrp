@@ -141,6 +141,9 @@ export function TenantLayout() {
               <NavLink to="/app/admin/sensitive/lists/groups" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
                 <span className="navTitle">清单</span>
               </NavLink>
+              <NavLink to="/app/admin/sensitive/taxonomy" className={({ isActive }) => `navitem subnav ${isActive ? 'active' : ''}`}>
+                <span className="navTitle">标签/集合</span>
+              </NavLink>
             </div>
 
             <div className="navGroup" style={{ marginTop: 12 }}>

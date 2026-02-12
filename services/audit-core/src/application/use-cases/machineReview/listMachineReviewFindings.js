@@ -2,22 +2,32 @@ import { toInt } from "../../../shared/http/params.js";
 
 export async function listMachineReviewFindings({ deps, req }) {
   const { machineReviewFindingRepo } = deps;
+  const tenantId = Number(req?.user?.tenantId || 0);
+  if (!tenantId) return { status: 400, error: "tenantId is required" };
   const taskId = toInt(req.query.taskId, null);
   const jobId = toInt(req.query.jobId, null);
   if (!taskId && !jobId) {
     return { status: 400, error: "taskId or jobId is required" };
   }
 
-  const where = jobId ? { jobId } : { taskId };
+  const where = jobId ? { jobId, tenantId } : { taskId, tenantId };
   const findings = await machineReviewFindingRepo.findManyWithFeedbacks({
     where,
     orderBy: [{ createdAt: "desc" }],
   });
 
+  const bundleIds = Array.from(new Set(findings.map((item) => String(item.bundleId || '')).filter(Boolean)));
+  const bundles = bundleIds.length > 0
+    ? await deps.prisma.ruleBundle.findMany({ where: { id: { in: bundleIds } }, select: { id: true, version: true } })
+    : [];
+  const bundleVersionMap = new Map(bundles.map((item) => [item.id, item.version]));
+
   const items = findings.map((f) => {
     const latestFeedback = f.feedbacks.sort((a, b) => b.createdAt - a.createdAt)[0];
     return {
       id: f.id,
+      bundleId: f.bundleId || null,
+      bundleVersion: f.bundleId ? bundleVersionMap.get(String(f.bundleId)) ?? null : null,
       jobId: f.jobId,
       taskId: f.taskId,
       source: f.source,

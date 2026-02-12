@@ -34,6 +34,7 @@ import { MachineScanTesterPage } from './ui/pages/admin-sensitive/MachineScanTes
 import { RuleListPage } from './ui/pages/admin-sensitive/RuleListPage'
 import { RuleDetailPage } from './ui/pages/admin-sensitive/RuleDetailPage'
 import { PublishCenterPage } from './ui/pages/admin-sensitive/PublishCenterPage'
+import { TaxonomyPage } from './ui/pages/admin-sensitive/TaxonomyPage'
 import { OpsRiskCooccurrencePage } from './ui/pages/ops-risk-factors/OpsRiskCooccurrencePage'
 import { OpsRiskEntitiesPage } from './ui/pages/ops-risk-factors/OpsRiskEntitiesPage'
 import { OpsRiskListGroupsPage } from './ui/pages/ops-risk-factors/OpsRiskListGroupsPage'
@@ -176,6 +177,15 @@ export function AppRouter() {
                   <MachineScanTesterPage />
                 </RequireAdmin>
               }
+            />
+
+            <Route
+              path="admin/sensitive/taxonomy"
+              element={(
+                <RouteGuard mode="any" permissions={['review.manage', 'tenant.manageSensitiveLibrary', 'machine_review.manageRules']}>
+                  <TaxonomyPage />
+                </RouteGuard>
+              )}
             />
             <Route
               path="admin/sensitive/publish-center"
