@@ -81,6 +81,23 @@ function detectElementSource(elementId?: string | null) {
   return elementId ? '引用' : '自建'
 }
 
+function displayStatus(status: string) {
+  if (status === 'READY') return '待发布'
+  if (status === 'DISABLED') return '已暂停'
+  return '已发布'
+}
+
+function canDeleteRule(item: RuleView | null) {
+  if (!item) return false
+  const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
+  return ['DRAFT', 'READY'].includes(status) && !item.isInActiveRuleset && !item.lastPublishedAt
+}
+
+function displayScope(scope?: RuleScopeFieldKey[]) {
+  if (!Array.isArray(scope) || scope.length === 0) return '—'
+  return scope.map((key) => RULE_SCOPE_FIELD_LABELS[key] || key).join('、')
+}
+
 export function RuleDetailPage() {
   const { ruleId } = useParams()
   const decodedRuleId = decodeURIComponent(ruleId || '')
@@ -241,6 +258,22 @@ export function RuleDetailPage() {
       await loadDetail()
     } catch {
       setMessage('当前后端不支持直接恢复同 ID 草稿，请使用“复制为草稿”撤销停用意图。')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleDelete() {
+    if (!item || !canDeleteRule(item)) return
+    setSaving(true)
+    setError('')
+    try {
+      await deleteRule(item.ruleId)
+      setMessage(`已删除规则 ${item.ruleId}。`)
+      dispatchToast('规则已删除', 'success')
+    } catch (err: any) {
+      setError(err?.message || '删除失败')
+      dispatchToast(err?.message || '删除失败', 'error')
     } finally {
       setSaving(false)
     }
