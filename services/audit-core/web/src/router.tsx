@@ -181,11 +181,11 @@ export function AppRouter() {
 
             <Route
               path="admin/sensitive/taxonomy"
-              element={(
-                <RouteGuard mode="any" permissions={['review.manage', 'tenant.manageSensitiveLibrary', 'machine_review.manageRules']}>
+              element={
+                <RequireAdmin>
                   <TaxonomyPage />
-                </RouteGuard>
-              )}
+                </RequireAdmin>
+              }
             />
             <Route
               path="admin/sensitive/publish-center"
