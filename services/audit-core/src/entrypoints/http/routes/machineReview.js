@@ -145,33 +145,7 @@ router.get("/rules/:ruleId/references", asyncHandler(async (req, res) => {
   return res.json(payload);
 }));
 
-router.get("/elements/terms/suggest", asyncHandler(async (req, res) => {
-  const deps = req.deps;
-  const tenantId = Number(req.user?.tenantId || 0);
-  if (!tenantId) return res.status(400).json({ ok: false, error: "tenantId is required" });
-  const query = String(req.query?.query || "").trim();
-  const pageSizeRaw = Number.parseInt(String(req.query?.pageSize || "10"), 10);
-  const pageSize = Number.isFinite(pageSizeRaw) && pageSizeRaw > 0 ? Math.min(pageSizeRaw, 50) : 10;
-  if (!query) return res.json({ ok: true, items: [] });
 
-  const payload = await deps.sensitiveLibraryRepo.listTerms({
-    tenantId,
-    page: 1,
-    pageSize,
-    query,
-  });
-  const items = (Array.isArray(payload?.items) ? payload.items : []).map((item) => ({
-    id: item.id,
-    elementId: `TERM:${item.id}`,
-    term: item.term,
-    language: item.language || "ZH",
-    dimension: item.dimension || "",
-    reasonCode: item.reasonCode || null,
-    level: item.level || "MEDIUM",
-    enabled: item.enabled !== false,
-  }));
-  return res.json({ ok: true, items });
-}));
 
 router.post("/elements/terms/ensure", asyncHandler(async (_req, res) => {
   return res.status(410).json({

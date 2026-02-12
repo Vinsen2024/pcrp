@@ -153,17 +153,6 @@ export async function getActiveRuleset(): Promise<{ executionRulesetHash: string
   }
 }
 
-export type TermElementCandidate = {
-  id: number
-  elementId: string
-  term: string
-  language: string
-  dimension: string
-  reasonCode?: string | null
-  level: 'HIGH' | 'MEDIUM' | 'LOW'
-  enabled: boolean
-}
-
 export type SelectorSearchItem = {
   id: string
   elementId?: string
@@ -178,14 +167,6 @@ export async function selectorSearch(query: string, pageSize = 10): Promise<{ el
   if (query.trim()) params.set('query', query.trim())
   params.set('pageSize', String(pageSize))
   return apiGet(`/api/machine-review/selector-search?${params.toString()}`)
-}
-
-export async function suggestTermElements(query: string, pageSize = 10): Promise<TermElementCandidate[]> {
-  const params = new URLSearchParams()
-  if (query.trim()) params.set('query', query.trim())
-  params.set('pageSize', String(pageSize))
-  const resp = await apiGet<{ ok: true; items: TermElementCandidate[] }>(`/api/machine-review/elements/terms/suggest?${params.toString()}`)
-  return Array.isArray(resp?.items) ? resp.items : []
 }
 
 

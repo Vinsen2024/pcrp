@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 
 import { publishRuleBundle } from '../../src/application/use-cases/bundles/publishRuleBundle.js';
 import { scanMachineReview } from '../../src/application/use-cases/machineReview/scanMachineReview.js';
@@ -622,4 +623,29 @@ test('regression_existing_valid_rules_still_editable_and_publishable', async () 
   };
   const updated = await updateMachineReviewRule({ deps, req: { user: { tenantId: 1, id: 2 }, params: { ruleId: 'r1' }, body: { summary: 'ok', scope: ['title'], elementId: 'TERM:1' } } });
   assert.equal(Boolean(updated.item), true);
+});
+
+
+test('rule_editor_no_create_entrypoints', async () => {
+  const page = readFileSync(new URL('../../web/src/ui/pages/admin-sensitive/RuleListPage.tsx', import.meta.url), 'utf-8');
+  assert.equal(page.includes('ensureTermElement'), false);
+  assert.equal(page.includes('自动新增元素'), false);
+});
+
+test('ui_empty_state_shows_cta_links_with_prefill', async () => {
+  const page = readFileSync(new URL('../../web/src/ui/pages/admin-sensitive/RuleListPage.tsx', import.meta.url), 'utf-8');
+  assert.equal(page.includes('/app/admin/sensitive/terms?prefill='), true);
+  assert.equal(page.includes('/app/admin/sensitive/taxonomy?tab=tags&prefill='), true);
+  assert.equal(page.includes('/app/admin/sensitive/taxonomy?tab=groups&prefill='), true);
+});
+
+test('publish_bundle_with_invalid_rule_refs_blocked', async () => {
+  const deps = createDepsForPublish();
+  deps.machineReviewRuleDraftRepo.listByTenant = async () => [
+    { id: 'bad-rule', ruleType: 'TERM', ruleTrack: 'ELEMENT_BASED', status: 'READY', payloadJson: { summary: 'bad', matchMode: 'WORD', elementId: 'TERM:99999' } },
+  ];
+  const result = await publishRuleBundle({ deps, req: { user: { tenantId: 1, id: 1 } } });
+  assert.equal(result.status, 400);
+  assert.equal(Array.isArray(result.publishReport?.validation?.missingRefs), true);
+  assert.equal(result.publishReport.validation.missingRefs.length > 0, true);
 });
