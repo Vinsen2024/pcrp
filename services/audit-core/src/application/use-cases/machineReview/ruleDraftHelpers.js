@@ -27,15 +27,22 @@ export function ensureMutableDraftStatus(status) {
 }
 
 export function buildDraftPayload({ ruleType, body }) {
+  const normalizedScope = Array.isArray(body?.scope)
+    ? body.scope.filter((item) => typeof item === "string" && item.trim())
+    : [];
   const type = normalizeRuleType(ruleType);
   if (type === "TERM") {
     return {
       canonical: body?.canonical ? String(body.canonical).trim() : null,
       elementId: body?.elementId == null ? null : String(body.elementId),
       language: body?.language == null ? null : String(body.language),
+      matchMode: body?.matchMode == null ? "WORD" : String(body.matchMode).toUpperCase(),
       semantics: body?.semantics == null ? null : String(body.semantics),
       summary: body?.summary == null ? null : String(body.summary),
-      scope: Array.isArray(body?.scope) ? body.scope : [],
+      dimension1: body?.dimension1 == null ? null : String(body.dimension1),
+      dimension2: body?.dimension2 == null ? null : String(body.dimension2),
+      level: body?.level == null ? null : String(body.level).toUpperCase(),
+      scope: normalizedScope,
     };
   }
   if (type === "LIST") {
@@ -43,20 +50,29 @@ export function buildDraftPayload({ ruleType, body }) {
     return {
       listType: ["ALLOWLIST", "WHITELIST"].includes(listType) ? "ALLOWLIST" : "BLOCKLIST",
       matchKey: body?.matchKey == null ? null : String(body.matchKey),
+      matchMode: "EXACT",
       summary: body?.summary == null ? null : String(body.summary),
-      scope: Array.isArray(body?.scope) ? body.scope : [],
+      dimension1: body?.dimension1 == null ? null : String(body.dimension1),
+      dimension2: body?.dimension2 == null ? null : String(body.dimension2),
+      level: body?.level == null ? null : String(body.level).toUpperCase(),
+      scope: normalizedScope,
     };
   }
   if (type === "MATRIX") {
+    const order = String(body?.order || "ANY").toUpperCase();
     return {
       anchors: Array.isArray(body?.anchors) ? body.anchors : [],
       contexts: Array.isArray(body?.contexts) ? body.contexts : [],
       slop: Number.isFinite(Number(body?.slop)) ? Number(body.slop) : null,
-      order: body?.order == null ? "ANY" : String(body.order),
+      order,
       window: body?.window == null ? "WINDOW" : String(body.window),
+      matchMode: order === "ORDERED" ? "ORDERED_DISTANCE" : "UNORDERED_DISTANCE",
       semantics: body?.semantics == null ? null : String(body.semantics),
       summary: body?.summary == null ? null : String(body.summary),
-      scope: body?.scope == null ? "WINDOW" : String(body.scope),
+      dimension1: body?.dimension1 == null ? null : String(body.dimension1),
+      dimension2: body?.dimension2 == null ? null : String(body.dimension2),
+      level: body?.level == null ? null : String(body.level).toUpperCase(),
+      scope: normalizedScope,
     };
   }
   return body && typeof body === "object" ? body : {};

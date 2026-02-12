@@ -13,6 +13,9 @@ export async function publishMachineReviewRuleset({ deps, req }) {
     drafts: activeDrafts,
   });
   const effectiveAt = req?.body?.effectiveAt ? new Date(req.body.effectiveAt) : new Date();
+  const versionName = typeof req?.body?.note === "string" && req.body.note.trim()
+    ? req.body.note.trim()
+    : `过滤规则版本-${effectiveAt.toISOString().slice(0, 19).replace("T", " ")}`;
 
   const readyIds = drafts
     .filter((draft) => String(draft.status).toUpperCase() === "READY")
@@ -42,6 +45,7 @@ export async function publishMachineReviewRuleset({ deps, req }) {
     managementRulesetHash,
     publishEffect,
     effectiveAt: effectiveAt.toISOString(),
+    versionName,
     publishResult: {
       readyCount: readyIds.length,
       totalDraftCount: drafts.length,

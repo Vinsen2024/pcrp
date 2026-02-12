@@ -1,5 +1,13 @@
 import { buildDraftPayload, canMutateRuleType, normalizeRuleTrack, normalizeRuleType } from "./ruleDraftHelpers.js";
 
+function validateCreateBody(body = {}) {
+  const name = String(body?.summary || "").trim();
+  if (!name) return "rule summary(name) is required";
+  const scope = Array.isArray(body?.scope) ? body.scope.filter((item) => typeof item === "string" && item.trim()) : [];
+  if (scope.length === 0) return "scope is required";
+  return null;
+}
+
 export async function createMachineReviewRule({ deps, req }) {
   const tenantId = Number(req?.user?.tenantId || 0);
   if (!tenantId) return { status: 400, error: "tenantId is required" };
@@ -15,6 +23,9 @@ export async function createMachineReviewRule({ deps, req }) {
 
   const existing = await deps.machineReviewRuleDraftRepo.findById({ tenantId, id: draftId });
   if (existing) return { status: 409, error: "rule already exists" };
+
+  const validationError = validateCreateBody(req?.body || {});
+  if (validationError) return { status: 400, error: validationError };
 
   const payloadJson = buildDraftPayload({ ruleType, body: req?.body || {} });
   const draft = await deps.machineReviewRuleDraftRepo.upsert({
