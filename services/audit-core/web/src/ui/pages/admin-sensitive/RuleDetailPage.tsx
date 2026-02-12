@@ -75,6 +75,13 @@ function canDeleteRuleItem(item: RuleView | null) {
   return ['DRAFT', 'READY'].includes(status) && !item.isInActiveRuleset && !item.lastPublishedAt
 }
 
+function selectorPreview(ruleEvidence: Record<string, unknown> | undefined) {
+  const record = asRecord(ruleEvidence)
+  const selector = asRecord(record?.selector)
+  if (!selector) return '—'
+  return JSON.stringify(selector)
+}
+
 export function RuleDetailPage() {
   const navigate = useNavigate()
   const { ruleId } = useParams()
