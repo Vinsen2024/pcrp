@@ -11,15 +11,9 @@ type TaxItem = {
   status: 'ENABLED' | 'DISABLED' | string
   updatedAt?: string | null
   createdAt?: string | null
-  boundElementsCount?: number
-  referencedRulesCount?: number
 }
 
-type UsageResponse = {
-  ok: true
-  boundElementsCount: number
-  referencedRulesCount: number
-}
+type UsageResponse = { ok: true; boundElementsCount: number; referencedRulesCount: number }
 
 function formatTime(value?: string | null) {
   if (!value) return '—'
@@ -45,6 +39,7 @@ export function TaxonomyPage() {
   const [globalQuery, setGlobalQuery] = useState('')
   const [status, setStatus] = useState('')
   const [showHelp, setShowHelp] = useState(false)
+
   const [selected, setSelected] = useState<TaxItem | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [drawerMode, setDrawerMode] = useState<'view' | 'create'>('view')
@@ -90,7 +85,6 @@ export function TaxonomyPage() {
     setDescription('')
     setUsage(null)
     setError('')
-    setMessage('')
   }
 
   async function openDetail(item: TaxItem) {
@@ -101,7 +95,6 @@ export function TaxonomyPage() {
     setCategory(item.category || '')
     setDescription(item.description || '')
     setError('')
-    setMessage('')
     setUsageLoading(true)
     try {
       const resp = await apiGet<UsageResponse>(`/api/admin/sensitive/taxonomy/${endpoint(tab)}/${item.id}/usage`)
@@ -133,16 +126,38 @@ export function TaxonomyPage() {
           description: description.trim() || null,
         })
       }
-      setMessage('创建成功')
       setDrawerOpen(false)
+      setMessage('创建成功')
       await load()
     } catch (err) {
       setError(parseMessage(err, '创建失败'))
     }
   }
 
+  async function saveDetail() {
+    if (!selected || !name.trim()) {
+      setError('名称不能为空')
+      return
+    }
+    setError('')
+    setMessage('')
+    try {
+      await apiPatch(`/api/admin/sensitive/taxonomy/${endpoint(tab)}/${selected.id}`, {
+        name: name.trim(),
+        description: description.trim() || null,
+      })
+      setMessage('保存成功')
+      setSelected((prev) => (prev ? { ...prev, name: name.trim(), description: description.trim() || null } : prev))
+      await load()
+    } catch (err) {
+      setError(parseMessage(err, '保存失败'))
+    }
+  }
+
   async function toggleStatus(item: TaxItem) {
     const next = item.status === 'ENABLED' ? 'DISABLED' : 'ENABLED'
+    const confirmed = window.confirm(`确认${next === 'ENABLED' ? '启用' : '禁用'} ${item.name} 吗？`)
+    if (!confirmed) return
     setError('')
     setMessage('')
     try {
@@ -207,8 +222,6 @@ export function TaxonomyPage() {
               <tr>
                 <th>Name</th>
                 <th>Status</th>
-                <th>ElementsCount</th>
-                <th>RulesCount</th>
                 <th>UpdatedAt</th>
                 <th>Actions</th>
               </tr>
@@ -220,8 +233,6 @@ export function TaxonomyPage() {
                     <button className="ghostButton" onClick={() => openDetail(it)}>{it.name}</button>
                   </td>
                   <td>{it.status}</td>
-                  <td>{it.boundElementsCount ?? '—'}</td>
-                  <td>{it.referencedRulesCount ?? '—'}</td>
                   <td>{formatTime(it.updatedAt || it.createdAt)}</td>
                   <td>
                     <button onClick={() => toggleStatus(it)}>{it.status === 'ENABLED' ? 'Disable' : 'Enable'}</button>
@@ -230,7 +241,7 @@ export function TaxonomyPage() {
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="small muted">暂无数据</td>
+                  <td colSpan={4} className="small muted">暂无数据</td>
                 </tr>
               )}
             </tbody>
@@ -246,49 +257,56 @@ export function TaxonomyPage() {
               position: 'absolute',
               right: 0,
               top: 0,
-              width: 'min(460px, 96vw)',
+              width: 'min(480px, 96vw)',
               height: '100vh',
               margin: 0,
               borderRadius: 0,
               overflowY: 'auto',
+              paddingTop: 0,
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
-              <div className="sectionTitle">{drawerMode === 'create' ? (tab === 'tags' ? '新建标签' : '新建集合') : `${tab === 'tags' ? '标签' : '集合'}详情`}</div>
-              <button onClick={() => setDrawerOpen(false)}>关闭</button>
+            <div style={{ position: 'sticky', top: 0, background: '#fff', zIndex: 2, padding: '14px 14px 10px', borderBottom: '1px solid #e5e7eb' }}>
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <div className="sectionTitle">{drawerMode === 'create' ? (tab === 'tags' ? '新建标签' : '新建集合') : name || '详情'}</div>
+                  {drawerMode === 'view' && selected && <div className="small">Status：{selected.status}</div>}
+                </div>
+                <div className="row" style={{ gap: 8 }}>
+                  {drawerMode === 'view' && selected && (
+                    <button onClick={() => toggleStatus(selected)}>{selected.status === 'ENABLED' ? 'Disable' : 'Enable'}</button>
+                  )}
+                  <button onClick={() => setDrawerOpen(false)}>Cancel</button>
+                  <button className="primary" onClick={drawerMode === 'create' ? saveCreate : saveDetail}>Save</button>
+                </div>
+              </div>
             </div>
 
-            <div className="small" style={{ marginBottom: 6 }}>名称</div>
-            <input value={name} onChange={(e) => setName(e.target.value)} disabled={drawerMode === 'view'} style={{ width: '100%' }} />
-            {tab === 'tags' && (
-              <>
-                <div className="small" style={{ marginTop: 10, marginBottom: 6 }}>分类</div>
-                <input value={category} onChange={(e) => setCategory(e.target.value)} disabled={drawerMode === 'view'} style={{ width: '100%' }} />
-              </>
-            )}
-            <div className="small" style={{ marginTop: 10, marginBottom: 6 }}>描述</div>
-            <textarea value={description} onChange={(e) => setDescription(e.target.value)} disabled={drawerMode === 'view'} rows={3} style={{ width: '100%' }} />
+            <div style={{ padding: 14 }}>
+              <div className="small" style={{ marginBottom: 6 }}>名称</div>
+              <input value={name} onChange={(e) => setName(e.target.value)} style={{ width: '100%' }} />
+              {tab === 'tags' && (
+                <>
+                  <div className="small" style={{ marginTop: 10, marginBottom: 6 }}>分类（只读）</div>
+                  <input value={category} disabled style={{ width: '100%' }} />
+                </>
+              )}
+              <div className="small" style={{ marginTop: 10, marginBottom: 6 }}>描述</div>
+              <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} style={{ width: '100%' }} />
 
-            {drawerMode === 'view' && selected && (
-              <>
-                <div className="sectionTitle" style={{ marginTop: 14 }}>使用情况</div>
-                <div className="small">状态：{selected.status}</div>
-                <div className="small">绑定元素数：{usageLoading ? '加载中…' : usage?.boundElementsCount ?? 0}</div>
-                <div className="small">引用规则数：{usageLoading ? '加载中…' : usage?.referencedRulesCount ?? 0}</div>
-                <div className="small">更新时间：{formatTime(selected.updatedAt || selected.createdAt)}</div>
-                <div className="row" style={{ marginTop: 10, gap: 8 }}>
-                  <a href={tab === 'tags' ? '/app/admin/sensitive/terms?tab=terms' : '/app/admin/sensitive/lists/groups'}>查看关联元素</a>
-                  <a href="/app/admin/sensitive/rules">查看关联规则</a>
-                </div>
-              </>
-            )}
-
-            {drawerMode === 'create' && (
-              <div className="row" style={{ marginTop: 14, gap: 8 }}>
-                <button className="primary" onClick={saveCreate}>保存</button>
-              </div>
-            )}
+              {drawerMode === 'view' && selected && (
+                <>
+                  <div className="sectionTitle" style={{ marginTop: 14 }}>使用情况（lazy）</div>
+                  <div className="small">绑定元素数：{usageLoading ? '加载中…' : usage?.boundElementsCount ?? 0}</div>
+                  <div className="small">引用规则数：{usageLoading ? '加载中…' : usage?.referencedRulesCount ?? 0}</div>
+                  <div className="small">更新时间：{formatTime(selected.updatedAt || selected.createdAt)}</div>
+                  <div className="row" style={{ marginTop: 10, gap: 8 }}>
+                    <a href={tab === 'tags' ? '/app/admin/sensitive/terms?tab=terms' : '/app/admin/sensitive/lists/groups'}>查看关联元素</a>
+                    <a href="/app/admin/sensitive/rules">查看关联规则</a>
+                  </div>
+                </>
+              )}
+            </div>
           </aside>
         </div>
       )}

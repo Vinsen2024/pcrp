@@ -75,13 +75,6 @@ function canDeleteRuleItem(item: RuleView | null) {
   return ['DRAFT', 'READY'].includes(status) && !item.isInActiveRuleset && !item.lastPublishedAt
 }
 
-function selectorPreview(ruleEvidence: Record<string, unknown> | undefined) {
-  const record = asRecord(ruleEvidence)
-  const selector = asRecord(record?.selector)
-  if (!selector) return '—'
-  return JSON.stringify(selector)
-}
-
 export function RuleDetailPage() {
   const navigate = useNavigate()
   const { ruleId } = useParams()
@@ -97,6 +90,7 @@ export function RuleDetailPage() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [selectorErrorRefs, setSelectorErrorRefs] = useState<string[]>([])
+  const [showAllPreviewIds, setShowAllPreviewIds] = useState(false)
 
   const [summary, setSummary] = useState('')
   const [termCanonical, setTermCanonical] = useState('')
@@ -156,7 +150,8 @@ export function RuleDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [decodedRuleId])
 
-  const selectorInfo = useMemo(() => extractSelector(item?.ruleEvidence), [item?.ruleEvidence])
+  const draftSelectorInfo = useMemo(() => extractSelector(item?.ruleEvidence), [item?.ruleEvidence])
+  const previewSelectorInfo = useMemo(() => extractSelector(item?.ruleEvidence), [item?.ruleEvidence])
   const matrixInfo = useMemo(() => extractMatrix(item?.ruleEvidence), [item?.ruleEvidence])
   const actionInfo = useMemo(() => extractAction(item?.ruleEvidence, item), [item?.ruleEvidence, item])
 
@@ -290,12 +285,16 @@ export function RuleDetailPage() {
                 <div className="sectionTitle">规则编辑区</div>
                 <details open style={{ marginTop: 8 }}>
                   <summary className="small" style={{ cursor: 'pointer', fontWeight: 700 }}>A) Selector（选择器）</summary>
-                  <div className="small" style={{ marginTop: 6 }}>selector.type：{selectorInfo.type}</div>
-                  <div className="small">selector.idsCount：{selectorInfo.ids.length}</div>
-                  <div className="small">selector.query：{Object.keys(selectorInfo.query).length > 0 ? JSON.stringify(selectorInfo.query) : '—'}</div>
+                  <div className="small" style={{ marginTop: 6 }}>selector.type：{draftSelectorInfo.type}</div>
+                  <div className="small">selector.idsCount：{draftSelectorInfo.ids.length}</div>
+                  <div className="small">selector.query：{Object.keys(draftSelectorInfo.query).length > 0 ? JSON.stringify(draftSelectorInfo.query) : '—'}</div>
                   {selectorErrorRefs.length > 0 && (
                     <div style={{ marginTop: 8 }}>
-                      <div className="small" style={{ color: '#a40000' }}>INVALID_SELECTOR_REF：{selectorErrorRefs.join('、')}</div>
+                      <div className="small" style={{ color: '#a40000' }}>INVALID_SELECTOR_REF（点击展开详情）</div>
+                      <details style={{ marginTop: 4 }}>
+                        <summary className="small" style={{ cursor: 'pointer' }}>展开 missing refs</summary>
+                        <div className="small" style={{ color: '#a40000' }}>{selectorErrorRefs.join('、')}</div>
+                      </details>
                       <div className="row" style={{ gap: 8 }}>
                         <a href="/app/admin/sensitive/terms">去元素库</a>
                         <a href="/app/admin/sensitive/taxonomy">去 Taxonomy</a>
@@ -327,10 +326,8 @@ export function RuleDetailPage() {
                 </details>
 
                 <details open style={{ marginTop: 10 }}>
-                  <summary className="small" style={{ cursor: 'pointer', fontWeight: 700 }}>C) Action（actionType / severity / dimension）</summary>
+                  <summary className="small" style={{ cursor: 'pointer', fontWeight: 700 }}>C) Action（actionType）</summary>
                   <div className="small" style={{ marginTop: 6 }}>actionType：{actionInfo.actionType}</div>
-                  <div className="small">severity/level：{actionInfo.level}</div>
-                  <div className="small">dimension：{actionInfo.dimension}</div>
                   <div className="small">scope：{formatScopeLabels(item.scope)}</div>
                 </details>
 
@@ -363,12 +360,19 @@ export function RuleDetailPage() {
                 <div className="sectionTitle">即时预览 / 解释</div>
                 <div style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: 10, marginTop: 8 }}>
                   <div style={{ fontWeight: 700, marginBottom: 6 }}>Selector Preview</div>
-                  <div className="small">type：{selectorInfo.type}</div>
-                  <div className="small">idsCount：{selectorInfo.ids.length}</div>
-                  <div className="small">query 摘要：{Object.keys(selectorInfo.query).length ? JSON.stringify(selectorInfo.query) : '—'}</div>
+                  <div className="small">type：{previewSelectorInfo.type}</div>
+                  <div className="small">idsCount：{previewSelectorInfo.ids.length}</div>
+                  <div className="small">query 摘要：{Object.keys(previewSelectorInfo.query).length ? JSON.stringify(previewSelectorInfo.query) : '—'}</div>
                   <details style={{ marginTop: 6 }}>
-                    <summary className="small">展开 ids</summary>
-                    <div className="small" style={{ marginTop: 4 }}>{selectorInfo.ids.length ? selectorInfo.ids.join('、') : '—'}</div>
+                    <summary className="small">展开 ids（默认前 10）</summary>
+                    <div className="small" style={{ marginTop: 4 }}>
+                      {(showAllPreviewIds ? previewSelectorInfo.ids : previewSelectorInfo.ids.slice(0, 10)).join('、') || '—'}
+                    </div>
+                    {previewSelectorInfo.ids.length > 10 && (
+                      <button className="ghostButton" style={{ marginTop: 6 }} onClick={() => setShowAllPreviewIds((v) => !v)}>
+                        {showAllPreviewIds ? '收起' : '展开全部'}
+                      </button>
+                    )}
                   </details>
                 </div>
                 <div style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: 10, marginTop: 10 }}>
@@ -427,6 +431,12 @@ export function RuleDetailPage() {
               <summary className="small">展开详情</summary>
               <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{JSON.stringify(coverage || {}, null, 2)}</pre>
             </details>
+          </details>
+
+          <details className="card" style={{ marginTop: 12 }}>
+            <summary className="sectionTitle" style={{ cursor: 'pointer' }}>审计信息（默认折叠）</summary>
+            <div className="small" style={{ marginTop: 8 }}>severity/level：{actionInfo.level}</div>
+            <div className="small">dimension：{actionInfo.dimension}</div>
           </details>
         </>
       )}
