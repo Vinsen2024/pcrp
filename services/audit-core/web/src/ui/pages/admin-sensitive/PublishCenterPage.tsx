@@ -14,6 +14,13 @@ export function PublishCenterPage() {
   const [releaseHistory, setReleaseHistory] = useState<RulesetHistoryItem[]>([])
   const [selectedRelease, setSelectedRelease] = useState<RulesetHistoryItem | null>(null)
 
+  const releaseWithInvalidAt = useMemo(() => {
+    return releaseHistory.map((item, index) => ({
+      ...item,
+      invalidAt: item.isActive ? null : (releaseHistory[index - 1]?.publishedAt || null),
+    }))
+  }, [releaseHistory])
+
   useEffect(() => {
     let cancelled = false
     const load = async () => {
@@ -74,7 +81,7 @@ export function PublishCenterPage() {
       {error && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{error}</div>}
 
       <div className="card" style={{ borderColor: '#dbeafe', background: '#f8fbff' }}>
-        <div className="sectionTitle">当前生效态（双版本）</div>
+        <div className="sectionTitle">当前生效版本</div>
         <div className="grid2" style={{ marginTop: 10 }}>
           <div>
             <div className="small">元素快照版本（识别输入）</div>
@@ -85,9 +92,10 @@ export function PublishCenterPage() {
             </div>
           </div>
           <div>
-            <div className="small">规则执行版本（判定逻辑）</div>
+            <div className="small">过滤版本号</div>
             <div style={{ fontWeight: 700 }}>{ruleExecutionHash || '—'}</div>
-            <div className="small muted">effectiveAt: {ruleEffectiveAt || '—'}</div>
+            <div className="small">发布时间：{formatTime(ruleEffectiveAt)}</div>
+            <div className="small muted">发布人：系统</div>
             <div style={{ marginTop: 8 }}>
               <Link to="/app/admin/sensitive/rules">进入过滤规则管理</Link>
             </div>
@@ -112,24 +120,24 @@ export function PublishCenterPage() {
       </div>
 
       <div className="card">
-        <div className="sectionTitle">规则发布历史（近半年）</div>
+        <div className="sectionTitle">发布历史列表</div>
         <table style={{ marginTop: 10 }}>
           <thead>
             <tr>
-              <th style={{ width: 220 }}>执行版本号</th>
+              <th style={{ width: 220 }}>版本号</th>
               <th style={{ width: 100 }}>规则数</th>
               <th style={{ width: 180 }}>发布时间</th>
-              <th style={{ width: 180 }}>失效状态</th>
+              <th style={{ width: 180 }}>失效时间</th>
               <th style={{ width: 160 }}>操作</th>
             </tr>
           </thead>
           <tbody>
-            {releaseHistory.map((item) => (
+            {releaseWithInvalidAt.map((item) => (
               <tr key={item.rulesetHash}>
                 <td>{item.rulesetHash}</td>
                 <td>{item.ruleCount}</td>
                 <td>{formatTime(item.publishedAt)}</td>
-                <td>{item.isActive ? '当前生效' : '已失效'}</td>
+                <td>{item.isActive ? '当前生效' : formatTime(item.invalidAt)}</td>
                 <td>
                   <button className="ghostButton" onClick={() => setSelectedRelease(item)}>查看版本详情</button>
                 </td>
@@ -147,25 +155,28 @@ export function PublishCenterPage() {
       {selectedRelease && (
         <div className="card" style={{ borderColor: '#bfdbfe', background: '#eff6ff' }}>
           <div className="sectionTitle">版本详情：{selectedRelease.rulesetHash}</div>
+          <div className="small" style={{ marginTop: 8 }}>规则数：{selectedRelease.ruleCount}</div>
           <div className="small" style={{ marginTop: 8 }}>发布时间：{formatTime(selectedRelease.publishedAt)}</div>
-          <div className="small">失效状态：{selectedRelease.isActive ? '当前生效' : '已失效'}</div>
-          <div className="small" style={{ marginTop: 8 }}>规则明细（{selectedRelease.ruleCount}）</div>
+          <div className="small">失效时间：{selectedRelease.isActive ? '当前生效' : formatTime(releaseWithInvalidAt.find((it) => it.rulesetHash === selectedRelease.rulesetHash)?.invalidAt || null)}</div>
+          <div className="small">发布操作人：系统</div>
+          <div className="small">失效操作人：系统</div>
+          <div className="small" style={{ marginTop: 8 }}>规则列表（{selectedRelease.ruleCount}）</div>
           <table style={{ marginTop: 8 }}>
             <thead>
               <tr>
-                <th>规则ID</th>
                 <th>规则名</th>
-                <th>类型/轨道</th>
-                <th>发布时间</th>
+                <th>规则类型</th>
+                <th>匹配方式</th>
+                <th>元素(数量)</th>
               </tr>
             </thead>
             <tbody>
               {selectedRelease.rules.map((rule) => (
                 <tr key={rule.ruleId}>
-                  <td>{rule.ruleId}</td>
                   <td>{rule.ruleName || '—'}</td>
-                  <td>{rule.ruleType} / {rule.ruleTrack}</td>
-                  <td>{formatTime(rule.publishedAt)}</td>
+                  <td>{rule.ruleType}</td>
+                  <td>{rule.matchMode || '—'}</td>
+                  <td>{rule.elementCount == null ? '—' : rule.elementCount}</td>
                 </tr>
               ))}
             </tbody>

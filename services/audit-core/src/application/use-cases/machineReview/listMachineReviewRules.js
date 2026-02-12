@@ -178,14 +178,18 @@ function buildRuleFromDraft(draft, baseRule) {
       ruleId,
       ruleType,
       ruleTrack,
-      scope: "UNKNOWN",
+      scope: Array.isArray(payload.scope) ? payload.scope : ["title"],
       relation: "NONE",
       conditions: null,
       semantics: payload.semantics ?? null,
+      matchMode: payload.matchMode || "WORD",
       elements: [{
         elementId: payload.elementId ?? null,
         canonical: payload.canonical ?? null,
         language: payload.language ?? null,
+        dimension1: payload.dimension1 ?? null,
+        dimension2: payload.dimension2 ?? null,
+        level: payload.level ?? null,
       }],
     };
   }
@@ -206,7 +210,11 @@ function buildRuleFromDraft(draft, baseRule) {
         order: payload.order || "ANY",
         window: payload.window || "WINDOW",
       },
+      matchMode: payload.matchMode || "UNORDERED_DISTANCE",
       semantics: payload.semantics ?? null,
+      dimension1: payload.dimension1 ?? null,
+      dimension2: payload.dimension2 ?? null,
+      level: payload.level ?? null,
     };
   }
 
@@ -222,7 +230,11 @@ function buildRuleFromDraft(draft, baseRule) {
       listType: normalizedListType,
       decisionSemantic: normalizedListType === "ALLOWLIST" ? "EXEMPT" : "DENY",
       matchKey: payload.matchKey ?? null,
+      matchMode: "EXACT",
       source: "METADATA",
+      dimension1: payload.dimension1 ?? null,
+      dimension2: payload.dimension2 ?? null,
+      level: payload.level ?? null,
     };
   }
 
@@ -243,8 +255,17 @@ function buildRuleFromDraft(draft, baseRule) {
 function extractMatchMode(rule) {
   const type = String(rule?.ruleType || '').toUpperCase();
   const evidence = rule?.ruleEvidence || {};
-  if (type === 'TERM') return '单词匹配';
+  if (type === 'TERM') {
+    const mode = String(evidence?.matchMode || '').toUpperCase();
+    if (mode === 'PHRASE') return '短语匹配';
+    if (mode === 'ORDERED_DISTANCE') return '有序匹配+距离';
+    if (mode === 'UNORDERED_DISTANCE') return '无序匹配+距离';
+    return '单词匹配';
+  }
   if (type === 'MATRIX') {
+    const mode = String(evidence?.matchMode || '').toUpperCase();
+    if (mode === 'ORDERED_DISTANCE') return '有序匹配+距离';
+    if (mode === 'UNORDERED_DISTANCE') return '无序匹配+距离';
     const relation = String(evidence?.relation || '').toUpperCase();
     if (relation.includes('ORDERED')) return '有序匹配+距离';
     return '无序匹配+距离';
