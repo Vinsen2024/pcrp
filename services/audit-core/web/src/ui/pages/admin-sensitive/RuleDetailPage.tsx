@@ -53,19 +53,19 @@ function canDisable(item: RuleView | null) {
   return ['TERM', 'MATRIX'].includes(item.ruleType) && status !== 'DISABLED'
 }
 
-function displayStatus(status: string) {
+function formatRuleStatusText(status: string) {
   if (status === 'READY') return '待发布'
   if (status === 'DISABLED') return '已暂停'
   return '已发布'
 }
 
-function canDeleteRule(item: RuleView | null) {
+function canDeleteRuleItem(item: RuleView | null) {
   if (!item) return false
   const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
   return ['DRAFT', 'READY'].includes(status) && !item.isInActiveRuleset && !item.lastPublishedAt
 }
 
-function displayScope(scope?: RuleScopeFieldKey[]) {
+function formatScopeLabels(scope?: RuleScopeFieldKey[]) {
   if (!Array.isArray(scope) || scope.length === 0) return '—'
   return scope.map((key) => RULE_SCOPE_FIELD_LABELS[key] || key).join('、')
 }
@@ -79,23 +79,6 @@ function detectElementType(kind: string) {
 
 function detectElementSource(elementId?: string | null) {
   return elementId ? '引用' : '自建'
-}
-
-function displayStatus(status: string) {
-  if (status === 'READY') return '待发布'
-  if (status === 'DISABLED') return '已暂停'
-  return '已发布'
-}
-
-function canDeleteRule(item: RuleView | null) {
-  if (!item) return false
-  const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
-  return ['DRAFT', 'READY'].includes(status) && !item.isInActiveRuleset && !item.lastPublishedAt
-}
-
-function displayScope(scope?: RuleScopeFieldKey[]) {
-  if (!Array.isArray(scope) || scope.length === 0) return '—'
-  return scope.map((key) => RULE_SCOPE_FIELD_LABELS[key] || key).join('、')
 }
 
 export function RuleDetailPage() {
@@ -237,12 +220,11 @@ export function RuleDetailPage() {
     setSaving(true)
     setError('')
     try {
-      await disableRule(item.ruleId)
-      setMessage('已停用规则（DISABLED），当前线上是否生效请以“线上生效”字段为准。')
+      await updateRule(item.ruleId, { status: 'DRAFT' })
+      setMessage('已恢复为 DRAFT。')
       await loadDetail()
-    } catch (err: any) {
-      setError(err?.message || '停用失败')
-      dispatchToast('停用失败，请确认规则存在于当前执行版本或先创建草稿。', 'error')
+    } catch {
+      setMessage('当前后端不支持直接恢复同 ID 草稿，请使用“复制为草稿”撤销停用意图。')
     } finally {
       setSaving(false)
     }
@@ -264,23 +246,7 @@ export function RuleDetailPage() {
   }
 
   async function handleDelete() {
-    if (!item || !canDeleteRule(item)) return
-    setSaving(true)
-    setError('')
-    try {
-      await deleteRule(item.ruleId)
-      setMessage(`已删除规则 ${item.ruleId}。`)
-      dispatchToast('规则已删除', 'success')
-    } catch (err: any) {
-      setError(err?.message || '删除失败')
-      dispatchToast(err?.message || '删除失败', 'error')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  async function handleDelete() {
-    if (!item || !canDeleteRule(item)) return
+    if (!item || !canDeleteRuleItem(item)) return
     setSaving(true)
     setError('')
     try {
@@ -339,8 +305,8 @@ export function RuleDetailPage() {
             <div className="small" style={{ marginTop: 8 }}>规则名：{item.ruleName || item.summary || item.ruleId}</div>
             <div className="small">规则类型：{item.ruleType}</div>
             <div className="small">匹配方式：{item.matchMode || '—'}</div>
-            <div className="small">过滤范围：{displayScope(item.scope)}</div>
-            <div className="small">状态：<span className="tag" style={statusTagStyle(status)}>{displayStatus(status)}</span></div>
+            <div className="small">过滤范围：{formatScopeLabels(item.scope)}</div>
+            <div className="small">状态：<span className="tag" style={statusTagStyle(status)}>{formatRuleStatusText(status)}</span></div>
             <div className="small muted">ruleId: {item.ruleId}</div>
             <div className="small muted">ruleTrack: {item.ruleTrack}</div>
             <div className="small">线上生效: {item.isInActiveRuleset ? '是' : '否'}</div>
@@ -451,7 +417,7 @@ export function RuleDetailPage() {
                     <button onClick={handleRestoreDraft} disabled={saving}>修改</button>
                   </>
                 )}
-                {canDeleteRule(item) && (
+                {canDeleteRuleItem(item) && (
                   <button onClick={handleDelete} disabled={saving}>删除</button>
                 )}
               </div>
