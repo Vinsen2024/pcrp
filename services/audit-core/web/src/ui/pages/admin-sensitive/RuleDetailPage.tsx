@@ -1,44 +1,66 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { RuleStatusLegend } from './RuleStatusLegend'
-import { RulePublishChecklist } from './RulePublishChecklist'
-import { RULE_SCOPE_FIELD_LABELS, type RuleScopeFieldKey } from '../review-new/modules/ruleScopeFields'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { getActiveBundle } from '../../../api/bundles'
+import { getRuleCoverage } from '../../../api/machineReviewRules'
 import {
   deleteRule,
-  disableRule,
   getRuleDetail,
   markRuleReady,
   type RuleView,
   updateRule,
 } from '../../../api/machineReviewRules'
 import { getRuleElementReferences, type RuleElementReference } from '../../../api/machineReviewReferences'
-
-function pretty(value: unknown) {
-  try {
-    return JSON.stringify(value, null, 2)
-  } catch {
-    return String(value)
-  }
-}
+import { RULE_SCOPE_FIELD_LABELS, type RuleScopeFieldKey } from '../review-new/modules/ruleScopeFields'
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   return value as Record<string, unknown>
 }
 
-function asList(value: unknown) {
+function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
-function dispatchToast(message: string, variant: 'success' | 'error' | 'info' = 'info') {
-  window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }))
+function parseMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message) return error.message
+  if (typeof error === 'string') return error
+  return fallback
 }
 
-function statusTagStyle(status: string) {
-  if (status === 'ACTIVE') return { background: '#dcfce7', color: '#166534' }
-  if (status === 'READY') return { background: '#fef3c7', color: '#92400e' }
-  if (status === 'DISABLED') return { background: '#fee2e2', color: '#991b1b' }
-  return { background: '#e5e7eb', color: '#374151' }
+function formatScopeLabels(scope?: RuleScopeFieldKey[]) {
+  if (!Array.isArray(scope) || scope.length === 0) return '—'
+  return scope.map((key) => RULE_SCOPE_FIELD_LABELS[key] || key).join('、')
+}
+
+function extractSelector(ruleEvidence?: Record<string, unknown> | null) {
+  const evidence = asRecord(ruleEvidence)
+  const selector = asRecord(evidence?.selector)
+  const type = String(selector?.type || selector?.selectorType || 'TERM_QUERY')
+  const ids = asArray(selector?.ids || selector?.elementIds || selector?.tagIds || selector?.groupIds).map((id) => String(id))
+  const query = asRecord(selector?.query) || {}
+  return { type, ids, query }
+}
+
+function extractMatrix(ruleEvidence?: Record<string, unknown> | null) {
+  const evidence = asRecord(ruleEvidence)
+  const leftSelector = asRecord(evidence?.leftSelector)
+  const rightSelector = asRecord(evidence?.rightSelector)
+  const conditions = asRecord(evidence?.conditions)
+  return {
+    leftSelector,
+    rightSelector,
+    ordered: String(conditions?.order || conditions?.ordered || evidence?.order || '').toUpperCase() === 'ORDERED',
+    slop: Number(conditions?.slop ?? evidence?.slop ?? 30),
+  }
+}
+
+function extractAction(ruleEvidence?: Record<string, unknown> | null, item?: RuleView | null) {
+  const evidence = asRecord(ruleEvidence)
+  return {
+    actionType: String(evidence?.actionType || evidence?.action || item?.matchMode || 'BLOCK'),
+    level: String(evidence?.level || evidence?.severity || '—'),
+    dimension: String(evidence?.dimension1 || evidence?.dimension || '—'),
+  }
 }
 
 function canEdit(item: RuleView | null) {
@@ -47,85 +69,77 @@ function canEdit(item: RuleView | null) {
   return ['DRAFT', 'READY'].includes(status) && ['TERM', 'MATRIX'].includes(item.ruleType)
 }
 
-function canDisable(item: RuleView | null) {
-  if (!item) return false
-  const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
-  return ['TERM', 'MATRIX'].includes(item.ruleType) && status !== 'DISABLED'
-}
-
-function formatRuleStatusText(status: string) {
-  if (status === 'READY') return '待发布'
-  if (status === 'DISABLED') return '已暂停'
-  return '已发布'
-}
-
 function canDeleteRuleItem(item: RuleView | null) {
   if (!item) return false
   const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
   return ['DRAFT', 'READY'].includes(status) && !item.isInActiveRuleset && !item.lastPublishedAt
 }
 
-function formatScopeLabels(scope?: RuleScopeFieldKey[]) {
-  if (!Array.isArray(scope) || scope.length === 0) return '—'
-  return scope.map((key) => RULE_SCOPE_FIELD_LABELS[key] || key).join('、')
-}
-
-function detectElementType(kind: string) {
-  if (kind === 'TERM') return '敏感词'
-  if (kind === 'ENTITY') return '敏感主体'
-  if (kind === 'THEME') return '敏感主题'
-  return '清单'
-}
-
-function detectElementSource(elementId?: string | null) {
-  return elementId ? '引用' : '自建'
-}
-
 export function RuleDetailPage() {
+  const navigate = useNavigate()
   const { ruleId } = useParams()
   const decodedRuleId = decodeURIComponent(ruleId || '')
+
   const [item, setItem] = useState<RuleView | null>(null)
+  const [references, setReferences] = useState<RuleElementReference[]>([])
+  const [activeBundleVersion, setActiveBundleVersion] = useState<string>('—')
+  const [coverage, setCoverage] = useState<{ coveredCount: number; sampleElements: Array<{ elementId: string; type: string }> } | null>(null)
+
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  const [references, setReferences] = useState<RuleElementReference[]>([])
+  const [selectorErrorRefs, setSelectorErrorRefs] = useState<string[]>([])
+  const [showAllPreviewIds, setShowAllPreviewIds] = useState(false)
 
+  const [summary, setSummary] = useState('')
   const [termCanonical, setTermCanonical] = useState('')
   const [termLanguage, setTermLanguage] = useState('ZH')
-  const [summary, setSummary] = useState('')
   const [anchorsText, setAnchorsText] = useState('')
   const [contextsText, setContextsText] = useState('')
-  const [slop, setSlop] = useState('30')
+  const [matchMode, setMatchMode] = useState<'WORD' | 'PHRASE' | 'ORDERED_DISTANCE' | 'UNORDERED_DISTANCE'>('WORD')
+  const [distance, setDistance] = useState('30')
+  const [order, setOrder] = useState<'ORDERED' | 'UNORDERED'>('UNORDERED')
 
   async function loadDetail() {
     if (!decodedRuleId) return
     setLoading(true)
     setError('')
     try {
-      const data = await getRuleDetail(decodedRuleId)
-      setItem(data)
-      const refs = await getRuleElementReferences(decodedRuleId, 1, 50)
-      setReferences(refs.items)
-      setSummary(data.summary || '')
+      const [detail, refs, activeBundle] = await Promise.all([
+        getRuleDetail(decodedRuleId),
+        getRuleElementReferences(decodedRuleId, 1, 50),
+        getActiveBundle().catch(() => null),
+      ])
+      setItem(detail)
+      setReferences(refs.items || [])
+      setSummary(detail.summary || '')
+      setActiveBundleVersion(activeBundle?.version ? `v${activeBundle.version}` : '未发布')
 
-      const evidence = asRecord(data.ruleEvidence)
-      if (data.ruleType === 'TERM') {
-        const firstElement = asList(evidence?.elements)[0] as Record<string, unknown> | undefined
+      const evidence = asRecord(detail.ruleEvidence)
+      const selectorElements = asArray(asRecord(evidence?.elements)?.elements || evidence?.elements)
+      if (detail.ruleType === 'TERM') {
+        const firstElement = asRecord(selectorElements[0])
         setTermCanonical(String(firstElement?.canonical || ''))
         setTermLanguage(String(firstElement?.language || 'ZH'))
       }
-      if (data.ruleType === 'MATRIX') {
+      if (detail.ruleType === 'MATRIX') {
         const elements = asRecord(evidence?.elements)
-        const anchors = asList(elements?.anchors).map((row: any) => String(row?.canonical || row?.elementId || '')).filter(Boolean)
-        const contexts = asList(elements?.contexts).map((row: any) => String(row?.canonical || row?.elementId || '')).filter(Boolean)
+        const anchors = asArray(elements?.anchors).map((row) => String(asRecord(row)?.canonical || asRecord(row)?.elementId || '')).filter(Boolean)
+        const contexts = asArray(elements?.contexts).map((row) => String(asRecord(row)?.canonical || asRecord(row)?.elementId || '')).filter(Boolean)
         const conditions = asRecord(evidence?.conditions)
+        const mode = String(evidence?.matchMode || detail.matchMode || 'UNORDERED_DISTANCE').toUpperCase()
         setAnchorsText(anchors.join('\n'))
         setContextsText(contexts.join('\n'))
-        setSlop(String(conditions?.slop ?? 30))
+        setDistance(String(conditions?.slop ?? evidence?.slop ?? 30))
+        setMatchMode(mode.includes('ORDERED') ? 'ORDERED_DISTANCE' : mode.includes('PHRASE') ? 'PHRASE' : mode.includes('WORD') ? 'WORD' : 'UNORDERED_DISTANCE')
+        setOrder(String(conditions?.order || evidence?.order || '').toUpperCase() === 'ORDERED' ? 'ORDERED' : 'UNORDERED')
+      } else {
+        const mode = String(detail.matchMode || evidence?.matchMode || 'WORD').toUpperCase()
+        setMatchMode(mode.includes('ORDERED') ? 'ORDERED_DISTANCE' : mode.includes('PHRASE') ? 'PHRASE' : mode.includes('UNORDERED') ? 'UNORDERED_DISTANCE' : 'WORD')
       }
-    } catch (err: any) {
-      setError(err?.message || '加载失败')
+    } catch (err) {
+      setError(parseMessage(err, '加载失败'))
     } finally {
       setLoading(false)
     }
@@ -136,29 +150,19 @@ export function RuleDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [decodedRuleId])
 
-  const listEvidence = useMemo(() => {
-    const evidence = asRecord(item?.ruleEvidence)
-    if (!item || !evidence) return null
-    const isListRule = item.ruleType === 'LIST' || String(evidence.ruleTrack || '').toUpperCase() === 'AUTHORITATIVE_METADATA'
-    if (!isListRule) return null
-    return {
-      listType: String(evidence.listType || '—'),
-      decisionSemantic: String(evidence.decisionSemantic || evidence.semantics || '—'),
-      matchKey: String(evidence.matchKey || '—'),
-      source: String(evidence.source || '—'),
-      listId: evidence.listId == null ? '—' : String(evidence.listId),
-    }
-  }, [item])
+  const draftSelectorInfo = useMemo(() => extractSelector(item?.ruleEvidence), [item?.ruleEvidence])
+  const previewSelectorInfo = useMemo(() => extractSelector(item?.ruleEvidence), [item?.ruleEvidence])
+  const matrixInfo = useMemo(() => extractMatrix(item?.ruleEvidence), [item?.ruleEvidence])
+  const actionInfo = useMemo(() => extractAction(item?.ruleEvidence, item), [item?.ruleEvidence, item])
 
-  const matrixEvidence = useMemo(() => {
-    const evidence = asRecord(item?.ruleEvidence)
-    if (!item || !evidence || item.ruleType !== 'MATRIX') return null
-    return {
-      relation: String(evidence.relation || 'CO_OCCURRENCE'),
-      elements: evidence.elements ?? null,
-      conditions: evidence.conditions ?? null,
-    }
-  }, [item])
+  const statusText = useMemo(() => {
+    const status = String(item?.ruleStatus || 'ACTIVE').toUpperCase()
+    if (status === 'DRAFT') return 'Draft'
+    if (item?.isInActiveRuleset) return `In Active Bundle (${activeBundleVersion})`
+    if (status === 'READY') return 'Ready（待发布）'
+    if (status === 'DISABLED') return 'Disabled（待发布）'
+    return 'Not In Active Bundle'
+  }, [item, activeBundleVersion])
 
   function normalizeLines(text: string) {
     return text
@@ -168,32 +172,45 @@ export function RuleDetailPage() {
       .map((canonical) => ({ canonical }))
   }
 
+  function parseSelectorRefErrors(raw: string) {
+    if (!raw.includes('INVALID_SELECTOR_REF')) return []
+    return Array.from(new Set((raw.match(/[A-Za-z0-9_:-]{4,}/g) || []).filter((token) => token.includes(':') || token.startsWith('tag_') || token.startsWith('group_'))))
+  }
+
   async function handleSaveDraft() {
     if (!item || !canEdit(item)) return
     setSaving(true)
     setError('')
     setMessage('')
+    setSelectorErrorRefs([])
     try {
       if (item.ruleType === 'TERM') {
         await updateRule(item.ruleId, {
           canonical: termCanonical.trim(),
           language: termLanguage,
           summary: summary.trim() || null,
+          matchMode,
+          slop: matchMode.includes('DISTANCE') ? Number(distance) : null,
+          order: matchMode === 'ORDERED_DISTANCE' ? 'ORDERED' : matchMode === 'UNORDERED_DISTANCE' ? 'UNORDERED' : null,
         })
       }
       if (item.ruleType === 'MATRIX') {
         await updateRule(item.ruleId, {
           anchors: normalizeLines(anchorsText),
           contexts: normalizeLines(contextsText),
-          slop: Number.isFinite(Number(slop)) ? Number(slop) : null,
+          slop: Number.isFinite(Number(distance)) ? Number(distance) : null,
           summary: summary.trim() || null,
+          matchMode,
+          order,
         })
       }
-      setMessage('草稿已保存。提示：仍需发布 ruleset 才会影响机审。')
+      setMessage('草稿已保存。')
       await loadDetail()
-    } catch (err: any) {
-      setError(err?.message || '保存失败')
-      dispatchToast(err?.message || '保存失败', 'error')
+    } catch (err) {
+      const raw = parseMessage(err, '保存失败')
+      const refs = parseSelectorRefErrors(raw)
+      setSelectorErrorRefs(refs)
+      setError(raw)
     } finally {
       setSaving(false)
     }
@@ -205,41 +222,10 @@ export function RuleDetailPage() {
     setError('')
     try {
       await markRuleReady(item.ruleId)
-      setMessage('已设为 READY，等待发布规则集后生效。')
+      setMessage('已设为 READY，请前往发布中心。')
       await loadDetail()
-    } catch (err: any) {
-      setError(err?.message || '操作失败')
-      dispatchToast(err?.message || '操作失败', 'error')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  async function handleDisable() {
-    if (!item) return
-    setSaving(true)
-    setError('')
-    try {
-      await updateRule(item.ruleId, { status: 'DRAFT' })
-      setMessage('已恢复为 DRAFT。')
-      await loadDetail()
-    } catch {
-      setMessage('当前后端不支持直接恢复同 ID 草稿，请使用“复制为草稿”撤销停用意图。')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  async function handleRestoreDraft() {
-    if (!item) return
-    setSaving(true)
-    setError('')
-    try {
-      await updateRule(item.ruleId, { status: 'DRAFT' })
-      setMessage('已恢复为 DRAFT。')
-      await loadDetail()
-    } catch {
-      setMessage('当前后端不支持直接恢复同 ID 草稿，请使用“复制为草稿”撤销停用意图。')
+    } catch (err) {
+      setError(parseMessage(err, '操作失败'))
     } finally {
       setSaving(false)
     }
@@ -251,95 +237,166 @@ export function RuleDetailPage() {
     setError('')
     try {
       await deleteRule(item.ruleId)
-      setMessage(`已删除规则 ${item.ruleId}。`)
-      dispatchToast('规则已删除', 'success')
-    } catch (err: any) {
-      setError(err?.message || '删除失败')
-      dispatchToast(err?.message || '删除失败', 'error')
+      navigate('/app/admin/sensitive/rules')
+    } catch (err) {
+      setError(parseMessage(err, '删除失败'))
     } finally {
       setSaving(false)
     }
   }
 
-  const status = String(item?.ruleStatus || 'ACTIVE').toUpperCase()
+  async function runCoverage() {
+    if (!item) return
+    try {
+      const resp = await getRuleCoverage(item.ruleId, 8)
+      setCoverage({
+        coveredCount: resp.coveredCount,
+        sampleElements: (resp.sampleElements || []).map((sample) => ({ elementId: sample.elementId, type: sample.type })),
+      })
+    } catch (err) {
+      setError(parseMessage(err, '覆盖分析失败'))
+    }
+  }
 
   return (
     <div>
       <div className="pageHeader">
         <div>
-          <div className="title">过滤规则详情</div>
-          <div className="small">发布中的规则，修改/暂停/删除需发布新版本后才会影响机审。</div>
+          <div className="title">{item?.ruleName || item?.summary || decodedRuleId || '规则详情'}</div>
+          <div className="small">状态：{statusText}</div>
         </div>
-        <Link to="/app/admin/sensitive/rules">
-          <button>返回列表</button>
-        </Link>
-      </div>
-
-      <RuleStatusLegend />
-
-      <RulePublishChecklist
-        mode="detail"
-        visible={Boolean(item && (['DRAFT', 'READY', 'DISABLED'].includes(String(item.ruleStatus || '').toUpperCase()) || item.hasUnpublishedChanges))}
-        hasPendingChanges={Boolean(item?.hasUnpublishedChanges) || ['READY', 'DISABLED'].includes(String(item?.ruleStatus || '').toUpperCase())}
-        status={item?.ruleStatus}
-        isInActiveRuleset={Boolean(item?.isInActiveRuleset)}
-        hasUnpublishedChanges={Boolean(item?.hasUnpublishedChanges)}
-        showManagementOnlyHint={message.includes('MANAGEMENT_ONLY')}
-      />
-
-      {message && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{message}</div>}
-      <div className="card" style={{ marginBottom: 12, borderColor: '#fde68a', background: '#fffbeb' }}>
-        <div className="sectionTitle">规则职责说明</div>
-        <div className="small" style={{ marginTop: 6 }}>
-          过滤规则定义了在什么条件下判定内容违规或免审。规则的生效受 ruleset publish 控制，规则本身只描述判定逻辑。
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <button onClick={runCoverage}>覆盖分析</button>
+          <Link to="/app/admin/sensitive/publish-center"><button>去发布中心</button></Link>
+          {canEdit(item) && <button className="primary" onClick={handleSaveDraft} disabled={saving}>保存草稿</button>}
+          <Link to="/app/admin/sensitive/rules"><button>返回列表</button></Link>
         </div>
       </div>
 
       {loading && <div className="card">加载中…</div>}
       {error && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{error}</div>}
+      {message && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{message}</div>}
 
       {item && (
         <>
-          <div className="card">
-            <div className="sectionTitle">基础信息</div>
-            <div className="small" style={{ marginTop: 8 }}>规则名：{item.ruleName || item.summary || item.ruleId}</div>
-            <div className="small">规则类型：{item.ruleType}</div>
-            <div className="small">匹配方式：{item.matchMode || '—'}</div>
-            <div className="small">过滤范围：{formatScopeLabels(item.scope)}</div>
-            <div className="small">状态：<span className="tag" style={statusTagStyle(status)}>{formatRuleStatusText(status)}</span></div>
-            <div className="small muted">ruleId: {item.ruleId}</div>
-            <div className="small muted">ruleTrack: {item.ruleTrack}</div>
-            <div className="small">线上生效: {item.isInActiveRuleset ? '是' : '否'}</div>
-            <div className="small">未发布变更: {item.hasUnpublishedChanges ? '是' : '否'}</div>
-            {status === 'DISABLED' && item.isInActiveRuleset && (
-              <div className="small" style={{ color: '#b91c1c', marginTop: 6 }}>已停用（待发布），当前线上仍生效，发布规则集后才会移除</div>
-            )}
-            {status === 'READY' && (
-              <div className="small" style={{ color: '#92400e', marginTop: 6 }}>已加入待发布变更，发布后生效</div>
-            )}
-            <div className="small">lastPublishedAt: {item.lastPublishedAt || '—'}</div>
-            <div className="small">effectiveAt: {item.effectiveAt || '—'}</div>
-            <div className="small">rulesetHash: {item.rulesetHash || '—'}</div>
-            {item.ruleType === 'LIST' && (
-              <div style={{ marginTop: 10 }}>
-                <Link to="/app/admin/sensitive/lists/groups">进入清单管理（只读入口）</Link>
+          <div className="card" style={{ marginBottom: 12 }}>
+            <div className="grid2" style={{ gap: 12 }}>
+              <div>
+                <div className="sectionTitle">规则编辑区</div>
+                <details open style={{ marginTop: 8 }}>
+                  <summary className="small" style={{ cursor: 'pointer', fontWeight: 700 }}>A) Selector（选择器）</summary>
+                  <div className="small" style={{ marginTop: 6 }}>selector.type：{draftSelectorInfo.type}</div>
+                  <div className="small">selector.idsCount：{draftSelectorInfo.ids.length}</div>
+                  <div className="small">selector.query：{Object.keys(draftSelectorInfo.query).length > 0 ? JSON.stringify(draftSelectorInfo.query) : '—'}</div>
+                  {selectorErrorRefs.length > 0 && (
+                    <div style={{ marginTop: 8 }}>
+                      <div className="small" style={{ color: '#a40000' }}>INVALID_SELECTOR_REF（点击展开详情）</div>
+                      <details style={{ marginTop: 4 }}>
+                        <summary className="small" style={{ cursor: 'pointer' }}>展开 missing refs</summary>
+                        <div className="small" style={{ color: '#a40000' }}>{selectorErrorRefs.join('、')}</div>
+                      </details>
+                      <div className="row" style={{ gap: 8 }}>
+                        <a href="/app/admin/sensitive/terms">去元素库</a>
+                        <a href="/app/admin/sensitive/taxonomy">去 Taxonomy</a>
+                      </div>
+                    </div>
+                  )}
+                </details>
+
+                <details open style={{ marginTop: 10 }}>
+                  <summary className="small" style={{ cursor: 'pointer', fontWeight: 700 }}>B) Operator（matchMode / distance / order）</summary>
+                  <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                    <select value={matchMode} onChange={(e) => setMatchMode(e.target.value as typeof matchMode)} disabled={!canEdit(item)}>
+                      <option value="WORD">WORD</option>
+                      <option value="PHRASE">PHRASE</option>
+                      <option value="ORDERED_DISTANCE">ORDERED_DISTANCE</option>
+                      <option value="UNORDERED_DISTANCE">UNORDERED_DISTANCE</option>
+                    </select>
+                    <input value={distance} onChange={(e) => setDistance(e.target.value)} placeholder="distance/slop" disabled={!canEdit(item)} />
+                    <select value={order} onChange={(e) => setOrder(e.target.value as typeof order)} disabled={!canEdit(item)}>
+                      <option value="UNORDERED">UNORDERED</option>
+                      <option value="ORDERED">ORDERED</option>
+                    </select>
+                  </div>
+                  {item.ruleType === 'MATRIX' && (
+                    <div className="small" style={{ marginTop: 6 }}>
+                      leftSelector：{JSON.stringify(matrixInfo.leftSelector || {})} / rightSelector：{JSON.stringify(matrixInfo.rightSelector || {})}
+                    </div>
+                  )}
+                </details>
+
+                <details open style={{ marginTop: 10 }}>
+                  <summary className="small" style={{ cursor: 'pointer', fontWeight: 700 }}>C) Action（actionType）</summary>
+                  <div className="small" style={{ marginTop: 6 }}>actionType：{actionInfo.actionType}</div>
+                  <div className="small">scope：{formatScopeLabels(item.scope)}</div>
+                </details>
+
+                <div style={{ marginTop: 10 }}>
+                  <input value={summary} onChange={(e) => setSummary(e.target.value)} disabled={!canEdit(item)} placeholder="规则名 / 摘要" style={{ width: '100%' }} />
+                  {item.ruleType === 'TERM' && (
+                    <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                      <input value={termCanonical} onChange={(e) => setTermCanonical(e.target.value)} disabled={!canEdit(item)} placeholder="canonical" />
+                      <select value={termLanguage} onChange={(e) => setTermLanguage(e.target.value)} disabled={!canEdit(item)}>
+                        <option value="ZH">ZH</option>
+                        <option value="EN">EN</option>
+                      </select>
+                    </div>
+                  )}
+                  {item.ruleType === 'MATRIX' && (
+                    <div style={{ marginTop: 8 }}>
+                      <textarea rows={3} value={anchorsText} onChange={(e) => setAnchorsText(e.target.value)} disabled={!canEdit(item)} placeholder="anchors，每行一个" style={{ width: '100%' }} />
+                      <textarea rows={3} value={contextsText} onChange={(e) => setContextsText(e.target.value)} disabled={!canEdit(item)} placeholder="contexts，每行一个" style={{ width: '100%', marginTop: 8 }} />
+                    </div>
+                  )}
+                </div>
+
+                <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
+                  <button onClick={handleReady} disabled={saving}>去发布</button>
+                  {canDeleteRuleItem(item) && <button onClick={handleDelete} disabled={saving}>删除草稿</button>}
+                </div>
               </div>
-            )}
+
+              <div>
+                <div className="sectionTitle">即时预览 / 解释</div>
+                <div style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: 10, marginTop: 8 }}>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>Selector Preview</div>
+                  <div className="small">type：{previewSelectorInfo.type}</div>
+                  <div className="small">idsCount：{previewSelectorInfo.ids.length}</div>
+                  <div className="small">query 摘要：{Object.keys(previewSelectorInfo.query).length ? JSON.stringify(previewSelectorInfo.query) : '—'}</div>
+                  <details style={{ marginTop: 6 }}>
+                    <summary className="small">展开 ids（默认前 10）</summary>
+                    <div className="small" style={{ marginTop: 4 }}>
+                      {(showAllPreviewIds ? previewSelectorInfo.ids : previewSelectorInfo.ids.slice(0, 10)).join('、') || '—'}
+                    </div>
+                    {previewSelectorInfo.ids.length > 10 && (
+                      <button className="ghostButton" style={{ marginTop: 6 }} onClick={() => setShowAllPreviewIds((v) => !v)}>
+                        {showAllPreviewIds ? '收起' : '展开全部'}
+                      </button>
+                    )}
+                  </details>
+                </div>
+                <div style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: 10, marginTop: 10 }}>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>Execution Hint</div>
+                  <div className="small">当前 Active Bundle：{activeBundleVersion}</div>
+                  <div className="small">线上生效：{item.isInActiveRuleset ? '是' : '否（发布后生效）'}</div>
+                  <div className="small">唯一说明：规则修改仅保存草稿，需在发布中心统一发布。</div>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div className="card" id="references">
-            <div className="sectionTitle">引用的元素（只读）</div>
-            {item.ruleType === 'LIST' && <div className="small" style={{ marginTop: 8 }}>LIST 不走元素引用，请使用上方“清单管理入口”。</div>}
-            {item.ruleType !== 'LIST' && references.length === 0 && <div className="small" style={{ marginTop: 8 }}>该规则当前未引用元素。</div>}
-            {item.ruleType !== 'LIST' && references.length > 0 && (
-              <table style={{ marginTop: 10 }}>
+          <details className="card" style={{ marginBottom: 12 }}>
+            <summary className="sectionTitle" style={{ cursor: 'pointer' }}>引用元素（Elements resolved）· {references.length}</summary>
+            {references.length === 0 ? (
+              <div className="small muted" style={{ marginTop: 8 }}>暂无引用元素</div>
+            ) : (
+              <table className="table" style={{ marginTop: 10 }}>
                 <thead>
                   <tr>
-                    <th>元素组/名</th>
-                    <th style={{ width: 150 }}>元素来源</th>
-                    <th style={{ width: 180 }}>元素类型</th>
-                    <th style={{ width: 220 }}>属性</th>
-                    <th style={{ width: 180 }}>跳转</th>
+                    <th>元素名</th>
+                    <th>类型</th>
+                    <th>role</th>
+                    <th>跳转</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -351,108 +408,36 @@ export function RuleDetailPage() {
                         ? '/app/admin/sensitive/entities'
                         : kind === 'THEME'
                           ? '/app/admin/sensitive/themes'
-                          : '/app/admin/sensitive/terms?tab=cooccurrence'
+                          : '/app/admin/sensitive/cooccurrence'
                     return (
                       <tr key={`${ref.elementId}-${ref.role}`}>
-                        <td>
-                          <div style={{ fontWeight: 700 }}>{ref.canonical || ref.elementId}</div>
-                          <div className="small muted">{ref.elementId}</div>
-                        </td>
-                        <td>{detectElementSource(ref.elementId)}</td>
-                        <td>{detectElementType(kind)}</td>
-                        <td>
-                          <div className="small">组别角色: {ref.role}</div>
-                          <div className="small">language: {ref.language || '—'}</div>
-                          <div className="small">aliases: {ref.aliasesCount == null ? '—' : String(ref.aliasesCount)}</div>
-                        </td>
-                        <td><Link to={target}>查看元素库</Link></td>
+                        <td>{ref.canonical || ref.elementId}</td>
+                        <td>{kind || '—'}</td>
+                        <td>{ref.role || '—'}</td>
+                        <td><a href={target}>查看</a></td>
                       </tr>
                     )
                   })}
                 </tbody>
               </table>
             )}
-          </div>
+          </details>
 
-          {(item.ruleType === 'TERM' || item.ruleType === 'MATRIX') && (
-            <div className="card" id="rule-operation-area">
-              <div className="sectionTitle">规则定义（结构化编辑）</div>
-              <div className="small muted" style={{ marginTop: 6 }}>编辑仅保存为草稿，不影响线上；需点击“去发布”并统一发布规则集后生效。</div>
-              <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
-                <input placeholder="summary" value={summary} onChange={(e) => setSummary(e.target.value)} style={{ minWidth: 320 }} disabled={!canEdit(item)} />
-              </div>
-
-              {item.ruleType === 'TERM' && (
-                <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
-                  <input placeholder="canonical" value={termCanonical} onChange={(e) => setTermCanonical(e.target.value)} style={{ minWidth: 260 }} disabled={!canEdit(item)} />
-                  <select value={termLanguage} onChange={(e) => setTermLanguage(e.target.value)} disabled={!canEdit(item)}>
-                    <option value="ZH">ZH</option>
-                    <option value="EN">EN</option>
-                  </select>
-                </div>
-              )}
-
-              {item.ruleType === 'MATRIX' && (
-                <div style={{ marginTop: 8 }}>
-                  <textarea rows={3} placeholder="anchors，每行一个" value={anchorsText} onChange={(e) => setAnchorsText(e.target.value)} style={{ width: '100%' }} disabled={!canEdit(item)} />
-                  <textarea rows={3} placeholder="contexts，每行一个" value={contextsText} onChange={(e) => setContextsText(e.target.value)} style={{ width: '100%', marginTop: 8 }} disabled={!canEdit(item)} />
-                  <input placeholder="slop" value={slop} onChange={(e) => setSlop(e.target.value)} style={{ marginTop: 8 }} disabled={!canEdit(item)} />
-                </div>
-              )}
-
-              <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
-                {canEdit(item) && (
-                  <>
-                    <button onClick={handleSaveDraft} disabled={saving}>修改</button>
-                    <button onClick={handleReady} disabled={saving}>去发布</button>
-                  </>
-                )}
-                {status === 'ACTIVE' && (
-                  <>
-                    <button onClick={handleDisable} disabled={saving || !canDisable(item)}>暂停</button>
-                  </>
-                )}
-                {status === 'DISABLED' && (
-                  <>
-                    <button onClick={handleRestoreDraft} disabled={saving}>修改</button>
-                  </>
-                )}
-                {canDeleteRuleItem(item) && (
-                  <button onClick={handleDelete} disabled={saving}>删除</button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {listEvidence && (
-            <div className="card">
-              <div className="sectionTitle">LIST 结构化证据（权威清单规则）</div>
-              <div className="small" style={{ marginTop: 8 }}>listType: {listEvidence.listType}</div>
-              <div className="small">decisionSemantic: {listEvidence.decisionSemantic}</div>
-              <div className="small">matchKey: {listEvidence.matchKey}</div>
-              <div className="small">source: {listEvidence.source}</div>
-              <div className="small">listId: {listEvidence.listId}</div>
-            </div>
-          )}
-
-          {matrixEvidence && (
-            <div className="card">
-              <div className="sectionTitle">MATRIX 结构化证据（判定逻辑说明）</div>
-              <div className="small" style={{ marginTop: 8 }}>relation: {matrixEvidence.relation}</div>
-              <div className="small">elements:</div>
-              <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{pretty(matrixEvidence.elements)}</pre>
-              <div className="small" style={{ marginTop: 8 }}>conditions:</div>
-              <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{pretty(matrixEvidence.conditions)}</pre>
-            </div>
-          )}
-
-          <div className="card">
-            <div className="sectionTitle">ruleEvidence（判定逻辑原始数据）</div>
+          <details className="card">
+            <summary className="sectionTitle" style={{ cursor: 'pointer' }}>Impact / Coverage 摘要</summary>
+            <div className="small" style={{ marginTop: 8 }}>coveredCount：{coverage?.coveredCount ?? '未计算'}</div>
+            <div className="small">sample：{coverage?.sampleElements?.slice(0, 3).map((it) => `${it.elementId}(${it.type})`).join('、') || '—'}</div>
             <details style={{ marginTop: 8 }}>
-              <summary className="small">展开 JSON</summary>
-              <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{pretty(item.ruleEvidence)}</pre>
+              <summary className="small">展开详情</summary>
+              <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{JSON.stringify(coverage || {}, null, 2)}</pre>
             </details>
-          </div>
+          </details>
+
+          <details className="card" style={{ marginTop: 12 }}>
+            <summary className="sectionTitle" style={{ cursor: 'pointer' }}>审计信息（默认折叠）</summary>
+            <div className="small" style={{ marginTop: 8 }}>severity/level：{actionInfo.level}</div>
+            <div className="small">dimension：{actionInfo.dimension}</div>
+          </details>
         </>
       )}
     </div>
