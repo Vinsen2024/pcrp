@@ -220,12 +220,11 @@ export function RuleDetailPage() {
     setSaving(true)
     setError('')
     try {
-      await disableRule(item.ruleId)
-      setMessage('已停用规则（DISABLED），当前线上是否生效请以“线上生效”字段为准。')
+      await updateRule(item.ruleId, { status: 'DRAFT' })
+      setMessage('已恢复为 DRAFT。')
       await loadDetail()
-    } catch (err: any) {
-      setError(err?.message || '停用失败')
-      dispatchToast('停用失败，请确认规则存在于当前执行版本或先创建草稿。', 'error')
+    } catch {
+      setMessage('当前后端不支持直接恢复同 ID 草稿，请使用“复制为草稿”撤销停用意图。')
     } finally {
       setSaving(false)
     }
