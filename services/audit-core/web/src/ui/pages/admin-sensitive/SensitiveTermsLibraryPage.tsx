@@ -7,6 +7,7 @@ import { SensitiveCooccurrencePage } from './SensitiveCooccurrencePage'
 import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
 import { ElementCapabilityBanner } from './ElementCapabilityBanner'
 import { ElementRuleReferencesCard } from './ElementRuleReferencesCard'
+import { TaxonomyBindingsEditor } from '../../components/admin-sensitive/TaxonomyBindingsEditor'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 const LANGUAGE_OPTIONS = [
@@ -42,7 +43,6 @@ function TermsPanel() {
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
   const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
-  const [activeLoading, setActiveLoading] = useState(false)
 
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
@@ -56,6 +56,22 @@ function TermsPanel() {
   const [groups, setGroups] = useState<Array<{id:string;name:string}>>([])
 
   const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
+  const tagNameMap = useMemo(() => new Map(tags.map((item) => [item.id, item.name])), [tags])
+  const groupNameMap = useMemo(() => new Map(groups.map((item) => [item.id, item.name])), [groups])
+  const formatBindings = (tagIds?: string[], groupIds?: string[]) => {
+    const tags = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
+    const groups = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
+    return `标签: ${tags.length ? tags.join(' / ') : '—'}；集合: ${groups.length ? groups.join(' / ') : '—'}`
+  }
+
+  const formatTagNames = (tagIds?: string[]) => {
+    const tagNames = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
+    return tagNames.length ? tagNames.join(' / ') : '—'
+  }
+  const formatGroupNames = (groupIds?: string[]) => {
+    const groupNames = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
+    return groupNames.length ? groupNames.join(' / ') : '—'
+  }
   const activeTermIds = useMemo(
     () => new Set((activeRelease?.terms || []).map((item) => item.id)),
     [activeRelease],
@@ -97,18 +113,14 @@ function TermsPanel() {
   }, [])
 
   useEffect(() => {
-    const loadActive = async () => {
-      setActiveLoading(true)
+    ;(async () => {
       try {
         const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active')
         setActiveRelease(resp.item)
       } catch {
         setActiveRelease(null)
-      } finally {
-        setActiveLoading(false)
       }
-    }
-    loadActive()
+    })()
   }, [])
 
   function startEdit(item: SensitiveLibraryTermItem) {
@@ -206,24 +218,11 @@ function TermsPanel() {
       </div>
       <ElementCapabilityBanner />
 
-      <div className="card" style={{ borderColor: '#facc15', color: '#854d0e', marginBottom: 12 }}>
-        已保存为草稿，需发布规则包后生效。
-        <a href="/app/admin/sensitive/publish-center" style={{ marginLeft: 8 }}>去发布中心</a>
+      <div className="card" style={{ borderColor: err ? '#f3c1c1' : ok ? '#bfe3c2' : '#facc15', color: err ? '#a40000' : ok ? '#1e6630' : '#854d0e', marginBottom: 12 }}>
+        {err || ok || '已保存为草稿，需发布规则包后生效。'}
+        {!err && !ok && <a href="/app/admin/sensitive/publish-center" style={{ marginLeft: 8 }}>去发布中心</a>}
       </div>
 
-
-      {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
-      {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
-
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="sectionTitle">当前元素快照版本</div>
-        <div className="small" style={{ marginTop: 6 }}>
-          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未入快照'}`}
-        </div>
-        <div className="small muted" style={{ marginTop: 4 }}>
-          变更仅更新草稿，需在版本快照切换后被机审读取。
-        </div>
-      </div>
 
       <div className="card">
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -322,12 +321,14 @@ function TermsPanel() {
               <option key={level} value={level}>{level}</option>
             ))}
           </select>
-          <select multiple value={form.tagIds} onChange={(e) => setForm((prev) => ({ ...prev, tagIds: Array.from(e.target.selectedOptions).map((o) => o.value) }))} style={{ minWidth: 180, minHeight: 80 }}>
-            {tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-          <select multiple value={form.groupIds} onChange={(e) => setForm((prev) => ({ ...prev, groupIds: Array.from(e.target.selectedOptions).map((o) => o.value) }))} style={{ minWidth: 180, minHeight: 80 }}>
-            {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-          </select>
+          <TaxonomyBindingsEditor
+            tagIds={form.tagIds}
+            groupIds={form.groupIds}
+            tags={tags}
+            groups={groups}
+            onChangeTagIds={(tagIds) => setForm((prev) => ({ ...prev, tagIds }))}
+            onChangeGroupIds={(groupIds) => setForm((prev) => ({ ...prev, groupIds }))}
+          />
           <label className="row" style={{ gap: 6 }}>
             <input
               type="checkbox"
@@ -358,6 +359,8 @@ function TermsPanel() {
               <th style={{ width: 120 }}>等级</th>
               <th style={{ width: 120 }}>已入快照</th>
               <th style={{ width: 120 }}>状态</th>
+              <th style={{ width: 180 }}>标签</th>
+              <th style={{ width: 180 }}>集合</th>
               <th style={{ width: 200 }}>操作</th>
             </tr>
           </thead>
@@ -380,6 +383,12 @@ function TermsPanel() {
                   <span className="badge">{item.enabled ? '启用' : '停用'}</span>
                 </td>
                 <td>
+                  <span className="small">{formatTagNames((item as any).tagIds)}</span>
+                </td>
+                <td>
+                  <span className="small">{formatGroupNames((item as any).groupIds)}</span>
+                </td>
+                <td>
                   <div className="row" style={{ gap: 8 }}>
                     <button onClick={() => startEdit(item)}>编辑</button>
                     <button onClick={() => toggleEnabled(item)}>{item.enabled ? '停用' : '启用'}</button>
@@ -389,7 +398,7 @@ function TermsPanel() {
             ))}
             {!loading && data && data.items.length === 0 && (
               <tr>
-                <td colSpan={9} style={{ padding: 16 }}>
+                <td colSpan={11} style={{ padding: 16 }}>
                   <div className="small">暂无数据。</div>
                 </td>
               </tr>

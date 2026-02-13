@@ -4,6 +4,8 @@ import type { Paged, SensitiveLevel, SensitiveLibraryCooccurrenceItem, Sensitive
 import { ElementCapabilityBanner } from './ElementCapabilityBanner'
 import { ElementRuleReferencesCard } from './ElementRuleReferencesCard'
 import { useNavigate } from 'react-router-dom'
+import { useTaxonomyOptions } from '../../components/admin-sensitive/useTaxonomyOptions'
+import { TaxonomyBindingsEditor } from '../../components/admin-sensitive/TaxonomyBindingsEditor'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 
@@ -13,6 +15,8 @@ const emptyForm = {
   slop: '',
   level: 'MEDIUM' as SensitiveLevel,
   enabled: true,
+  tagIds: [] as string[],
+  groupIds: [] as string[],
 }
 
 type CooccurrenceResponse = Paged<SensitiveLibraryCooccurrenceItem> & { ok: true }
@@ -27,18 +31,34 @@ export function SensitiveCooccurrencePage() {
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
-  const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
-  const [activeLoading, setActiveLoading] = useState(false)
 
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
+  const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
   const [enabled, setEnabled] = useState('')
   const [published, setPublished] = useState('')
 
   const [form, setForm] = useState(emptyForm)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
+  const { tags, groups } = useTaxonomyOptions()
 
+  const tagNameMap = useMemo(() => new Map(tags.map((item) => [item.id, item.name])), [tags])
+  const groupNameMap = useMemo(() => new Map(groups.map((item) => [item.id, item.name])), [groups])
+  const formatBindings = (tagIds?: string[], groupIds?: string[]) => {
+    const tags = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
+    const groups = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
+    return `标签: ${tags.length ? tags.join(' / ') : '—'}；集合: ${groups.length ? groups.join(' / ') : '—'}`
+  }
+
+  const formatTagNames = (tagIds?: string[]) => {
+    const tagNames = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
+    return tagNames.length ? tagNames.join(' / ') : '—'
+  }
+  const formatGroupNames = (groupIds?: string[]) => {
+    const groupNames = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
+    return groupNames.length ? groupNames.join(' / ') : '—'
+  }
   const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
   const activeCooccurrenceIds = useMemo(
     () => new Set((activeRelease?.cooccurrences || []).map((item) => item.id)),
@@ -71,18 +91,14 @@ export function SensitiveCooccurrencePage() {
   }, [])
 
   useEffect(() => {
-    const loadActive = async () => {
-      setActiveLoading(true)
+    ;(async () => {
       try {
         const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active')
         setActiveRelease(resp.item)
       } catch {
         setActiveRelease(null)
-      } finally {
-        setActiveLoading(false)
       }
-    }
-    loadActive()
+    })()
   }, [])
 
   function startEdit(item: SensitiveLibraryCooccurrenceItem) {
@@ -93,6 +109,8 @@ export function SensitiveCooccurrencePage() {
       slop: String(item.slop ?? 60),
       level: item.level,
       enabled: item.enabled,
+      tagIds: Array.isArray((item as any).tagIds) ? (item as any).tagIds : [],
+      groupIds: Array.isArray((item as any).groupIds) ? (item as any).groupIds : [],
     })
     setOk('')
     setErr('')
@@ -122,6 +140,8 @@ export function SensitiveCooccurrencePage() {
       slop: Number.isFinite(slopValue as number) ? slopValue : undefined,
       level: form.level,
       enabled: form.enabled,
+      tagIds: form.tagIds,
+      groupIds: form.groupIds,
     }
 
     setSaving(true)
@@ -169,8 +189,8 @@ export function SensitiveCooccurrencePage() {
       </div>
       <ElementCapabilityBanner />
 
-      <div className="card" style={{ marginBottom: 12, borderColor: '#bfdbfe', background: '#eff6ff' }}>
-        <div className="sectionTitle" style={{ color: '#1e3a8a' }}>组合词（COOCCUR）的作用</div>
+      <details className="card" style={{ marginBottom: 12 }}>
+        <summary className="sectionTitle" style={{ cursor: 'pointer' }}>组合词（COOCCUR）说明（折叠）</summary>
         <ul className="small" style={{ marginTop: 8, marginBottom: 0, color: '#1e3a8a' }}>
           <li>COOCCUR 属于“识别材料（敏感元素）”，用于表达“锚点 + 伴随词 + 距离”等关系信息；</li>
           <li>仅维护 COOCCUR 不会直接影响机审裁决，机审判定以“过滤规则库”中的规则版本为准；</li>
@@ -179,21 +199,11 @@ export function SensitiveCooccurrencePage() {
         <div className="row" style={{ marginTop: 10 }}>
           <button className="primary" onClick={() => navigate('/app/admin/sensitive/rules?ruleType=MATRIX')}>去过滤规则库</button>
         </div>
-      </div>
+      </details>
 
 
       {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
       {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
-
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="sectionTitle">当前元素快照版本</div>
-        <div className="small" style={{ marginTop: 6 }}>
-          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未入快照'}`}
-        </div>
-        <div className="small muted" style={{ marginTop: 4 }}>
-          变更仅更新草稿，需在版本快照切换后被机审读取。
-        </div>
-      </div>
 
       <div className="card">
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -278,6 +288,14 @@ export function SensitiveCooccurrencePage() {
             <button className="primary" disabled={saving} onClick={save}>{saving ? '保存中…' : editingId ? '更新' : '新增'}</button>
             {editingId && <button onClick={resetForm}>取消编辑</button>}
           </div>
+          <TaxonomyBindingsEditor
+            tagIds={form.tagIds}
+            groupIds={form.groupIds}
+            tags={tags}
+            groups={groups}
+            onChangeTagIds={(tagIds) => setForm((prev) => ({ ...prev, tagIds }))}
+            onChangeGroupIds={(groupIds) => setForm((prev) => ({ ...prev, groupIds }))}
+          />
         </div>
       </div>
 
@@ -294,6 +312,8 @@ export function SensitiveCooccurrencePage() {
               <th style={{ width: 120 }}>等级</th>
               <th style={{ width: 120 }}>已入快照</th>
               <th style={{ width: 120 }}>状态</th>
+              <th style={{ width: 180 }}>标签</th>
+              <th style={{ width: 180 }}>集合</th>
               <th style={{ width: 200 }}>操作</th>
             </tr>
           </thead>
@@ -316,6 +336,8 @@ export function SensitiveCooccurrencePage() {
                 <td><span className="badge">{item.level}</span></td>
                 <td><span className="badge">{activeCooccurrenceIds.has(item.id) ? '已入快照' : '-'}</span></td>
                 <td><span className="badge">{item.enabled ? '启用' : '停用'}</span></td>
+                <td><span className="small">{formatTagNames((item as any).tagIds)}</span></td>
+                <td><span className="small">{formatGroupNames((item as any).groupIds)}</span></td>
                 <td>
                   <div className="row" style={{ gap: 8 }}>
                     <button onClick={() => startEdit(item)}>编辑</button>
@@ -326,7 +348,7 @@ export function SensitiveCooccurrencePage() {
             ))}
             {!loading && data && data.items.length === 0 && (
               <tr>
-                <td colSpan={8} style={{ padding: 16 }}>
+                <td colSpan={10} style={{ padding: 16 }}>
                   <div className="small">暂无数据。</div>
                 </td>
               </tr>
