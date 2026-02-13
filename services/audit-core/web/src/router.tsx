@@ -61,6 +61,7 @@ function DevOnlyGuard({ children }: { children: React.ReactElement }) {
 }
 
 export function AppRouter() {
+  const pendingToolsEnabled = String(import.meta.env.VITE_FEATURE_PENDING_TOOLS || 'false').toLowerCase() === 'true'
   return (
     <Routes>
       {/* public */}
@@ -138,14 +139,16 @@ export function AppRouter() {
                 </RequireAdmin>
               }
             />
-            <Route
-              path="admin/sensitive/pending"
-              element={
-                <RequireAdmin>
-                  <SensitivePendingPage />
-                </RequireAdmin>
-              }
-            />
+            {pendingToolsEnabled && (
+              <Route
+                path="admin/sensitive/pending"
+                element={
+                  <RequireAdmin>
+                    <SensitivePendingPage />
+                  </RequireAdmin>
+                }
+              />
+            )}
             <Route
               path="admin/sensitive/terms"
               element={
