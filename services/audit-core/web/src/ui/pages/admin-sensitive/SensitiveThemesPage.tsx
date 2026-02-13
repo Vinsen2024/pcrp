@@ -56,6 +56,15 @@ export function SensitiveThemesPage() {
   const [saving, setSaving] = useState(false)
   const { tags, groups } = useTaxonomyOptions()
 
+  const tagNameMap = useMemo(() => new Map(tags.map((item) => [item.id, item.name])), [tags])
+  const groupNameMap = useMemo(() => new Map(groups.map((item) => [item.id, item.name])), [groups])
+  const formatBindings = (tagIds?: string[], groupIds?: string[]) => {
+    const tagNames = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
+    const groupNames = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
+    const tagsLabel = tagNames.length ? `标签: ${tagNames.join(' / ')}` : '标签: —'
+    const groupsLabel = groupNames.length ? `集合: ${groupNames.join(' / ')}` : '集合: —'
+    return `${tagsLabel}；${groupsLabel}`
+  }
   const sortedItems = useMemo(
     () => [...items].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')),
     [items],
@@ -337,6 +346,7 @@ export function SensitiveThemesPage() {
                     <div className="small muted">aliases: {Array.isArray((item as any).aliases) && (item as any).aliases.length > 0 ? (item as any).aliases.slice(0, 3).join(' / ') : '—'}</div>
                     <div className="small muted">variants: {Array.isArray((item as any).variants) && (item as any).variants.length > 0 ? (item as any).variants.slice(0, 3).join(' / ') : '—'}</div>
                     <div className="small muted">synonyms: {Array.isArray((item as any).synonyms) && (item as any).synonyms.length > 0 ? (item as any).synonyms.slice(0, 3).join(' / ') : '—'}</div>
+                    <div className="small muted">{formatBindings((item as any).tagIds, (item as any).groupIds)}</div>
                   </td>
                   <td>{item.code}</td>
                   <td>{item.dimension || '-'}</td>

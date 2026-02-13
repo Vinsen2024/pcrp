@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost } from '../../../api/client'
+import type { RuleView } from '../../../api/machineReviewRules'
+import type { SensitiveEntityItem, SensitiveLibraryCooccurrenceItem, SensitiveLibraryTermItem, SensitiveThemeItem } from '../../../types/dto'
 
 type TaxonomyTab = 'tags' | 'groups'
 
@@ -14,6 +16,16 @@ type TaxItem = {
 }
 
 type UsageResponse = { ok: true; boundElementsCount: number; referencedRulesCount: number }
+
+type UsageMap = Record<string, { boundElementsCount: number; referencedRulesCount: number }>
+
+type ElementReference = {
+  kind: 'TERM' | 'ENTITY' | 'THEME' | 'COOCCURRENCE'
+  id: number
+  name: string
+  dimension?: string | null
+  level?: string | null
+}
 
 function formatTime(value?: string | null) {
   if (!value) return '—'
@@ -30,6 +42,30 @@ function parseMessage(error: unknown, fallback: string) {
 
 function endpoint(tab: TaxonomyTab) {
   return tab === 'tags' ? 'tags' : 'groups'
+}
+
+function toArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.map((it) => String(it))
+}
+
+function extractSelectorIds(rule: RuleView, tab: TaxonomyTab): string[] {
+  const targetType = tab === 'tags' ? 'TAG' : 'GROUP'
+  const evidence = (rule.ruleEvidence || {}) as Record<string, unknown>
+  const collected: string[] = []
+
+  function collectFromSelector(selector: unknown) {
+    if (!selector || typeof selector !== 'object') return
+    const current = selector as Record<string, unknown>
+    if (String(current.type || '').toUpperCase() === targetType) {
+      collected.push(...toArray(current.ids))
+    }
+  }
+
+  collectFromSelector(evidence.selector)
+  collectFromSelector(evidence.leftSelector)
+  collectFromSelector(evidence.rightSelector)
+  return Array.from(new Set(collected))
 }
 
 export function TaxonomyPage() {
@@ -51,7 +87,13 @@ export function TaxonomyPage() {
   const [error, setError] = useState('')
 
   const [usageLoading, setUsageLoading] = useState(false)
+  const [usageMap, setUsageMap] = useState<UsageMap>({})
   const [usage, setUsage] = useState<{ boundElementsCount: number; referencedRulesCount: number } | null>(null)
+
+  const [elementsLoading, setElementsLoading] = useState(false)
+  const [ruleRefsLoading, setRuleRefsLoading] = useState(false)
+  const [elementRefs, setElementRefs] = useState<ElementReference[]>([])
+  const [ruleRefs, setRuleRefs] = useState<RuleView[]>([])
 
   async function load() {
     setLoading(true)
@@ -62,7 +104,23 @@ export function TaxonomyPage() {
       if (globalQuery.trim()) params.set('query', globalQuery.trim())
       if (status) params.set('status', status)
       const resp = await apiGet<{ items: TaxItem[] }>(`/api/admin/sensitive/taxonomy/${endpoint(tab)}?${params.toString()}`)
-      setItems(resp.items || [])
+      const nextItems = resp.items || []
+      setItems(nextItems)
+      setUsageMap({})
+      setUsageLoading(true)
+      Promise.all(
+        nextItems.map(async (item) => {
+          try {
+            const itemUsage = await apiGet<UsageResponse>(`/api/admin/sensitive/taxonomy/${endpoint(tab)}/${item.id}/usage`)
+            return [item.id, { boundElementsCount: itemUsage.boundElementsCount || 0, referencedRulesCount: itemUsage.referencedRulesCount || 0 }] as const
+          } catch {
+            return [item.id, { boundElementsCount: 0, referencedRulesCount: 0 }] as const
+          }
+        }),
+      ).then((pairs) => {
+        const mapped = Object.fromEntries(pairs)
+        setUsageMap(mapped)
+      }).finally(() => setUsageLoading(false))
     } catch (err) {
       setError(parseMessage(err, '加载失败'))
     } finally {
@@ -84,7 +142,46 @@ export function TaxonomyPage() {
     setCategory('')
     setDescription('')
     setUsage(null)
+    setElementRefs([])
+    setRuleRefs([])
     setError('')
+  }
+
+  async function loadElementRefs(item: TaxItem) {
+    setElementsLoading(true)
+    try {
+      const [termsResp, entitiesResp, themesResp, coResp] = await Promise.all([
+        apiGet<{ items: SensitiveLibraryTermItem[] }>(`/api/admin/sensitive/terms?page=1&pageSize=500`),
+        apiGet<{ items: SensitiveEntityItem[] }>(`/api/admin/sensitive/entities?page=1&pageSize=500`),
+        apiGet<{ items: SensitiveThemeItem[] }>(`/api/admin/sensitive/themes?page=1&pageSize=500`),
+        apiGet<{ items: SensitiveLibraryCooccurrenceItem[] }>(`/api/admin/sensitive/cooccurrences?page=1&pageSize=500`),
+      ])
+      const matches = (ids?: string[]) => Array.isArray(ids) && ids.map(String).includes(String(item.id))
+      const refs: ElementReference[] = [
+        ...(termsResp.items || []).filter((it) => (tab === 'tags' ? matches(it.tagIds) : matches(it.groupIds))).map((it) => ({ kind: 'TERM' as const, id: it.id, name: it.term, dimension: it.dimension, level: it.level })),
+        ...(entitiesResp.items || []).filter((it) => (tab === 'tags' ? matches(it.tagIds) : matches(it.groupIds))).map((it) => ({ kind: 'ENTITY' as const, id: it.id, name: it.name, dimension: it.dimension, level: it.level })),
+        ...(themesResp.items || []).filter((it) => (tab === 'tags' ? matches(it.tagIds) : matches(it.groupIds))).map((it) => ({ kind: 'THEME' as const, id: it.id, name: it.name, dimension: it.dimension, level: it.level })),
+        ...(coResp.items || []).filter((it) => (tab === 'tags' ? matches(it.tagIds) : matches(it.groupIds))).map((it) => ({ kind: 'COOCCURRENCE' as const, id: it.id, name: `${it.anchor} + ${(it.companions || []).join(' / ')}`, level: it.level })),
+      ]
+      setElementRefs(refs)
+    } catch {
+      setElementRefs([])
+    } finally {
+      setElementsLoading(false)
+    }
+  }
+
+  async function loadRuleRefs(item: TaxItem) {
+    setRuleRefsLoading(true)
+    try {
+      const resp = await apiGet<{ items: RuleView[] }>(`/api/machine-review/rules`)
+      const filtered = (resp.items || []).filter((rule) => extractSelectorIds(rule, tab).includes(String(item.id)))
+      setRuleRefs(filtered)
+    } catch {
+      setRuleRefs([])
+    } finally {
+      setRuleRefsLoading(false)
+    }
   }
 
   async function openDetail(item: TaxItem) {
@@ -95,6 +192,8 @@ export function TaxonomyPage() {
     setCategory(item.category || '')
     setDescription(item.description || '')
     setError('')
+    setElementRefs([])
+    setRuleRefs([])
     setUsageLoading(true)
     try {
       const resp = await apiGet<UsageResponse>(`/api/admin/sensitive/taxonomy/${endpoint(tab)}/${item.id}/usage`)
@@ -104,6 +203,8 @@ export function TaxonomyPage() {
     } finally {
       setUsageLoading(false)
     }
+    loadElementRefs(item)
+    loadRuleRefs(item)
   }
 
   async function saveCreate() {
@@ -181,7 +282,7 @@ export function TaxonomyPage() {
         </div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <input
-            placeholder={tab === 'tags' ? '搜索标签名（当前 tab）' : '搜索集合名（当前 tab）'}
+            placeholder={tab === 'tags' ? '搜索标签名（当前页签）' : '搜索集合名（当前页签）'}
             value={globalQuery}
             onChange={(e) => setGlobalQuery(e.target.value)}
           />
@@ -197,20 +298,20 @@ export function TaxonomyPage() {
       <details className="card" style={{ marginBottom: 12 }} open={showHelp} onToggle={(e) => setShowHelp((e.target as HTMLDetailsElement).open)}>
         <summary className="sectionTitle" style={{ cursor: 'pointer' }}>帮助说明（折叠）</summary>
         <div className="small" style={{ marginTop: 8 }}>
-          标签通常用于主题/维度归类；集合用于形成可复用元素池。列表仅搜索当前 tab，不做跨 tab 混查。
+          标签通常用于主题/维度归类；集合用于形成可复用元素池。列表仅搜索当前页签，不做跨页签混查。
         </div>
       </details>
 
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
           <div className="row" style={{ gap: 8 }}>
-            <button className={tab === 'tags' ? 'primary' : ''} onClick={() => setTab('tags')}>Tags</button>
-            <button className={tab === 'groups' ? 'primary' : ''} onClick={() => setTab('groups')}>Groups</button>
+            <button className={tab === 'tags' ? 'primary' : ''} onClick={() => setTab('tags')}>标签</button>
+            <button className={tab === 'groups' ? 'primary' : ''} onClick={() => setTab('groups')}>集合</button>
           </div>
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">全部状态</option>
-            <option value="ENABLED">ENABLED</option>
-            <option value="DISABLED">DISABLED</option>
+            <option value="ENABLED">启用</option>
+            <option value="DISABLED">停用</option>
           </select>
         </div>
 
@@ -220,28 +321,43 @@ export function TaxonomyPage() {
           <table className="table">
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Status</th>
-                <th>UpdatedAt</th>
-                <th>Actions</th>
+                <th>名称</th>
+                <th>状态</th>
+                <th>元素数</th>
+                <th>规则引用数</th>
+                <th>更新时间</th>
+                <th>操作</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((it) => (
-                <tr key={it.id}>
-                  <td>
-                    <button className="ghostButton" onClick={() => openDetail(it)}>{it.name}</button>
-                  </td>
-                  <td>{it.status}</td>
-                  <td>{formatTime(it.updatedAt || it.createdAt)}</td>
-                  <td>
-                    <button onClick={() => toggleStatus(it)}>{it.status === 'ENABLED' ? 'Disable' : 'Enable'}</button>
-                  </td>
-                </tr>
-              ))}
+              {rows.map((it) => {
+                const rowUsage = usageMap[it.id]
+                return (
+                  <tr key={it.id}>
+                    <td>
+                      <button className="ghostButton" onClick={() => openDetail(it)}>{it.name}</button>
+                    </td>
+                    <td>{it.status === 'ENABLED' ? '启用' : '停用'}</td>
+                    <td>
+                      <button className="ghostButton" onClick={() => openDetail(it)}>
+                        {usageLoading && !rowUsage ? '加载中…' : rowUsage?.boundElementsCount ?? 0}
+                      </button>
+                    </td>
+                    <td>
+                      <button className="ghostButton" onClick={() => openDetail(it)}>
+                        {usageLoading && !rowUsage ? '加载中…' : rowUsage?.referencedRulesCount ?? 0}
+                      </button>
+                    </td>
+                    <td>{formatTime(it.updatedAt || it.createdAt)}</td>
+                    <td>
+                      <button onClick={() => toggleStatus(it)}>{it.status === 'ENABLED' ? '停用' : '启用'}</button>
+                    </td>
+                  </tr>
+                )
+              })}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="small muted">暂无数据</td>
+                  <td colSpan={6} className="small muted">暂无数据</td>
                 </tr>
               )}
             </tbody>
@@ -251,15 +367,15 @@ export function TaxonomyPage() {
 
       {drawerOpen && (
         <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)}>
-          <aside className="drawer-panel" onClick={(e) => e.stopPropagation()}>
+          <aside className="drawer-panel-wide drawer-panel" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-header">
               <div>
                 <div className="drawer-title">{drawerMode === 'create' ? (tab === 'tags' ? '新建标签' : '新建集合') : name || '详情'}</div>
-                {drawerMode === 'view' && selected && <div className="small">Status：{selected.status}</div>}
+                {drawerMode === 'view' && selected && <div className="small">状态：{selected.status === 'ENABLED' ? '启用' : '停用'}</div>}
               </div>
               <div className="row" style={{ gap: 8 }}>
                 {drawerMode === 'view' && selected && (
-                  <button onClick={() => toggleStatus(selected)}>{selected.status === 'ENABLED' ? 'Disable' : 'Enable'}</button>
+                  <button onClick={() => toggleStatus(selected)}>{selected.status === 'ENABLED' ? '停用' : '启用'}</button>
                 )}
               </div>
             </div>
@@ -278,21 +394,75 @@ export function TaxonomyPage() {
 
               {drawerMode === 'view' && selected && (
                 <>
-                  <div className="sectionTitle" style={{ marginTop: 14 }}>使用情况（lazy）</div>
-                  <div className="small">绑定元素数：{usageLoading ? '加载中…' : usage?.boundElementsCount ?? 0}</div>
-                  <div className="small">引用规则数：{usageLoading ? '加载中…' : usage?.referencedRulesCount ?? 0}</div>
+                  <div className="sectionTitle" style={{ marginTop: 14 }}>使用情况</div>
+                  <div className="small">元素数：{usageLoading ? '加载中…' : usage?.boundElementsCount ?? 0}</div>
+                  <div className="small">规则引用数：{usageLoading ? '加载中…' : usage?.referencedRulesCount ?? 0}</div>
                   <div className="small">更新时间：{formatTime(selected.updatedAt || selected.createdAt)}</div>
-                  <div className="row" style={{ marginTop: 10, gap: 8 }}>
-                    <a href={tab === 'tags' ? '/app/admin/sensitive/terms?tab=terms' : '/app/admin/sensitive/lists/groups'}>查看关联元素</a>
-                    <a href="/app/admin/sensitive/rules">查看关联规则</a>
-                  </div>
+
+                  <details style={{ marginTop: 12 }}>
+                    <summary className="sectionTitle" style={{ cursor: 'pointer' }}>元素明细（{elementRefs.length}）</summary>
+                    {elementsLoading ? (
+                      <div className="small muted" style={{ marginTop: 8 }}>加载中…</div>
+                    ) : elementRefs.length === 0 ? (
+                      <div className="small muted" style={{ marginTop: 8 }}>暂无元素引用</div>
+                    ) : (
+                      <table className="table" style={{ marginTop: 8 }}>
+                        <thead>
+                          <tr>
+                            <th style={{ width: 140 }}>元素类型</th>
+                            <th>元素名称</th>
+                            <th style={{ width: 120 }}>维度</th>
+                            <th style={{ width: 120 }}>等级</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {elementRefs.map((ref) => (
+                            <tr key={`${ref.kind}-${ref.id}`}>
+                              <td>{ref.kind}</td>
+                              <td>{ref.name}</td>
+                              <td>{ref.dimension || '—'}</td>
+                              <td>{ref.level || '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </details>
+
+                  <details style={{ marginTop: 12 }}>
+                    <summary className="sectionTitle" style={{ cursor: 'pointer' }}>规则引用明细（{ruleRefs.length}）</summary>
+                    {ruleRefsLoading ? (
+                      <div className="small muted" style={{ marginTop: 8 }}>加载中…</div>
+                    ) : ruleRefs.length === 0 ? (
+                      <div className="small muted" style={{ marginTop: 8 }}>暂无规则引用</div>
+                    ) : (
+                      <table className="table" style={{ marginTop: 8 }}>
+                        <thead>
+                          <tr>
+                            <th>规则ID</th>
+                            <th style={{ width: 120 }}>规则类型</th>
+                            <th style={{ width: 140 }}>状态</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {ruleRefs.map((rule) => (
+                            <tr key={rule.ruleId}>
+                              <td>{rule.ruleName || rule.ruleId}</td>
+                              <td>{rule.ruleType}</td>
+                              <td>{rule.ruleStatus || 'ACTIVE'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </details>
                 </>
               )}
             </div>
 
             <div className="drawer-footer">
-              <button onClick={() => setDrawerOpen(false)}>Cancel</button>
-              <button className="primary" onClick={drawerMode === 'create' ? saveCreate : saveDetail}>Save</button>
+              <button onClick={() => setDrawerOpen(false)}>取消</button>
+              <button className="primary" onClick={drawerMode === 'create' ? saveCreate : saveDetail}>保存</button>
             </div>
           </aside>
         </div>
