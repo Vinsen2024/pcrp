@@ -70,14 +70,17 @@ export function SensitiveEntitiesPage() {
 
   const tagNameMap = useMemo(() => new Map(tags.map((item) => [item.id, item.name])), [tags])
   const groupNameMap = useMemo(() => new Map(groups.map((item) => [item.id, item.name])), [groups])
-  const formatTagNames = (tagIds?: string[]) => {
+  const formatBindings = (tagIds?: string[], groupIds?: string[]) => {
     const tagNames = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
-    return tagNames.length ? tagNames.join(' / ') : '—'
-  }
-  const formatGroupNames = (groupIds?: string[]) => {
     const groupNames = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
-    return groupNames.length ? groupNames.join(' / ') : '—'
+    return {
+      tags: tagNames.length ? tagNames.join(' / ') : '—',
+      groups: groupNames.length ? groupNames.join(' / ') : '—',
+    }
   }
+
+  const formatTagNames = (tagIds?: string[]) => formatBindings(tagIds, []).tags
+  const formatGroupNames = (groupIds?: string[]) => formatBindings([], groupIds).groups
   const sortedItems = useMemo(
     () => [...items].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')),
     [items],
