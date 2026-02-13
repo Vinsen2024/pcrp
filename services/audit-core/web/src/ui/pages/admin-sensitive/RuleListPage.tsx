@@ -28,6 +28,40 @@ const TEXT_MATCH_MODE_OPTIONS = [
   { value: 'ORDERED_DISTANCE', label: '有序匹配+距离' },
 ] as const
 
+
+const RULE_TRACK_LABELS: Record<string, string> = {
+  ELEMENT_BASED: '元素规则',
+  AUTHORITATIVE_METADATA: '字段规则',
+}
+
+const RULE_TYPE_LABELS: Record<string, string> = {
+  TERM: '单词规则',
+  ENTITY: '主体规则',
+  THEME: '主题规则',
+  MATRIX: '组合规则',
+  LIST: '清单规则',
+}
+
+const LIST_TYPE_LABELS: Record<string, string> = {
+  BLACKLIST: '黑名单',
+  WHITELIST: '白名单',
+  BLOCKLIST: '拦截名单',
+  ALLOWLIST: '放行名单',
+}
+
+const MATCH_MODE_LABELS: Record<string, string> = {
+  WORD: '单词匹配',
+  PHRASE: '短语匹配',
+  UNORDERED_DISTANCE: '无序距离匹配',
+  ORDERED_DISTANCE: '有序距离匹配',
+  EXACT: '完全匹配',
+}
+
+function enumLabel(map: Record<string, string>, value?: string | null, fallback = '—') {
+  if (!value) return fallback
+  return map[value] || value
+}
+
 function statusTagStyle(status: string) {
   if (status === 'ACTIVE') return { background: '#dcfce7', color: '#166534' }
   if (status === 'READY') return { background: '#fef3c7', color: '#92400e' }
@@ -171,7 +205,7 @@ export function RuleListPage() {
     if (prefillCanonical) {
       setNewCanonical(prefillCanonical)
       setQ(prefillCanonical)
-      setMessage(`已为你预填创建 TERM 规则草稿：${prefillCanonical}`)
+      setMessage(`已为你预填创建单词规则草稿：${prefillCanonical}`)
     }
   }, [location.search])
 
@@ -219,7 +253,7 @@ export function RuleListPage() {
       setError('')
       setMessage('')
       if (newScope.length === 0) {
-        setError('请至少选择一个过滤范围（scope）')
+        setError('请至少选择一个过滤范围')
         return
       }
       if (!newSummary.trim()) {
@@ -271,7 +305,7 @@ export function RuleListPage() {
         }
       } else {
         if (!newMatchKey.trim()) {
-          setError('字段规则请填写匹配值')
+          setError('字段匹配规则请填写匹配值')
           return
         }
         await createRule({
@@ -311,11 +345,11 @@ export function RuleListPage() {
       setMessage('')
       if (action === 'ready') {
         await markRuleReady(rule.ruleId)
-        setMessage(`已将 ${rule.ruleId} 设为待发布（READY）。`)
+        setMessage(`已将 ${rule.ruleId} 设为待发布。`)
       }
       if (action === 'disable') {
         await disableRule(rule.ruleId)
-        setMessage(`已停用 ${rule.ruleId}（DISABLED，需发布规则集后才会从线上移除）。`)
+        setMessage(`已停用 ${rule.ruleId}（需发布规则包后才会从线上移除）。`)
       }
       if (action === 'deleteDraft') {
         await deleteRule(rule.ruleId)
@@ -359,7 +393,7 @@ export function RuleListPage() {
       <div className="pageHeader">
         <div>
           <div className="title">过滤规则管理</div>
-          <div className="small">Active Bundle：{activeExecutionHash || '未发布'} {activeEffectiveAt ? `· 生效于 ${activeEffectiveAt}` : ''}</div>
+          <div className="small">当前生效规则包：{activeExecutionHash ? `版本 ${activeExecutionHash.slice(0, 8)}` : '未发布'} {activeEffectiveAt ? `· 生效于 ${activeEffectiveAt}` : ''}</div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button onClick={load}>刷新</button>
@@ -419,8 +453,8 @@ export function RuleListPage() {
           {createStep === 1 && (
             <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
               <select value={newRuleKind} onChange={(e) => setNewRuleKind(e.target.value as 'TEXT' | 'FIELD')}>
-                <option value="TEXT">文本规则</option>
-                <option value="FIELD">字段规则</option>
+                <option value="TEXT">元素匹配规则</option>
+                <option value="FIELD">字段匹配规则</option>
               </select>
               <button className="primary" onClick={() => setCreateStep(2)}>下一步</button>
             </div>
@@ -428,7 +462,7 @@ export function RuleListPage() {
           {createStep === 2 && (
             <div style={{ marginTop: 10 }}>
               <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                <input placeholder="ruleId（可选）" value={newRuleId} onChange={(e) => setNewRuleId(e.target.value)} style={{ minWidth: 220 }} />
+                <input placeholder="规则ID（可选）" value={newRuleId} onChange={(e) => setNewRuleId(e.target.value)} style={{ minWidth: 220 }} />
                 <input placeholder="规则名（必填）" value={newSummary} onChange={(e) => setNewSummary(e.target.value)} style={{ minWidth: 280 }} />
               </div>
               <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
@@ -508,13 +542,13 @@ export function RuleListPage() {
               {newRuleKind === 'FIELD' && (
                 <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
                   <select value={newListType} onChange={(e) => setNewListType(e.target.value as 'BLOCKLIST' | 'ALLOWLIST')}>
-                    {CREATE_LIST_TYPE_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+                    {CREATE_LIST_TYPE_OPTIONS.map((value) => <option key={value} value={value}>{enumLabel(LIST_TYPE_LABELS, value)}</option>)}
                   </select>
                   <input placeholder="字段值（完全匹配）" value={newMatchKey} onChange={(e) => setNewMatchKey(e.target.value)} style={{ minWidth: 260 }} />
                 </div>
               )}
               <div style={{ marginTop: 8 }}>
-                <div className="small muted" style={{ marginBottom: 6 }}>过滤范围（scope，至少一项）</div>
+                <div className="small muted" style={{ marginBottom: 6 }}>过滤范围（至少一项）</div>
                 <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
                   {RULE_SCOPE_FIELD_OPTIONS.map((item) => (
                     <label key={item.key} className="small" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -538,25 +572,25 @@ export function RuleListPage() {
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <select value={ruleTrack} onChange={(e) => setRuleTrack(e.target.value)}>
             {RULE_TRACK_OPTIONS.map((value) => (
-              <option key={value || 'ALL'} value={value}>{value || '全部轨道'}</option>
+              <option key={value || 'ALL'} value={value}>{value ? enumLabel(RULE_TRACK_LABELS, value) : '全部轨道'}</option>
             ))}
           </select>
 
           <select value={ruleType} onChange={(e) => setRuleType(e.target.value)}>
             {RULE_TYPE_OPTIONS.map((value) => (
-              <option key={value || 'ALL'} value={value}>{value || '全部类型'}</option>
+              <option key={value || 'ALL'} value={value}>{value ? enumLabel(RULE_TYPE_LABELS, value) : '全部类型'}</option>
             ))}
           </select>
 
           {showListType && (
             <select value={listType} onChange={(e) => setListType(e.target.value)}>
               {LIST_TYPE_OPTIONS.map((value) => (
-                <option key={value || 'ALL'} value={value}>{value || '全部清单类型'}</option>
+                <option key={value || 'ALL'} value={value}>{value ? enumLabel(LIST_TYPE_LABELS, value) : '全部清单类型'}</option>
               ))}
             </select>
           )}
 
-          <input placeholder="搜索 ruleId / summary" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 260 }} />
+          <input placeholder="搜索规则ID / 规则名称" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 260 }} />
 
           <button className="primary" onClick={load}>筛选</button>
           <button onClick={() => { setRuleTrack(''); setRuleType(''); setListType(''); setQ('') }}>重置</button>
@@ -575,9 +609,9 @@ export function RuleListPage() {
                 <th>规则名</th>
                 <th>规则类型</th>
                 <th>匹配方式</th>
-                <th>元素(数量)</th>
+                <th>命中对象数</th>
                 <th>状态</th>
-                <th>创建信息</th>
+                <th>维护信息</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -600,10 +634,10 @@ export function RuleListPage() {
                       <div className="small muted">{item.summary}</div>
                     </td>
                     <td>
-                      <div><span className="tag" style={{ marginRight: 6 }}>{item.ruleType}</span></div>
-                      <div className="small muted">{item.ruleTrack}</div>
+                      <div><span className="tag" style={{ marginRight: 6 }}>{enumLabel(RULE_TYPE_LABELS, item.ruleType)}</span></div>
+                      <div className="small muted">{enumLabel(RULE_TRACK_LABELS, item.ruleTrack)}</div>
                     </td>
-                    <td>{item.matchMode || '—'}</td>
+                    <td>{enumLabel(MATCH_MODE_LABELS, item.matchMode)}</td>
                     <td>{item.elementCount == null ? '—' : item.elementCount}</td>
                     <td>
                       <div className="small">
@@ -620,7 +654,7 @@ export function RuleListPage() {
                     </td>
                     <td>
                       <div className="small">创建时间：{item.createdAt || '—'}</div>
-                      <div className="small muted">创建人：{item.createdByName || (item.createdBy == null ? '—' : `user#${item.createdBy}`)}</div>
+                      <div className="small muted">创建人：{item.createdByName || (item.createdBy == null ? '—' : `用户#${item.createdBy}`)}</div>
                     </td>
                     <td>
                       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -629,7 +663,7 @@ export function RuleListPage() {
                         </button>
 
                         {canEdit(item) && <button className="ghostButton" onClick={() => handleAction('ready', item)}>去发布</button>}
-                        <button className="ghostButton" onClick={async () => { const coverage = await getRuleCoverage(item.ruleId, 10); window.alert(`覆盖数: ${coverage.coveredCount}\n样例: ${JSON.stringify((coverage.sampleElements || []).slice(0, 3))}`) }}>覆盖分析</button>
+                        <button className="ghostButton" onClick={async () => { const coverage = await getRuleCoverage(item.ruleId, 10); window.alert(`覆盖数量：${coverage.coveredCount}\n样例（最多3条）：${JSON.stringify((coverage.sampleElements || []).slice(0, 3))}`) }}>覆盖分析</button>
                         {activeTab === 'pending' && (
                           <button
                             className="ghostButton"
