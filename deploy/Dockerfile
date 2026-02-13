@@ -6,18 +6,20 @@ RUN apt-get update -y \
  && apt-get install -y --no-install-recommends openssl ca-certificates curl \
  && rm -rf /var/lib/apt/lists/*
 
-RUN npm config set registry https://registry.npmmirror.com \
+ARG NPM_REGISTRY=https://registry.npmjs.org
+RUN npm config set registry ${NPM_REGISTRY} \
  && npm config set fetch-retries 5 \
  && npm config set fetch-retry-mintimeout 20000 \
  && npm config set fetch-retry-maxtimeout 120000
 
 # install deps (web + server)
+COPY package*.json ./
 COPY services/audit-core/web/package*.json services/audit-core/web/
 COPY services/audit-core/server/package*.json services/audit-core/server/
 COPY services/audit-core/server/prisma services/audit-core/server/prisma
 
-RUN npm --prefix services/audit-core/web install --legacy-peer-deps
-RUN npm --prefix services/audit-core/server install --legacy-peer-deps --ignore-scripts
+RUN npm --prefix services/audit-core/web ci --legacy-peer-deps --no-audit --no-fund
+RUN npm --prefix services/audit-core/server ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
 
 # copy sources
 COPY services/audit-core/web services/audit-core/web
@@ -57,13 +59,14 @@ RUN apt-get update -y \
 WORKDIR /app/services/audit-core/server
 
 # prod deps
+ARG NPM_REGISTRY=https://registry.npmjs.org
 COPY --from=builder /app/services/audit-core/server/package*.json ./
 COPY --from=builder /app/services/audit-core/server/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/services/audit-core/server/prisma ./prisma
 RUN sed -i 's/\r$//' ./prisma/init-db.sh && chmod +x ./prisma/init-db.sh
 
 ENV npm_config_ignore_scripts=true
-RUN npm config set registry https://registry.npmmirror.com \
+RUN npm config set registry ${NPM_REGISTRY} \
  && npm install --omit=dev --legacy-peer-deps --no-audit --no-fund
 
 # prisma engines
