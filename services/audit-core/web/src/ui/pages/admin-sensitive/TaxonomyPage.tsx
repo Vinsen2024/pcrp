@@ -101,8 +101,12 @@ export function TaxonomyPage() {
   const [allEntities, setAllEntities] = useState<SensitiveEntityItem[]>([])
   const [allThemes, setAllThemes] = useState<SensitiveThemeItem[]>([])
   const [allCooccurrence, setAllCooccurrence] = useState<SensitiveLibraryCooccurrenceItem[]>([])
+  const [allTags, setAllTags] = useState<TaxItem[]>([])
+  const [allGroups, setAllGroups] = useState<TaxItem[]>([])
   const [elementSearch, setElementSearch] = useState('')
   const [selectedAdds, setSelectedAdds] = useState<string[]>([])
+  const [selectedTagSeeds, setSelectedTagSeeds] = useState<string[]>([])
+  const [selectedGroupSeeds, setSelectedGroupSeeds] = useState<string[]>([])
   const [memberSaving, setMemberSaving] = useState(false)
 
   async function load() {
@@ -154,32 +158,66 @@ export function TaxonomyPage() {
     setElementRefs([])
     setRuleRefs([])
     setSelectedAdds([])
+    setSelectedTagSeeds([])
+    setSelectedGroupSeeds([])
     setElementSearch('')
     setError('')
+    void loadElementSources()
+    void loadTaxonomyOptions()
+  }
+
+  async function loadTaxonomyOptions() {
+    try {
+      const [tagsResp, groupsResp] = await Promise.all([
+        apiGet<{ items: TaxItem[] }>(`/api/admin/sensitive/taxonomy/tags?pageSize=500`),
+        apiGet<{ items: TaxItem[] }>(`/api/admin/sensitive/taxonomy/groups?pageSize=500`),
+      ])
+      setAllTags(tagsResp.items || [])
+      setAllGroups(groupsResp.items || [])
+    } catch {
+      setAllTags([])
+      setAllGroups([])
+    }
+  }
+
+  async function loadElementSources() {
+    try {
+      const [termsResp, entitiesAResp, entitiesBResp, themesResp, coResp] = await Promise.all([
+        apiGet<{ items: SensitiveLibraryTermItem[] }>(`/api/admin/sensitive/terms?page=1&pageSize=500`),
+        apiGet<{ items: SensitiveEntityItem[] }>(`/api/admin/sensitive/entities?type=CONTRIBUTOR&page=1&pageSize=500`),
+        apiGet<{ items: SensitiveEntityItem[] }>(`/api/admin/sensitive/entities?type=PUBLISHER&page=1&pageSize=500`),
+        apiGet<{ items: SensitiveThemeItem[] }>(`/api/admin/sensitive/themes?page=1&pageSize=500`),
+        apiGet<{ items: SensitiveLibraryCooccurrenceItem[] }>(`/api/admin/sensitive/cooccurrence?page=1&pageSize=500`),
+      ])
+      const nextTerms = termsResp.items || []
+      const nextEntities = [...(entitiesAResp.items || []), ...(entitiesBResp.items || [])]
+      const nextThemes = themesResp.items || []
+      const nextCooccurrence = coResp.items || []
+      setAllTerms(nextTerms)
+      setAllEntities(nextEntities)
+      setAllThemes(nextThemes)
+      setAllCooccurrence(nextCooccurrence)
+      return { terms: nextTerms, entities: nextEntities, themes: nextThemes, cooccurrence: nextCooccurrence }
+    } catch {
+      setAllTerms([])
+      setAllEntities([])
+      setAllThemes([])
+      setAllCooccurrence([])
+      return { terms: [], entities: [], themes: [], cooccurrence: [] }
+    }
   }
 
   async function loadElementRefs(item: TaxItem) {
     setElementsLoading(true)
     try {
-      const [termsResp, entitiesAResp, entitiesBResp, themesResp, coResp] = await Promise.all([
-        apiGet<{ items: SensitiveLibraryTermItem[] }>(`/api/admin/sensitive/terms?page=1&pageSize=500`),
-        apiGet<{ items: SensitiveEntityItem[] }>(`/api/admin/sensitive/entities?type=CONTRIBUTOR`),
-        apiGet<{ items: SensitiveEntityItem[] }>(`/api/admin/sensitive/entities?type=PUBLISHER`),
-        apiGet<{ items: SensitiveThemeItem[] }>(`/api/admin/sensitive/themes`),
-        apiGet<{ items: SensitiveLibraryCooccurrenceItem[] }>(`/api/admin/sensitive/cooccurrence?page=1&pageSize=500`),
-      ])
-      const entities = [...(entitiesAResp.items || []), ...(entitiesBResp.items || [])]
-      setAllTerms(termsResp.items || [])
-      setAllEntities(entities)
-      setAllThemes(themesResp.items || [])
-      setAllCooccurrence(coResp.items || [])
+      const source = await loadElementSources()
 
       const matches = (ids?: string[]) => Array.isArray(ids) && ids.map(String).includes(String(item.id))
       const refs: ElementReference[] = [
-        ...(termsResp.items || []).filter((it) => (tab === 'tags' ? matches(it.tagIds) : matches(it.groupIds))).map((it) => ({ kind: 'TERM' as const, id: it.id, name: it.term, dimension: it.dimension, level: it.level, tagIds: it.tagIds, groupIds: it.groupIds })),
-        ...entities.filter((it) => (tab === 'tags' ? matches(it.tagIds) : matches(it.groupIds))).map((it) => ({ kind: 'ENTITY' as const, id: it.id, name: it.name, dimension: it.dimension, level: it.level, tagIds: it.tagIds, groupIds: it.groupIds })),
-        ...(themesResp.items || []).filter((it) => (tab === 'tags' ? matches(it.tagIds) : matches(it.groupIds))).map((it) => ({ kind: 'THEME' as const, id: it.id, name: it.name, dimension: it.dimension, level: it.level, tagIds: it.tagIds, groupIds: it.groupIds })),
-        ...(coResp.items || []).filter((it) => (tab === 'tags' ? matches(it.tagIds) : matches(it.groupIds))).map((it) => ({ kind: 'COOCCURRENCE' as const, id: it.id, name: `${it.anchor} + ${(it.companions || []).join(' / ')}`, level: it.level, tagIds: it.tagIds, groupIds: it.groupIds })),
+        ...source.terms.filter((it) => (tab === 'tags' ? matches(it.tagIds) : matches(it.groupIds))).map((it) => ({ kind: 'TERM' as const, id: it.id, name: it.term, dimension: it.dimension, level: it.level, tagIds: it.tagIds, groupIds: it.groupIds })),
+        ...source.entities.filter((it) => (tab === 'tags' ? matches(it.tagIds) : matches(it.groupIds))).map((it) => ({ kind: 'ENTITY' as const, id: it.id, name: it.name, dimension: it.dimension, level: it.level, tagIds: it.tagIds, groupIds: it.groupIds })),
+        ...source.themes.filter((it) => (tab === 'tags' ? matches(it.tagIds) : matches(it.groupIds))).map((it) => ({ kind: 'THEME' as const, id: it.id, name: it.name, dimension: it.dimension, level: it.level, tagIds: it.tagIds, groupIds: it.groupIds })),
+        ...source.cooccurrence.filter((it) => (tab === 'tags' ? matches(it.tagIds) : matches(it.groupIds))).map((it) => ({ kind: 'COOCCURRENCE' as const, id: it.id, name: `${it.anchor} + ${(it.companions || []).join(' / ')}`, level: it.level, tagIds: it.tagIds, groupIds: it.groupIds })),
       ]
       setElementRefs(refs)
     } catch {
@@ -234,17 +272,50 @@ export function TaxonomyPage() {
     setError('')
     setMessage('')
     try {
+      let createdId: string | null = null
       if (tab === 'tags') {
-        await apiPost('/api/admin/sensitive/taxonomy/tags', {
+        const created = await apiPost<TaxItem>('/api/admin/sensitive/taxonomy/tags', {
           name: name.trim(),
           category: category.trim() || null,
           description: description.trim() || null,
         })
+        createdId = created?.id ? String(created.id) : null
       } else {
-        await apiPost('/api/admin/sensitive/taxonomy/groups', {
+        const created = await apiPost<TaxItem>('/api/admin/sensitive/taxonomy/groups', {
           name: name.trim(),
           description: description.trim() || null,
         })
+        createdId = created?.id ? String(created.id) : null
+      }
+
+      if (tab === 'groups') {
+        const targetGroupId = createdId || ''
+        const selectedKeys = new Set(selectedAdds)
+        const selectedTagIds = new Set(selectedTagSeeds)
+        const selectedGroupIds = new Set(selectedGroupSeeds)
+
+        const collect = (kind: ElementReference['kind'], id: number) => selectedKeys.add(`${kind}:${id}`)
+        allTerms.forEach((it) => {
+          if ((it.tagIds || []).some((id) => selectedTagIds.has(String(id))) || (it.groupIds || []).some((id) => selectedGroupIds.has(String(id)))) collect('TERM', it.id)
+        })
+        allEntities.forEach((it) => {
+          if ((it.tagIds || []).some((id) => selectedTagIds.has(String(id))) || (it.groupIds || []).some((id) => selectedGroupIds.has(String(id)))) collect('ENTITY', it.id)
+        })
+        allThemes.forEach((it) => {
+          if ((it.tagIds || []).some((id) => selectedTagIds.has(String(id))) || (it.groupIds || []).some((id) => selectedGroupIds.has(String(id)))) collect('THEME', it.id)
+        })
+        allCooccurrence.forEach((it) => {
+          if ((it.tagIds || []).some((id) => selectedTagIds.has(String(id))) || (it.groupIds || []).some((id) => selectedGroupIds.has(String(id)))) collect('COOCCURRENCE', it.id)
+        })
+
+        if (targetGroupId && selectedKeys.size > 0) {
+          for (const key of selectedKeys) {
+            const [kind, rawId] = key.split(':')
+            const id = Number(rawId)
+            const currentGroupIds = getElementCurrentGroupIds(kind as ElementReference['kind'], id)
+            await saveElementBinding(kind as ElementReference['kind'], id, [...currentGroupIds, targetGroupId])
+          }
+        }
       }
       setDrawerOpen(false)
       setMessage('创建成功')
@@ -366,8 +437,7 @@ export function TaxonomyPage() {
       for (const key of selectedAdds) {
         const [kind, rawId] = key.split(':')
         const id = Number(rawId)
-        const current = elementRefs.find((it) => it.kind === kind && it.id === id)
-        const currentGroupIds = Array.isArray(current?.groupIds) ? current?.groupIds : []
+        const currentGroupIds = getElementCurrentGroupIds(kind as ElementReference['kind'], id)
         await saveElementBinding(kind as ElementReference['kind'], id, [...currentGroupIds, selected.id])
       }
       setSelectedAdds([])
@@ -385,7 +455,7 @@ export function TaxonomyPage() {
     setMemberSaving(true)
     setError('')
     try {
-      const next = (ref.groupIds || []).filter((id) => String(id) !== String(selected.id))
+      const next = getElementCurrentGroupIds(ref.kind, ref.id).filter((id) => String(id) !== String(selected.id))
       await saveElementBinding(ref.kind, ref.id, next)
       await openDetail(selected)
       setMessage('已移出集合')
@@ -397,6 +467,13 @@ export function TaxonomyPage() {
   }
 
   const rows = useMemo(() => items || [], [items])
+
+  function getElementCurrentGroupIds(kind: ElementReference['kind'], id: number): string[] {
+    if (kind === 'TERM') return (allTerms.find((it) => it.id === id)?.groupIds || []).map(String)
+    if (kind === 'ENTITY') return (allEntities.find((it) => it.id === id)?.groupIds || []).map(String)
+    if (kind === 'THEME') return (allThemes.find((it) => it.id === id)?.groupIds || []).map(String)
+    return (allCooccurrence.find((it) => it.id === id)?.groupIds || []).map(String)
+  }
 
   const addCandidates = useMemo(() => {
     if (tab !== 'groups' || !selected) return [] as ElementReference[]
@@ -628,6 +705,54 @@ export function TaxonomyPage() {
                     )}
                   </details>
                 </>
+              )}
+
+              {drawerMode === 'create' && tab === 'groups' && (
+                <details style={{ marginTop: 12 }} open>
+                  <summary className="sectionTitle" style={{ cursor: 'pointer' }}>创建时批量添加（元素 / 标签 / 集合）</summary>
+                  <div className="small muted" style={{ marginTop: 6 }}>保存后会把命中的元素自动加入新集合。</div>
+                  <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                    <input value={elementSearch} onChange={(e) => setElementSearch(e.target.value)} placeholder="输入名称/ID检索元素、标签、集合" style={{ minWidth: 300 }} />
+                  </div>
+                  <div style={{ marginTop: 8 }}>
+                    <div className="small" style={{ marginBottom: 6 }}>元素（{selectedAdds.length}）</div>
+                    <div style={{ maxHeight: 140, overflow: 'auto', border: '1px solid #dfe1e6', borderRadius: 8, padding: 8 }}>
+                      {addCandidates.map((it) => {
+                        const key = `${it.kind}:${it.id}`
+                        return (
+                          <label key={key} className="row" style={{ gap: 8, marginBottom: 6 }}>
+                            <input type="checkbox" checked={selectedAdds.includes(key)} onChange={(e) => setSelectedAdds((prev) => e.target.checked ? [...prev, key] : prev.filter((x) => x !== key))} />
+                            <span className="small">[{it.kind}] {it.name} (#{it.id})</span>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  <div className="row" style={{ marginTop: 10, gap: 16, alignItems: 'flex-start' }}>
+                    <div style={{ flex: 1 }}>
+                      <div className="small" style={{ marginBottom: 6 }}>标签（{selectedTagSeeds.length}）</div>
+                      <div style={{ maxHeight: 120, overflow: 'auto', border: '1px solid #dfe1e6', borderRadius: 8, padding: 8 }}>
+                        {allTags.filter((it) => !elementSearch.trim() || it.name.toLowerCase().includes(elementSearch.trim().toLowerCase())).slice(0, 80).map((it) => (
+                          <label key={it.id} className="row" style={{ gap: 8, marginBottom: 6 }}>
+                            <input type="checkbox" checked={selectedTagSeeds.includes(String(it.id))} onChange={(e) => setSelectedTagSeeds((prev) => e.target.checked ? [...prev, String(it.id)] : prev.filter((x) => x !== String(it.id)))} />
+                            <span className="small">{it.name}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div className="small" style={{ marginBottom: 6 }}>集合（{selectedGroupSeeds.length}）</div>
+                      <div style={{ maxHeight: 120, overflow: 'auto', border: '1px solid #dfe1e6', borderRadius: 8, padding: 8 }}>
+                        {allGroups.filter((it) => !elementSearch.trim() || it.name.toLowerCase().includes(elementSearch.trim().toLowerCase())).slice(0, 80).map((it) => (
+                          <label key={it.id} className="row" style={{ gap: 8, marginBottom: 6 }}>
+                            <input type="checkbox" checked={selectedGroupSeeds.includes(String(it.id))} onChange={(e) => setSelectedGroupSeeds((prev) => e.target.checked ? [...prev, String(it.id)] : prev.filter((x) => x !== String(it.id)))} />
+                            <span className="small">{it.name}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </details>
               )}
             </div>
 
