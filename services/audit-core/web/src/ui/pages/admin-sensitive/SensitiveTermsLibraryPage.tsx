@@ -348,6 +348,7 @@ function TermsPanel() {
                   <div className="small muted">aliases: {Array.isArray((item as any).aliases) && (item as any).aliases.length > 0 ? (item as any).aliases.slice(0, 3).join(' / ') : '—'}</div>
                   <div className="small muted">variants: {Array.isArray((item as any).variants) && (item as any).variants.length > 0 ? (item as any).variants.slice(0, 3).join(' / ') : '—'}</div>
                   <div className="small muted">synonyms: {Array.isArray((item as any).synonyms) && (item as any).synonyms.length > 0 ? (item as any).synonyms.slice(0, 3).join(' / ') : '—'}</div>
+                  <div className="small muted">{formatBindings((item as any).tagIds, (item as any).groupIds)}</div>
                 </td>
                 <td>{getLanguageLabel(item.language)}</td>
                 <td>{item.dimension || '-'}</td>
