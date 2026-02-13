@@ -71,9 +71,9 @@ RUN npm config set registry ${NPM_REGISTRY} \
  && npm install --omit=dev --legacy-peer-deps --no-audit --no-fund
 
 # prisma engines
-COPY --from=builder /app/services/audit-core/server/node_modules/.prisma ./node_modules/.prisma
-COPY --from=builder /app/services/audit-core/server/node_modules/@prisma ./node_modules/@prisma
-COPY --from=builder /app/services/audit-core/server/node_modules/prisma ./node_modules/prisma
+COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
+COPY --from=builder /app/node_modules/prisma ./node_modules/prisma
 RUN mkdir -p ./node_modules/.bin \
  && ln -sf ../prisma/build/index.js ./node_modules/.bin/prisma
 
