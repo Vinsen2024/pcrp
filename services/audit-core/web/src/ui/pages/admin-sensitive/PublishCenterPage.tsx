@@ -89,7 +89,7 @@ export function PublishCenterPage() {
       <div className="pageHeader">
         <div>
           <div className="title">统一规则包发布中心</div>
-          <div className="small">Deprecated：元素快照发布 + rulesetHash 双链路。现在仅发布 RuleBundle（唯一运行配置）。</div>
+          <div className="small">统一 RuleBundle 主链路：发布、影响摘要、历史回滚。</div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -109,15 +109,13 @@ export function PublishCenterPage() {
         <div className="sectionTitle">当前生效 RuleBundle</div>
         <div className="grid2" style={{ marginTop: 10 }}>
           <div>
-            <div className="small">Bundle</div>
+            <div className="small">Active Bundle</div>
             <div style={{ fontWeight: 700 }}>{activeBundle ? `v${activeBundle.version}` : '未发布'}</div>
-            <div className="small muted">bundleId: {activeBundle?.id || '—'}</div>
             <div className="small muted">publishedAt: {formatTime(activeBundle?.publishedAt || null)}</div>
           </div>
           <div>
-            <div className="small">Fingerprint</div>
-            <div style={{ fontWeight: 700, wordBreak: 'break-all' }}>{activeBundle?.fingerprint || '—'}</div>
-            <div className="small muted">counts: {activeBundle?.counts ? JSON.stringify(activeBundle.counts) : '—'}</div>
+            <div className="small">规则计数</div>
+            <div style={{ fontWeight: 700 }}>{activeBundle?.counts ? JSON.stringify(activeBundle.counts) : '—'}</div>
           </div>
         </div>
         <div style={{ marginTop: 10 }}>
@@ -129,7 +127,7 @@ export function PublishCenterPage() {
 
       {lastPublishReport && (
         <div className="card" style={{ borderColor: '#bfdbfe', background: '#eff6ff' }}>
-          <div className="sectionTitle">最近一次发布报告</div>
+          <div className="sectionTitle">待发布差异（Impact 摘要）</div>
           <div className="small" style={{ marginTop: 8 }}>includedCounts: {JSON.stringify(lastPublishReport.publishReport?.includedCounts || {})}</div>
           <div className="small" style={{ marginTop: 4 }}>validation.missingRefs: {JSON.stringify(lastPublishReport.publishReport?.validation?.missingRefs || [])}</div>
           <div className="small" style={{ marginTop: 4 }}>validation.invalidRules: {JSON.stringify(lastPublishReport.publishReport?.validation?.invalidRules || [])}</div>
@@ -146,14 +144,13 @@ export function PublishCenterPage() {
       )}
 
       <div className="card">
-        <div className="sectionTitle">历史 RuleBundle（可回滚）</div>
+        <div className="sectionTitle">历史版本（可回滚）</div>
         <table style={{ marginTop: 10 }}>
           <thead>
             <tr>
               <th>Version</th>
               <th>Bundle ID</th>
-              <th>Fingerprint</th>
-              <th>发布时间</th>
+                            <th>发布时间</th>
               <th>操作</th>
             </tr>
           </thead>
@@ -162,8 +159,7 @@ export function PublishCenterPage() {
               <tr key={item.id}>
                 <td>v{item.version}</td>
                 <td>{item.id}</td>
-                <td style={{ maxWidth: 260, wordBreak: 'break-all' }}>{item.fingerprint}</td>
-                <td>{formatTime(item.publishedAt)}</td>
+                                <td>{formatTime(item.publishedAt)}</td>
                 <td>
                   <button onClick={() => handleActivate(item)}>设为 active</button>
                 </td>
@@ -171,7 +167,7 @@ export function PublishCenterPage() {
             ))}
             {inactiveHistory.length === 0 && (
               <tr>
-                <td colSpan={5} className="small muted">暂无可回滚历史。</td>
+                <td colSpan={4} className="small muted">暂无可回滚历史。</td>
               </tr>
             )}
           </tbody>
