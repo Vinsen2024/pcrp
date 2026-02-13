@@ -666,13 +666,18 @@ export function RuleListPage() {
                         <button
                           className="ghostButton"
                           onClick={async () => {
+                            if (!item.isInActiveRuleset) {
+                              window.alert('该规则当前不在生效版本中，暂时无法做覆盖分析。\n请先发布该规则（或切换生效版本）后再试。')
+                              return
+                            }
                             try {
                               const coverage = await getRuleCoverage(item.ruleId, 10)
                               window.alert(`覆盖数量：${coverage.coveredCount}\n样例（最多3条）：${JSON.stringify((coverage.sampleElements || []).slice(0, 3))}`)
                             } catch (err: any) {
                               const rawMessage = String(err?.message || '')
-                              if (rawMessage.toLowerCase().includes('rule not found in active bundle')) {
-                                window.alert(`当前生效规则包中未包含该规则，暂时无法做覆盖分析。\n请先将该规则发布（或切换到包含该规则的生效版本）后再试。`)
+                              const lower = rawMessage.toLowerCase()
+                              if ((lower.includes('not found') && lower.includes('active') && (lower.includes('bundle') || lower.includes('ruleset'))) || lower.includes('rule not found in active bundle')) {
+                                window.alert('当前生效规则包中未包含该规则，暂时无法做覆盖分析。\n请先将该规则发布（或切换到包含该规则的生效版本）后再试。')
                                 return
                               }
                               window.alert(`覆盖分析失败：${rawMessage || '请稍后重试'}`)
