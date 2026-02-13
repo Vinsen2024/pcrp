@@ -4,6 +4,8 @@ import type { SensitiveEntityItem, SensitiveEntityType, SensitiveLevel, Sensitiv
 import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
 import { ElementCapabilityBanner } from './ElementCapabilityBanner'
 import { ElementRuleReferencesCard } from './ElementRuleReferencesCard'
+import { useTaxonomyOptions } from '../../components/admin-sensitive/useTaxonomyOptions'
+import { TaxonomyBindingsEditor } from '../../components/admin-sensitive/TaxonomyBindingsEditor'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 const ENTITY_TABS: Array<{ key: SensitiveEntityType; label: string }> = [
@@ -21,6 +23,8 @@ type EntityFormState = {
   reasonCode: string
   level: SensitiveLevel
   enabled: boolean
+  tagIds: string[]
+  groupIds: string[]
 }
 
 function joinAliases(aliases: string[]) {
@@ -43,6 +47,8 @@ function buildEmptyForm(type: SensitiveEntityType): EntityFormState {
     reasonCode: '',
     level: 'MEDIUM',
     enabled: true,
+    tagIds: [],
+    groupIds: [],
   }
 }
 
@@ -56,12 +62,22 @@ export function SensitiveEntitiesPage() {
   const [publishedFilter, setPublishedFilter] = useState('')
   const [query, setQuery] = useState('')
   const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
-  const [activeLoading, setActiveLoading] = useState(false)
 
   const [form, setForm] = useState<EntityFormState>(() => buildEmptyForm('CONTRIBUTOR'))
   const [editingId, setEditingId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
+  const { tags, groups } = useTaxonomyOptions()
 
+  const tagNameMap = useMemo(() => new Map(tags.map((item) => [item.id, item.name])), [tags])
+  const groupNameMap = useMemo(() => new Map(groups.map((item) => [item.id, item.name])), [groups])
+  const formatTagNames = (tagIds?: string[]) => {
+    const tagNames = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
+    return tagNames.length ? tagNames.join(' / ') : '—'
+  }
+  const formatGroupNames = (groupIds?: string[]) => {
+    const groupNames = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
+    return groupNames.length ? groupNames.join(' / ') : '—'
+  }
   const sortedItems = useMemo(
     () => [...items].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')),
     [items],
@@ -102,18 +118,14 @@ export function SensitiveEntitiesPage() {
   }, [activeType, enabledFilter, publishedFilter])
 
   useEffect(() => {
-    const loadActive = async () => {
-      setActiveLoading(true)
+    ;(async () => {
       try {
         const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active')
         setActiveRelease(resp.item)
       } catch {
         setActiveRelease(null)
-      } finally {
-        setActiveLoading(false)
       }
-    }
-    loadActive()
+    })()
   }, [])
 
   function resetForm(type: SensitiveEntityType = activeType) {
@@ -138,6 +150,8 @@ export function SensitiveEntitiesPage() {
       reasonCode: item.reasonCode || '',
       level: item.level,
       enabled: item.enabled,
+      tagIds: Array.isArray((item as any).tagIds) ? (item as any).tagIds : [],
+      groupIds: Array.isArray((item as any).groupIds) ? (item as any).groupIds : [],
     })
     setOk('')
     setErr('')
@@ -161,6 +175,8 @@ export function SensitiveEntitiesPage() {
       reasonCode: form.reasonCode || null,
       level: form.level,
       enabled: form.enabled,
+      tagIds: form.tagIds,
+      groupIds: form.groupIds,
     }
     setSaving(true)
     setErr('')
@@ -210,17 +226,6 @@ export function SensitiveEntitiesPage() {
 
       {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
       {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
-
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="sectionTitle">当前元素快照版本</div>
-        <div className="small" style={{ marginTop: 6 }}>
-          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未入快照'}`}
-        </div>
-        <div className="small muted" style={{ marginTop: 4 }}>
-          变更仅更新草稿，需在版本快照切换后被机审读取。
-        </div>
-      </div>
-
       <ElementRuleReferencesCard elementId={editingId ? `ENTITY:${editingId}` : null} />
 
       <div className="card" style={{ marginBottom: 12 }}>
@@ -299,6 +304,14 @@ export function SensitiveEntitiesPage() {
             <input type="checkbox" checked={form.enabled} onChange={(e) => setForm((prev) => ({ ...prev, enabled: e.target.checked }))} />
             启用
           </label>
+          <TaxonomyBindingsEditor
+            tagIds={form.tagIds}
+            groupIds={form.groupIds}
+            tags={tags}
+            groups={groups}
+            onChangeTagIds={(tagIds) => setForm((prev) => ({ ...prev, tagIds }))}
+            onChangeGroupIds={(groupIds) => setForm((prev) => ({ ...prev, groupIds }))}
+          />
         </div>
         <label style={{ display: 'block', marginTop: 10 }}>
           <div className="small muted">别名（每行一个 alias）</div>
@@ -331,6 +344,8 @@ export function SensitiveEntitiesPage() {
                 <th style={{ width: 120 }}>敏感等级</th>
                 <th style={{ width: 120 }}>已入快照</th>
                 <th style={{ width: 120 }}>启用状态</th>
+                <th style={{ width: 180 }}>标签</th>
+                <th style={{ width: 180 }}>集合</th>
                 <th style={{ width: 180 }}>操作</th>
               </tr>
             </thead>
@@ -350,6 +365,8 @@ export function SensitiveEntitiesPage() {
                   <td><span className={`badge level-${item.level.toLowerCase()}`}>{item.level}</span></td>
                   <td><span className="badge">{activeEntityIds.has(item.id) ? '已入快照' : '-'}</span></td>
                   <td>{item.enabled ? '启用' : '停用'}</td>
+                  <td><span className="small">{formatTagNames((item as any).tagIds)}</span></td>
+                  <td><span className="small">{formatGroupNames((item as any).groupIds)}</span></td>
                   <td>
                     <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                       <button onClick={() => startEdit(item)}>编辑</button>
