@@ -318,6 +318,7 @@ export function SensitiveCooccurrencePage() {
                 <td>
                   <div style={{ fontWeight: 800 }}>{item.anchor}</div>
                   <div className="small">anchor</div>
+                    <div className="small muted">{formatBindings((item as any).tagIds, (item as any).groupIds)}</div>
                 </td>
                 <td>
                   <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
