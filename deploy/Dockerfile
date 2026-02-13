@@ -18,8 +18,7 @@ COPY services/audit-core/web/package*.json services/audit-core/web/
 COPY services/audit-core/server/package*.json services/audit-core/server/
 COPY services/audit-core/server/prisma services/audit-core/server/prisma
 
-RUN npm --prefix services/audit-core/web ci --legacy-peer-deps --no-audit --no-fund
-RUN npm --prefix services/audit-core/server ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+RUN npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
 
 # copy sources
 COPY services/audit-core/web services/audit-core/web
