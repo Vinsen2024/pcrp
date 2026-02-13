@@ -95,6 +95,14 @@ function displayRuleStatus(rule: RuleView) {
   return '运行中'
 }
 
+type CreateSelectorTarget = {
+  id: string
+  kind: 'ELEMENT' | 'TAG' | 'GROUP'
+  label: string
+  canonical: string
+  elementId?: string
+}
+
 function canDeleteRule(rule: RuleView) {
   const status = String(rule.ruleStatus || 'ACTIVE').toUpperCase()
   return ['DRAFT', 'READY'].includes(status) && !rule.isInActiveRuleset && !rule.lastPublishedAt
@@ -124,10 +132,10 @@ export function RuleListPage() {
   const [newReasonCode, setNewReasonCode] = useState('')
   const [newLevel, setNewLevel] = useState<'' | 'HIGH' | 'MEDIUM' | 'LOW'>('')
   const [selectorResults, setSelectorResults] = useState<{ elements: SelectorSearchItem[]; tags: SelectorSearchItem[]; groups: SelectorSearchItem[]; counts: { elements: number; tags: number; groups: number } }>({ elements: [], tags: [], groups: [], counts: { elements: 0, tags: 0, groups: 0 } })
+  const [selectedTargets, setSelectedTargets] = useState<CreateSelectorTarget[]>([])
   const [termSuggestLoading, setTermSuggestLoading] = useState(false)
     const [newSummary, setNewSummary] = useState('')
   const [newContexts, setNewContexts] = useState('')
-  const [selectedElementId, setSelectedElementId] = useState('')
   const [newSlop, setNewSlop] = useState('30')
 
   const [newListType, setNewListType] = useState<'BLOCKLIST' | 'ALLOWLIST'>('BLOCKLIST')
@@ -248,6 +256,28 @@ export function RuleListPage() {
       .map((canonical) => ({ canonical }))
   }
 
+  function addTarget(target: CreateSelectorTarget) {
+    setSelectedTargets((prev) => (prev.some((item) => item.kind === target.kind && item.id === target.id) ? prev : [...prev, target]))
+  }
+
+  function removeTarget(target: CreateSelectorTarget) {
+    setSelectedTargets((prev) => prev.filter((item) => !(item.kind === target.kind && item.id === target.id)))
+  }
+
+  function resetCreateForm() {
+    setShowCreate(false)
+    setCreateStep(1)
+    setNewRuleId('')
+    setNewCanonical('')
+    setNewContexts('')
+    setNewSummary('')
+    setNewDimension('')
+    setNewReasonCode('')
+    setNewLevel('')
+    setSelectedTargets([])
+    setSelectorResults({ elements: [], tags: [], groups: [], counts: { elements: 0, tags: 0, groups: 0 } })
+  }
+
   async function handleCreate() {
     try {
       setError('')
@@ -262,37 +292,39 @@ export function RuleListPage() {
       }
       if (newRuleKind === 'TEXT') {
         const useMatrix = ['UNORDERED_DISTANCE', 'ORDERED_DISTANCE'].includes(newTextMatchMode)
-        if (!newCanonical.trim()) {
-          setError('请选择/输入敏感元素')
+        if (selectedTargets.length === 0) {
+          setError('请先添加至少一个元素/标签/集合')
           return
         }
-        if (useMatrix && !newContexts.trim()) {
-          setError('距离匹配请至少填写一项上下文元素')
+        if (useMatrix && !newContexts.trim() && selectedTargets.length < 2) {
+          setError('距离匹配至少需要 2 条引用（或补充上下文元素）')
           return
         }
-        if (!selectedElementId) {
-          setError('请选择一个已存在元素；若未找到请先去元素库创建')
-          return
-        }
+
         if (!useMatrix) {
-          await createRule({
-            ruleId: newRuleId.trim() || undefined,
-            ruleType: 'TERM',
-            canonical: newCanonical.trim(),
-            elementId: selectedElementId,
-            summary: newSummary.trim() || undefined,
-            matchMode: newTextMatchMode,
-            dimension1: newDimension || undefined,
-            dimension2: newReasonCode || undefined,
-            level: newLevel || undefined,
-            scope: newScope,
-          })
+          for (let i = 0; i < selectedTargets.length; i += 1) {
+            const target = selectedTargets[i]
+            await createRule({
+              ruleId: selectedTargets.length === 1 ? (newRuleId.trim() || undefined) : undefined,
+              ruleType: 'TERM',
+              canonical: target.canonical,
+              elementId: target.elementId,
+              summary: selectedTargets.length === 1 ? (newSummary.trim() || undefined) : `${newSummary.trim()} · ${target.label}`,
+              matchMode: newTextMatchMode,
+              dimension1: newDimension || undefined,
+              dimension2: newReasonCode || undefined,
+              level: newLevel || undefined,
+              scope: newScope,
+            })
+          }
         } else {
+          const [first, ...rest] = selectedTargets
+          const contextFromSelection = rest.map((item) => ({ canonical: item.canonical }))
           await createRule({
             ruleId: newRuleId.trim() || undefined,
             ruleType: 'MATRIX',
-            anchors: [{ canonical: newCanonical.trim() }],
-            contexts: normalizeLines(newContexts),
+            anchors: [{ canonical: first.canonical }],
+            contexts: [...contextFromSelection, ...normalizeLines(newContexts)],
             slop: Number.isFinite(Number(newSlop)) ? Number(newSlop) : null,
             order: newTextMatchMode === 'ORDERED_DISTANCE' ? 'ORDERED' : 'ANY',
             summary: newSummary.trim() || undefined,
@@ -321,18 +353,9 @@ export function RuleListPage() {
           scope: newScope,
         })
       }
-      setMessage('规则草稿已创建。已切换到“草稿规则”标签，发布前可继续编辑。')
+      setMessage(selectedTargets.length > 1 ? `已创建 ${selectedTargets.length} 条规则草稿。` : '规则草稿已创建。已切换到“草稿规则”标签，发布前可继续编辑。')
       setActiveTab('draft')
-      setShowCreate(false)
-      setCreateStep(1)
-      setNewRuleId('')
-      setNewCanonical('')
-      setNewContexts('')
-      setNewSummary('')
-      setNewDimension('')
-      setNewReasonCode('')
-      setNewLevel('')
-      setSelectorResults({ elements: [], tags: [], groups: [], counts: { elements: 0, tags: 0, groups: 0 } })
+      resetCreateForm()
       await load()
     } catch (err: any) {
       setError(err?.message || '创建失败')
@@ -491,7 +514,7 @@ export function RuleListPage() {
                     <select value={newTextMatchMode} onChange={(e) => setNewTextMatchMode(e.target.value as any)}>
                       {TEXT_MATCH_MODE_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                     </select>
-                    <input placeholder="检索元素/标签/集合" value={newCanonical} onChange={(e) => { setNewCanonical(e.target.value); setSelectedElementId('') }} style={{ minWidth: 260 }} />
+                    <input placeholder="检索元素/标签/集合" value={newCanonical} onChange={(e) => { setNewCanonical(e.target.value) }} style={{ minWidth: 260 }} />
                   </div>
                   <div className="small muted" style={{ marginTop: 6 }}>仅可选择已存在对象（元素/标签/集合）；保存草稿后需发布规则包方可生效。</div>
                   {termSuggestLoading && <div className="small muted" style={{ marginTop: 6 }}>元素检索中…</div>}
@@ -505,17 +528,60 @@ export function RuleListPage() {
                             key={item.elementId || item.id}
                             type="button"
                             className="ghostButton"
-                            style={selectedElementId === item.elementId ? { borderColor: '#2563eb', color: '#1d4ed8' } : undefined}
                             onClick={() => {
-                              setSelectedElementId(String(item.elementId || ''))
-                              setNewCanonical(String(item.term || ''))
+                              const next: CreateSelectorTarget = {
+                                id: String(item.elementId || item.id),
+                                kind: 'ELEMENT',
+                                label: `[元素] ${String(item.term || item.name || item.id)}`,
+                                canonical: String(item.term || item.name || ''),
+                                elementId: String(item.elementId || ''),
+                              }
+                              addTarget(next)
+                              setNewCanonical('')
                             }}
                           >
-                            [词] {item.term} · {item.elementId}
+                            + [词] {item.term} · {item.elementId}
                           </button>
                         ))}
-                        {selectorResults.tags.map((item) => <span key={`tag-${item.id}`} className="small" style={{ border: '1px solid #ddd', padding: '4px 8px', borderRadius: 6 }}>[标签] {item.name}</span>)}
-                        {selectorResults.groups.map((item) => <span key={`group-${item.id}`} className="small" style={{ border: '1px solid #ddd', padding: '4px 8px', borderRadius: 6 }}>[集合] {item.name}</span>)}
+                        {selectorResults.tags.map((item) => (
+                          <button
+                            key={`tag-${item.id}`}
+                            type="button"
+                            className="ghostButton"
+                            onClick={() => {
+                              addTarget({ id: String(item.id), kind: 'TAG', label: `[标签] ${String(item.name || item.id)}`, canonical: String(item.name || '') })
+                              setNewCanonical('')
+                            }}
+                          >
+                            + [标签] {item.name}
+                          </button>
+                        ))}
+                        {selectorResults.groups.map((item) => (
+                          <button
+                            key={`group-${item.id}`}
+                            type="button"
+                            className="ghostButton"
+                            onClick={() => {
+                              addTarget({ id: String(item.id), kind: 'GROUP', label: `[集合] ${String(item.name || item.id)}`, canonical: String(item.name || '') })
+                              setNewCanonical('')
+                            }}
+                          >
+                            + [集合] {item.name}
+                          </button>
+                        ))}
+                      </div>
+                      <div style={{ marginTop: 8 }}>
+                        <div className="small" style={{ marginBottom: 6 }}>已添加引用（创建前可删除）</div>
+                        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                          {selectedTargets.length === 0 && <span className="small muted">暂未添加</span>}
+                          {selectedTargets.map((target) => (
+                            <span key={`${target.kind}-${target.id}`} className="badge" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                              {target.label}
+                              <button type="button" className="ghostButton" style={{ padding: '0 6px' }} onClick={() => removeTarget(target)}>×</button>
+                            </span>
+                          ))}
+                          {selectedTargets.length > 0 && <button type="button" className="ghostButton" onClick={() => setSelectedTargets([])}>清空</button>}
+                        </div>
                       </div>
                     </div>
                   )}
