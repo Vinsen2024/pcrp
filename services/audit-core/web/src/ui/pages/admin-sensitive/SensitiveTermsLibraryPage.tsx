@@ -200,10 +200,11 @@ function TermsPanel() {
       </div>
       <ElementCapabilityBanner />
 
-      <div className="card" style={{ borderColor: err ? '#f3c1c1' : ok ? '#bfe3c2' : '#facc15', color: err ? '#a40000' : ok ? '#1e6630' : '#854d0e', marginBottom: 12 }}>
-        {err || ok || '已保存为草稿，需发布规则包后生效。'}
-        {!err && !ok && <a href="/app/admin/sensitive/publish-center" style={{ marginLeft: 8 }}>去发布中心</a>}
-      </div>
+      {(err || ok) && (
+        <div className="card" style={{ borderColor: err ? '#f3c1c1' : '#bfe3c2', color: err ? '#a40000' : '#1e6630', marginBottom: 12 }}>
+          {err || ok}
+        </div>
+      )}
 
 
       <div className="card">
