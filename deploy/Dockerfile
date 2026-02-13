@@ -8,10 +8,10 @@ RUN sed -i '/bullseye-updates/d' /etc/apt/sources.list \
  && rm -rf /var/lib/apt/lists/*
 
 ARG NPM_REGISTRY=https://registry.npmjs.org
-RUN npm config set registry ${NPM_REGISTRY} \
- && npm config set fetch-retries 5 \
- && npm config set fetch-retry-mintimeout 20000 \
- && npm config set fetch-retry-maxtimeout 120000
+ENV npm_config_registry=${NPM_REGISTRY} \
+    npm_config_fetch_retries=5 \
+    npm_config_fetch_retry_mintimeout=20000 \
+    npm_config_fetch_retry_maxtimeout=120000
 
 # install deps (web + server)
 COPY package*.json ./
@@ -19,7 +19,7 @@ COPY services/audit-core/web/package*.json services/audit-core/web/
 COPY services/audit-core/server/package*.json services/audit-core/server/
 COPY services/audit-core/server/prisma services/audit-core/server/prisma
 
-RUN npm install --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+RUN npm install --legacy-peer-deps --ignore-scripts --no-audit --no-fund --registry=${NPM_REGISTRY}
 
 # copy sources
 COPY services/audit-core/web services/audit-core/web
@@ -66,9 +66,12 @@ COPY --from=builder /app/services/audit-core/server/prisma.config.ts ./prisma.co
 COPY --from=builder /app/services/audit-core/server/prisma ./prisma
 RUN sed -i 's/\r$//' ./prisma/init-db.sh && chmod +x ./prisma/init-db.sh
 
-ENV npm_config_ignore_scripts=true
-RUN npm config set registry ${NPM_REGISTRY} \
- && npm install --omit=dev --legacy-peer-deps --no-audit --no-fund
+ENV npm_config_ignore_scripts=true \
+    npm_config_registry=${NPM_REGISTRY} \
+    npm_config_fetch_retries=5 \
+    npm_config_fetch_retry_mintimeout=20000 \
+    npm_config_fetch_retry_maxtimeout=120000
+RUN npm install --omit=dev --legacy-peer-deps --no-audit --no-fund --registry=${NPM_REGISTRY}
 
 # prisma engines
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
