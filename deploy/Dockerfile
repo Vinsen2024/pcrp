@@ -2,7 +2,8 @@
 FROM node:20-bullseye-slim AS builder
 WORKDIR /app
 
-RUN apt-get update -y \
+RUN sed -i '/bullseye-updates/d' /etc/apt/sources.list \
+ && apt-get update -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -y \
  && apt-get install -y --no-install-recommends openssl ca-certificates curl \
  && rm -rf /var/lib/apt/lists/*
 
@@ -50,7 +51,8 @@ FROM node:20-bullseye-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 
-RUN apt-get update -y \
+RUN sed -i '/bullseye-updates/d' /etc/apt/sources.list \
+ && apt-get update -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -y \
  && apt-get install -y --no-install-recommends openssl ca-certificates curl \
  && rm -rf /var/lib/apt/lists/*
 
