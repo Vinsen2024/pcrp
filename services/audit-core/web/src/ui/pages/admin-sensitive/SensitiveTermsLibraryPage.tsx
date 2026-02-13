@@ -42,7 +42,6 @@ function TermsPanel() {
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
   const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
-  const [activeLoading, setActiveLoading] = useState(false)
 
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
@@ -56,6 +55,15 @@ function TermsPanel() {
   const [groups, setGroups] = useState<Array<{id:string;name:string}>>([])
 
   const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
+  const tagNameMap = useMemo(() => new Map(tags.map((item) => [item.id, item.name])), [tags])
+  const groupNameMap = useMemo(() => new Map(groups.map((item) => [item.id, item.name])), [groups])
+  const formatBindings = (tagIds?: string[], groupIds?: string[]) => {
+    const tagNames = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
+    const groupNames = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
+    const tagsLabel = tagNames.length ? `标签: ${tagNames.join(' / ')}` : '标签: —'
+    const groupsLabel = groupNames.length ? `集合: ${groupNames.join(' / ')}` : '集合: —'
+    return `${tagsLabel}；${groupsLabel}`
+  }
   const activeTermIds = useMemo(
     () => new Set((activeRelease?.terms || []).map((item) => item.id)),
     [activeRelease],
@@ -97,18 +105,14 @@ function TermsPanel() {
   }, [])
 
   useEffect(() => {
-    const loadActive = async () => {
-      setActiveLoading(true)
+    ;(async () => {
       try {
         const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active')
         setActiveRelease(resp.item)
       } catch {
         setActiveRelease(null)
-      } finally {
-        setActiveLoading(false)
       }
-    }
-    loadActive()
+    })()
   }, [])
 
   function startEdit(item: SensitiveLibraryTermItem) {
@@ -206,24 +210,11 @@ function TermsPanel() {
       </div>
       <ElementCapabilityBanner />
 
-      <div className="card" style={{ borderColor: '#facc15', color: '#854d0e', marginBottom: 12 }}>
-        已保存为草稿，需发布规则包后生效。
-        <a href="/app/admin/sensitive/publish-center" style={{ marginLeft: 8 }}>去发布中心</a>
+      <div className="card" style={{ borderColor: err ? '#f3c1c1' : ok ? '#bfe3c2' : '#facc15', color: err ? '#a40000' : ok ? '#1e6630' : '#854d0e', marginBottom: 12 }}>
+        {err || ok || '已保存为草稿，需发布规则包后生效。'}
+        {!err && !ok && <a href="/app/admin/sensitive/publish-center" style={{ marginLeft: 8 }}>去发布中心</a>}
       </div>
 
-
-      {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
-      {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
-
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="sectionTitle">当前元素快照版本</div>
-        <div className="small" style={{ marginTop: 6 }}>
-          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未入快照'}`}
-        </div>
-        <div className="small muted" style={{ marginTop: 4 }}>
-          变更仅更新草稿，需在版本快照切换后被机审读取。
-        </div>
-      </div>
 
       <div className="card">
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -370,6 +361,7 @@ function TermsPanel() {
                   <div className="small muted">aliases: {Array.isArray((item as any).aliases) && (item as any).aliases.length > 0 ? (item as any).aliases.slice(0, 3).join(' / ') : '—'}</div>
                   <div className="small muted">variants: {Array.isArray((item as any).variants) && (item as any).variants.length > 0 ? (item as any).variants.slice(0, 3).join(' / ') : '—'}</div>
                   <div className="small muted">synonyms: {Array.isArray((item as any).synonyms) && (item as any).synonyms.length > 0 ? (item as any).synonyms.slice(0, 3).join(' / ') : '—'}</div>
+                  <div className="small muted">{formatBindings((item as any).tagIds, (item as any).groupIds)}</div>
                 </td>
                 <td>{getLanguageLabel(item.language)}</td>
                 <td>{item.dimension || '-'}</td>

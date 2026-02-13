@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { RuleStatusLegend } from './RuleStatusLegend'
 import { RulePublishChecklist } from './RulePublishChecklist'
 import { RULE_SCOPE_FIELD_OPTIONS, type RuleScopeFieldKey } from '../review-new/modules/ruleScopeFields'
@@ -102,7 +102,6 @@ export function RuleListPage() {
   const [activeEffectiveAt, setActiveEffectiveAt] = useState<string | null>(null)
   const [showTesterOverlay, setShowTesterOverlay] = useState(false)
   const [selectedPendingRuleIds, setSelectedPendingRuleIds] = useState<string[]>([])
-  const [versionName, setVersionName] = useState(`过滤规则版本-${new Date().toISOString().slice(0, 19).replace('T', ' ')}`)
 
   const showListType = useMemo(() => ruleType === 'LIST' || ruleTrack === 'AUTHORITATIVE_METADATA', [ruleType, ruleTrack])
   const hasPendingChanges = useMemo(() => items.some((item) => hasPendingChange(item)), [items])
@@ -356,16 +355,10 @@ export function RuleListPage() {
       <div className="pageHeader">
         <div>
           <div className="title">过滤规则管理</div>
-          <div className="small">本页负责规则草稿管理与发布入口。规则变更需走统一规则集发布后才生效。</div>
+          <div className="small">Active Bundle：{activeExecutionHash || '未发布'} {activeEffectiveAt ? `· 生效于 ${activeEffectiveAt}` : ''}</div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button onClick={load}>刷新</button>
-          <input
-            value={versionName}
-            onChange={(e) => setVersionName(e.target.value)}
-            placeholder="发布版本名称（可修改）"
-            style={{ minWidth: 240 }}
-          />
           <button id="publish-ruleset-btn" onClick={() => navigate('/app/admin/sensitive/publish-center')}>
             前往发布中心
           </button>
@@ -374,15 +367,6 @@ export function RuleListPage() {
       </div>
 
       <RuleStatusLegend />
-
-      <div className="card" style={{ marginBottom: 12, borderColor: '#dbeafe', background: '#f0f9ff' }}>
-        <div className="sectionTitle">规则执行版本（判定逻辑）</div>
-        <div className="small" style={{ marginTop: 6 }}>机审按此版本运行：{activeExecutionHash || '—'}</div>
-        <div className="small muted">effectiveAt: {activeEffectiveAt || '—'}</div>
-        <div className="small" style={{ marginTop: 6 }}>
-          规则与元素统一在 <Link to="/app/admin/sensitive/publish-center">发布中心</Link> 以 RuleBundle 发布与激活。
-        </div>
-      </div>
 
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -420,11 +404,6 @@ export function RuleListPage() {
 
       {message && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{message}</div>}
       {error && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{error}</div>}
-      <div className="card" style={{ borderColor: '#facc15', color: '#854d0e', marginBottom: 12 }}>
-        已保存为草稿，需发布规则包后生效。
-        <a href="/app/admin/sensitive/publish-center" style={{ marginLeft: 8 }}>去发布中心</a>
-      </div>
-
       {showCreate && (
         <div className="card" style={{ marginBottom: 12 }}>
           <div className="sectionTitle">草稿入口：规则创建向导（两步）</div>
