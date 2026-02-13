@@ -58,17 +58,14 @@ function TermsPanel() {
   const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
   const tagNameMap = useMemo(() => new Map(tags.map((item) => [item.id, item.name])), [tags])
   const groupNameMap = useMemo(() => new Map(groups.map((item) => [item.id, item.name])), [groups])
-  const formatBindings = (tagIds?: string[], groupIds?: string[]) => {
+  const formatTagNames = (tagIds?: string[]) => {
     const tagNames = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
-    const groupNames = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
-    return {
-      tags: tagNames.length ? tagNames.join(' / ') : '—',
-      groups: groupNames.length ? groupNames.join(' / ') : '—',
-    }
+    return tagNames.length ? tagNames.join(' / ') : '—'
   }
-
-  const formatTagNames = (tagIds?: string[]) => formatBindings(tagIds, []).tags
-  const formatGroupNames = (groupIds?: string[]) => formatBindings([], groupIds).groups
+  const formatGroupNames = (groupIds?: string[]) => {
+    const groupNames = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
+    return groupNames.length ? groupNames.join(' / ') : '—'
+  }
   const activeTermIds = useMemo(
     () => new Set((activeRelease?.terms || []).map((item) => item.id)),
     [activeRelease],
