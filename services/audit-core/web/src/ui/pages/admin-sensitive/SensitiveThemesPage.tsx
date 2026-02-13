@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
-import type { SensitiveLevel, SensitiveThemeItem, SensitiveLibraryReleaseItem } from '../../../types/dto'
+import type { SensitiveLevel, SensitiveThemeItem } from '../../../types/dto'
 import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
 import { ElementCapabilityBanner } from './ElementCapabilityBanner'
 import { ElementRuleReferencesCard } from './ElementRuleReferencesCard'
@@ -47,9 +47,7 @@ export function SensitiveThemesPage() {
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
   const [enabledFilter, setEnabledFilter] = useState('')
-  const [publishedFilter, setPublishedFilter] = useState('')
   const [query, setQuery] = useState('')
-  const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
 
   const [form, setForm] = useState<ThemeFormState>(emptyForm)
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -85,10 +83,6 @@ export function SensitiveThemesPage() {
       return (item.description || '').toLowerCase().includes(trimmed)
     })
   }, [query, sortedItems])
-  const activeThemeIds = useMemo(
-    () => new Set((activeRelease?.themes || []).map((item) => item.id)),
-    [activeRelease],
-  )
 
   async function load() {
     setLoading(true)
@@ -96,7 +90,6 @@ export function SensitiveThemesPage() {
     try {
       const params = new URLSearchParams()
       if (enabledFilter) params.set('enabled', enabledFilter)
-      if (publishedFilter) params.set('published', publishedFilter)
       const resp = await apiGet<ThemesResponse>(`/api/admin/sensitive/themes?${params.toString()}`)
       setItems(resp.items)
     } catch (error: any) {
@@ -109,18 +102,7 @@ export function SensitiveThemesPage() {
   useEffect(() => {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabledFilter, publishedFilter])
-
-  useEffect(() => {
-    ;(async () => {
-      try {
-        const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active')
-        setActiveRelease(resp.item)
-      } catch {
-        setActiveRelease(null)
-      }
-    })()
-  }, [])
+  }, [enabledFilter])
 
   function resetForm() {
     setEditingId(null)
@@ -232,11 +214,6 @@ export function SensitiveThemesPage() {
             <option value="true">启用</option>
             <option value="false">停用</option>
           </select>
-          <select value={publishedFilter} onChange={(e) => setPublishedFilter(e.target.value)}>
-            <option value="">是否入快照</option>
-            <option value="true">已入快照</option>
-            <option value="false">未入快照</option>
-          </select>
         </div>
       </div>
 
@@ -339,8 +316,7 @@ export function SensitiveThemesPage() {
                 <th style={{ width: 140 }}>风险维度</th>
                 <th style={{ width: 140 }}>解释维度</th>
                 <th style={{ width: 120 }}>敏感等级</th>
-                <th style={{ width: 120 }}>已入快照</th>
-                <th style={{ width: 120 }}>状态</th>
+                  <th style={{ width: 120 }}>状态</th>
                 <th style={{ width: 180 }}>标签</th>
                 <th style={{ width: 180 }}>集合</th>
                 <th style={{ width: 180 }}>操作</th>
@@ -361,7 +337,6 @@ export function SensitiveThemesPage() {
                   <td>{item.dimension || '-'}</td>
                   <td>{item.reasonCode || '-'}</td>
                   <td><span className={`badge level-${item.level.toLowerCase()}`}>{item.level}</span></td>
-                  <td><span className="badge">{activeThemeIds.has(item.id) ? '已入快照' : '-'}</span></td>
                   <td>{item.enabled ? '启用' : '停用'}</td>
                   <td><span className="small">{formatTagNames((item as any).tagIds)}</span></td>
                   <td><span className="small">{formatGroupNames((item as any).groupIds)}</span></td>

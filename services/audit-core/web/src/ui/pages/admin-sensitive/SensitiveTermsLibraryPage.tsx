@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
 import { generateRecommendedRuleFromTerm } from '../../../api/machineReviewRules'
-import type { Paged, SensitiveLevel, SensitiveLibraryReleaseItem, SensitiveLibraryTermItem } from '../../../types/dto'
+import type { Paged, SensitiveLevel, SensitiveLibraryTermItem } from '../../../types/dto'
 import { SensitiveCooccurrencePage } from './SensitiveCooccurrencePage'
 import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
 import { ElementCapabilityBanner } from './ElementCapabilityBanner'
@@ -42,12 +42,10 @@ function TermsPanel() {
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
-  const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
 
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
   const [enabled, setEnabled] = useState('')
-  const [published, setPublished] = useState('')
 
   const [form, setForm] = useState(emptyForm)
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -72,10 +70,6 @@ function TermsPanel() {
     const groupNames = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
     return groupNames.length ? groupNames.join(' / ') : '—'
   }
-  const activeTermIds = useMemo(
-    () => new Set((activeRelease?.terms || []).map((item) => item.id)),
-    [activeRelease],
-  )
 
   async function load(targetPage = page) {
     setLoading(true)
@@ -86,7 +80,6 @@ function TermsPanel() {
       params.set('pageSize', '20')
       if (query.trim()) params.set('query', query.trim())
       if (enabled) params.set('enabled', enabled)
-      if (published) params.set('published', published)
       const resp = await apiGet<TermsResponse>(`/api/admin/sensitive/terms?${params.toString()}`)
       setData(resp)
       setPage(resp.page)
@@ -110,17 +103,6 @@ function TermsPanel() {
       } catch {}
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  useEffect(() => {
-    ;(async () => {
-      try {
-        const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active')
-        setActiveRelease(resp.item)
-      } catch {
-        setActiveRelease(null)
-      }
-    })()
   }, [])
 
   function startEdit(item: SensitiveLibraryTermItem) {
@@ -232,17 +214,11 @@ function TermsPanel() {
             <option value="true">启用</option>
             <option value="false">停用</option>
           </select>
-          <select value={published} onChange={(e) => setPublished(e.target.value)}>
-            <option value="">是否入快照</option>
-            <option value="true">已入快照</option>
-            <option value="false">未入快照</option>
-          </select>
           <button className="primary" onClick={() => load(1)}>筛选</button>
           <button
             onClick={() => {
               setQuery('')
               setEnabled('')
-              setPublished('')
               load(1)
             }}
           >
@@ -357,7 +333,6 @@ function TermsPanel() {
               <th style={{ width: 160 }}>风险维度</th>
               <th style={{ width: 160 }}>解释维度</th>
               <th style={{ width: 120 }}>等级</th>
-              <th style={{ width: 120 }}>已入快照</th>
               <th style={{ width: 120 }}>状态</th>
               <th style={{ width: 180 }}>标签</th>
               <th style={{ width: 180 }}>集合</th>
@@ -379,7 +354,6 @@ function TermsPanel() {
                 <td>{item.dimension || '-'}</td>
                 <td>{item.reasonCode || '-'}</td>
                 <td><span className="badge">{item.level}</span></td>
-                <td><span className="badge">{activeTermIds.has(item.id) ? '已入快照' : '-'}</span></td>
                 <td>
                   <span className="badge">{item.enabled ? '启用' : '停用'}</span>
                 </td>

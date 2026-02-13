@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
-import type { Paged, SensitiveLevel, SensitiveLibraryCooccurrenceItem, SensitiveLibraryReleaseItem } from '../../../types/dto'
+import type { Paged, SensitiveLevel, SensitiveLibraryCooccurrenceItem } from '../../../types/dto'
 import { ElementCapabilityBanner } from './ElementCapabilityBanner'
 import { ElementRuleReferencesCard } from './ElementRuleReferencesCard'
 import { useNavigate } from 'react-router-dom'
@@ -36,7 +36,6 @@ export function SensitiveCooccurrencePage() {
   const [query, setQuery] = useState('')
   const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
   const [enabled, setEnabled] = useState('')
-  const [published, setPublished] = useState('')
 
   const [form, setForm] = useState(emptyForm)
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -60,10 +59,6 @@ export function SensitiveCooccurrencePage() {
     return groupNames.length ? groupNames.join(' / ') : '—'
   }
   const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
-  const activeCooccurrenceIds = useMemo(
-    () => new Set((activeRelease?.cooccurrences || []).map((item) => item.id)),
-    [activeRelease],
-  )
 
   async function load(targetPage = page) {
     setLoading(true)
@@ -74,7 +69,6 @@ export function SensitiveCooccurrencePage() {
       params.set('pageSize', '20')
       if (query.trim()) params.set('query', query.trim())
       if (enabled) params.set('enabled', enabled)
-      if (published) params.set('published', published)
       const resp = await apiGet<CooccurrenceResponse>(`/api/admin/sensitive/cooccurrence?${params.toString()}`)
       setData(resp)
       setPage(resp.page)
@@ -88,17 +82,6 @@ export function SensitiveCooccurrencePage() {
   useEffect(() => {
     load(1)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  useEffect(() => {
-    ;(async () => {
-      try {
-        const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active')
-        setActiveRelease(resp.item)
-      } catch {
-        setActiveRelease(null)
-      }
-    })()
   }, [])
 
   function startEdit(item: SensitiveLibraryCooccurrenceItem) {
@@ -213,17 +196,11 @@ export function SensitiveCooccurrencePage() {
             <option value="true">启用</option>
             <option value="false">停用</option>
           </select>
-          <select value={published} onChange={(e) => setPublished(e.target.value)}>
-            <option value="">是否入快照</option>
-            <option value="true">已入快照</option>
-            <option value="false">未入快照</option>
-          </select>
           <button className="primary" onClick={() => load(1)}>筛选</button>
           <button
             onClick={() => {
               setQuery('')
               setEnabled('')
-              setPublished('')
               load(1)
             }}
           >
@@ -310,7 +287,6 @@ export function SensitiveCooccurrencePage() {
               <th>组合词</th>
               <th style={{ width: 90 }}>窗口</th>
               <th style={{ width: 120 }}>等级</th>
-              <th style={{ width: 120 }}>已入快照</th>
               <th style={{ width: 120 }}>状态</th>
               <th style={{ width: 180 }}>标签</th>
               <th style={{ width: 180 }}>集合</th>
@@ -335,7 +311,6 @@ export function SensitiveCooccurrencePage() {
                 </td>
                 <td>{item.slop ?? 60}</td>
                 <td><span className="badge">{item.level}</span></td>
-                <td><span className="badge">{activeCooccurrenceIds.has(item.id) ? '已入快照' : '-'}</span></td>
                 <td><span className="badge">{item.enabled ? '启用' : '停用'}</span></td>
                 <td><span className="small">{formatTagNames((item as any).tagIds)}</span></td>
                 <td><span className="small">{formatGroupNames((item as any).groupIds)}</span></td>
