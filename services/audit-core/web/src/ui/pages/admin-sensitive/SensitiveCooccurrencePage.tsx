@@ -45,12 +45,13 @@ export function SensitiveCooccurrencePage() {
 
   const tagNameMap = useMemo(() => new Map(tags.map((item) => [item.id, item.name])), [tags])
   const groupNameMap = useMemo(() => new Map(groups.map((item) => [item.id, item.name])), [groups])
-  const formatBindings = (tagIds?: string[], groupIds?: string[]) => {
+  const formatTagNames = (tagIds?: string[]) => {
     const tagNames = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
+    return tagNames.length ? tagNames.join(' / ') : '—'
+  }
+  const formatGroupNames = (groupIds?: string[]) => {
     const groupNames = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
-    const tagsLabel = tagNames.length ? `标签: ${tagNames.join(' / ')}` : '标签: —'
-    const groupsLabel = groupNames.length ? `集合: ${groupNames.join(' / ')}` : '集合: —'
-    return `${tagsLabel}；${groupsLabel}`
+    return groupNames.length ? groupNames.join(' / ') : '—'
   }
   const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
   const activeCooccurrenceIds = useMemo(
@@ -305,6 +306,8 @@ export function SensitiveCooccurrencePage() {
               <th style={{ width: 120 }}>等级</th>
               <th style={{ width: 120 }}>已入快照</th>
               <th style={{ width: 120 }}>状态</th>
+              <th style={{ width: 180 }}>标签</th>
+              <th style={{ width: 180 }}>集合</th>
               <th style={{ width: 200 }}>操作</th>
             </tr>
           </thead>
@@ -328,6 +331,8 @@ export function SensitiveCooccurrencePage() {
                 <td><span className="badge">{item.level}</span></td>
                 <td><span className="badge">{activeCooccurrenceIds.has(item.id) ? '已入快照' : '-'}</span></td>
                 <td><span className="badge">{item.enabled ? '启用' : '停用'}</span></td>
+                <td><span className="small">{formatTagNames((item as any).tagIds)}</span></td>
+                <td><span className="small">{formatGroupNames((item as any).groupIds)}</span></td>
                 <td>
                   <div className="row" style={{ gap: 8 }}>
                     <button onClick={() => startEdit(item)}>编辑</button>
@@ -338,7 +343,7 @@ export function SensitiveCooccurrencePage() {
             ))}
             {!loading && data && data.items.length === 0 && (
               <tr>
-                <td colSpan={8} style={{ padding: 16 }}>
+                <td colSpan={10} style={{ padding: 16 }}>
                   <div className="small">暂无数据。</div>
                 </td>
               </tr>

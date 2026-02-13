@@ -70,12 +70,13 @@ export function SensitiveEntitiesPage() {
 
   const tagNameMap = useMemo(() => new Map(tags.map((item) => [item.id, item.name])), [tags])
   const groupNameMap = useMemo(() => new Map(groups.map((item) => [item.id, item.name])), [groups])
-  const formatBindings = (tagIds?: string[], groupIds?: string[]) => {
+  const formatTagNames = (tagIds?: string[]) => {
     const tagNames = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
+    return tagNames.length ? tagNames.join(' / ') : '—'
+  }
+  const formatGroupNames = (groupIds?: string[]) => {
     const groupNames = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
-    const tagsLabel = tagNames.length ? `标签: ${tagNames.join(' / ')}` : '标签: —'
-    const groupsLabel = groupNames.length ? `集合: ${groupNames.join(' / ')}` : '集合: —'
-    return `${tagsLabel}；${groupsLabel}`
+    return groupNames.length ? groupNames.join(' / ') : '—'
   }
   const sortedItems = useMemo(
     () => [...items].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')),
@@ -343,6 +344,8 @@ export function SensitiveEntitiesPage() {
                 <th style={{ width: 120 }}>敏感等级</th>
                 <th style={{ width: 120 }}>已入快照</th>
                 <th style={{ width: 120 }}>启用状态</th>
+                <th style={{ width: 180 }}>标签</th>
+                <th style={{ width: 180 }}>集合</th>
                 <th style={{ width: 180 }}>操作</th>
               </tr>
             </thead>
@@ -363,6 +366,8 @@ export function SensitiveEntitiesPage() {
                   <td><span className={`badge level-${item.level.toLowerCase()}`}>{item.level}</span></td>
                   <td><span className="badge">{activeEntityIds.has(item.id) ? '已入快照' : '-'}</span></td>
                   <td>{item.enabled ? '启用' : '停用'}</td>
+                  <td><span className="small">{formatTagNames((item as any).tagIds)}</span></td>
+                  <td><span className="small">{formatGroupNames((item as any).groupIds)}</span></td>
                   <td>
                     <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                       <button onClick={() => startEdit(item)}>编辑</button>

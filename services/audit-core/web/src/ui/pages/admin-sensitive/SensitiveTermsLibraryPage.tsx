@@ -7,6 +7,7 @@ import { SensitiveCooccurrencePage } from './SensitiveCooccurrencePage'
 import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
 import { ElementCapabilityBanner } from './ElementCapabilityBanner'
 import { ElementRuleReferencesCard } from './ElementRuleReferencesCard'
+import { TaxonomyBindingsEditor } from '../../components/admin-sensitive/TaxonomyBindingsEditor'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 const LANGUAGE_OPTIONS = [
@@ -57,12 +58,13 @@ function TermsPanel() {
   const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
   const tagNameMap = useMemo(() => new Map(tags.map((item) => [item.id, item.name])), [tags])
   const groupNameMap = useMemo(() => new Map(groups.map((item) => [item.id, item.name])), [groups])
-  const formatBindings = (tagIds?: string[], groupIds?: string[]) => {
+  const formatTagNames = (tagIds?: string[]) => {
     const tagNames = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
+    return tagNames.length ? tagNames.join(' / ') : '—'
+  }
+  const formatGroupNames = (groupIds?: string[]) => {
     const groupNames = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
-    const tagsLabel = tagNames.length ? `标签: ${tagNames.join(' / ')}` : '标签: —'
-    const groupsLabel = groupNames.length ? `集合: ${groupNames.join(' / ')}` : '集合: —'
-    return `${tagsLabel}；${groupsLabel}`
+    return groupNames.length ? groupNames.join(' / ') : '—'
   }
   const activeTermIds = useMemo(
     () => new Set((activeRelease?.terms || []).map((item) => item.id)),
@@ -313,12 +315,14 @@ function TermsPanel() {
               <option key={level} value={level}>{level}</option>
             ))}
           </select>
-          <select multiple value={form.tagIds} onChange={(e) => setForm((prev) => ({ ...prev, tagIds: Array.from(e.target.selectedOptions).map((o) => o.value) }))} style={{ minWidth: 180, minHeight: 80 }}>
-            {tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-          <select multiple value={form.groupIds} onChange={(e) => setForm((prev) => ({ ...prev, groupIds: Array.from(e.target.selectedOptions).map((o) => o.value) }))} style={{ minWidth: 180, minHeight: 80 }}>
-            {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-          </select>
+          <TaxonomyBindingsEditor
+            tagIds={form.tagIds}
+            groupIds={form.groupIds}
+            tags={tags}
+            groups={groups}
+            onChangeTagIds={(tagIds) => setForm((prev) => ({ ...prev, tagIds }))}
+            onChangeGroupIds={(groupIds) => setForm((prev) => ({ ...prev, groupIds }))}
+          />
           <label className="row" style={{ gap: 6 }}>
             <input
               type="checkbox"
@@ -349,6 +353,8 @@ function TermsPanel() {
               <th style={{ width: 120 }}>等级</th>
               <th style={{ width: 120 }}>已入快照</th>
               <th style={{ width: 120 }}>状态</th>
+              <th style={{ width: 180 }}>标签</th>
+              <th style={{ width: 180 }}>集合</th>
               <th style={{ width: 200 }}>操作</th>
             </tr>
           </thead>
@@ -372,6 +378,12 @@ function TermsPanel() {
                   <span className="badge">{item.enabled ? '启用' : '停用'}</span>
                 </td>
                 <td>
+                  <span className="small">{formatTagNames((item as any).tagIds)}</span>
+                </td>
+                <td>
+                  <span className="small">{formatGroupNames((item as any).groupIds)}</span>
+                </td>
+                <td>
                   <div className="row" style={{ gap: 8 }}>
                     <button onClick={() => startEdit(item)}>编辑</button>
                     <button onClick={() => toggleEnabled(item)}>{item.enabled ? '停用' : '启用'}</button>
@@ -381,7 +393,7 @@ function TermsPanel() {
             ))}
             {!loading && data && data.items.length === 0 && (
               <tr>
-                <td colSpan={9} style={{ padding: 16 }}>
+                <td colSpan={11} style={{ padding: 16 }}>
                   <div className="small">暂无数据。</div>
                 </td>
               </tr>
