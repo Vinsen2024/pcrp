@@ -523,11 +523,11 @@ export function RuleListPage() {
                     <div className="small muted" style={{ marginTop: 6 }}>
                       未找到词/标签/集合，请先创建后再引用。
                       <div style={{ marginTop: 6 }}>
-                        <Link to={`/app/admin/sensitive/terms?prefill=${encodeURIComponent(newCanonical.trim())}`}>去元素库新增词</Link>
+                        <button onClick={() => navigate(`/app/admin/sensitive/terms?prefill=${encodeURIComponent(newCanonical.trim())}`)} style={{ border: "none", background: "none", padding: 0, color: "#2563eb", textDecoration: "underline", cursor: "pointer" }}>去元素库新增词</button>
                         <span style={{ margin: '0 8px' }}>·</span>
-                        <Link to={`/app/admin/sensitive/taxonomy?tab=tags&prefill=${encodeURIComponent(newCanonical.trim())}`}>去标签页新增标签</Link>
+                        <button onClick={() => navigate(`/app/admin/sensitive/taxonomy?tab=tags&prefill=${encodeURIComponent(newCanonical.trim())}`)} style={{ border: "none", background: "none", padding: 0, color: "#2563eb", textDecoration: "underline", cursor: "pointer" }}>去标签页新增标签</button>
                         <span style={{ margin: '0 8px' }}>·</span>
-                        <Link to={`/app/admin/sensitive/taxonomy?tab=groups&prefill=${encodeURIComponent(newCanonical.trim())}`}>去集合页新增集合</Link>
+                        <button onClick={() => navigate(`/app/admin/sensitive/taxonomy?tab=groups&prefill=${encodeURIComponent(newCanonical.trim())}`)} style={{ border: "none", background: "none", padding: 0, color: "#2563eb", textDecoration: "underline", cursor: "pointer" }}>去集合页新增集合</button>
                       </div>
                     </div>
                   )}
