@@ -1,4 +1,5 @@
 import { apiGet, apiPatch, apiPost } from './client'
+import { getToken } from '../utils/auth'
 import type { RuleScopeFieldKey } from '../ui/pages/review-new/modules/ruleScopeFields'
 
 export type RuleTrack = 'ELEMENT_BASED' | 'AUTHORITATIVE_METADATA'
@@ -176,7 +177,14 @@ export async function getRulesetHistory(limit = 20): Promise<{ activeRulesetHash
 }
 
 export async function getRuleCoverage(ruleId: string, limit = 20): Promise<{ coveredCount: number; sampleElements: Array<{ elementId: string; type: string; term?: string | null; dimension?: string | null; level?: string | null }> }> {
-  return apiGet(`/api/rules/${encodeURIComponent(ruleId)}/coverage?limit=${limit}`)
+  const token = getToken()
+  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
+  const res = await fetch(`/api/rules/${encodeURIComponent(ruleId)}/coverage?limit=${limit}`, { headers })
+  const payload = await res.json().catch(() => ({})) as { error?: string; message?: string }
+  if (!res.ok) {
+    throw new Error(payload?.message || payload?.error || `HTTP ${res.status}`)
+  }
+  return payload as { coveredCount: number; sampleElements: Array<{ elementId: string; type: string; term?: string | null; dimension?: string | null; level?: string | null }> }
 }
 
 export async function generateRecommendedRuleFromTerm(elementId: number): Promise<{ ok: true; ruleId: string; coverageCount: number; message: string }> {
