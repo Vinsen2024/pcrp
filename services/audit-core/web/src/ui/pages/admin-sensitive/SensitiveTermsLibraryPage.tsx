@@ -2,11 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
 import { generateRecommendedRuleFromTerm } from '../../../api/machineReviewRules'
-import type { Paged, SensitiveLevel, SensitiveLibraryReleaseItem, SensitiveLibraryTermItem } from '../../../types/dto'
+import type { Paged, SensitiveLevel, SensitiveLibraryTermItem } from '../../../types/dto'
 import { SensitiveCooccurrencePage } from './SensitiveCooccurrencePage'
 import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
 import { ElementCapabilityBanner } from './ElementCapabilityBanner'
 import { ElementRuleReferencesCard } from './ElementRuleReferencesCard'
+import { TaxonomyBindingsEditor } from '../../components/admin-sensitive/TaxonomyBindingsEditor'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 const LANGUAGE_OPTIONS = [
@@ -41,13 +42,10 @@ function TermsPanel() {
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
-  const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
-  const [activeLoading, setActiveLoading] = useState(false)
 
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
   const [enabled, setEnabled] = useState('')
-  const [published, setPublished] = useState('')
 
   const [form, setForm] = useState(emptyForm)
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -56,10 +54,22 @@ function TermsPanel() {
   const [groups, setGroups] = useState<Array<{id:string;name:string}>>([])
 
   const totalPages = useMemo(() => (data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1), [data])
-  const activeTermIds = useMemo(
-    () => new Set((activeRelease?.terms || []).map((item) => item.id)),
-    [activeRelease],
-  )
+  const tagNameMap = useMemo(() => new Map(tags.map((item) => [item.id, item.name])), [tags])
+  const groupNameMap = useMemo(() => new Map(groups.map((item) => [item.id, item.name])), [groups])
+  const formatBindings = (tagIds?: string[], groupIds?: string[]) => {
+    const tags = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
+    const groups = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
+    return `标签: ${tags.length ? tags.join(' / ') : '—'}；集合: ${groups.length ? groups.join(' / ') : '—'}`
+  }
+
+  const formatTagNames = (tagIds?: string[]) => {
+    const tagNames = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
+    return tagNames.length ? tagNames.join(' / ') : '—'
+  }
+  const formatGroupNames = (groupIds?: string[]) => {
+    const groupNames = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
+    return groupNames.length ? groupNames.join(' / ') : '—'
+  }
 
   async function load(targetPage = page) {
     setLoading(true)
@@ -70,7 +80,6 @@ function TermsPanel() {
       params.set('pageSize', '20')
       if (query.trim()) params.set('query', query.trim())
       if (enabled) params.set('enabled', enabled)
-      if (published) params.set('published', published)
       const resp = await apiGet<TermsResponse>(`/api/admin/sensitive/terms?${params.toString()}`)
       setData(resp)
       setPage(resp.page)
@@ -94,21 +103,6 @@ function TermsPanel() {
       } catch {}
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  useEffect(() => {
-    const loadActive = async () => {
-      setActiveLoading(true)
-      try {
-        const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active')
-        setActiveRelease(resp.item)
-      } catch {
-        setActiveRelease(null)
-      } finally {
-        setActiveLoading(false)
-      }
-    }
-    loadActive()
   }, [])
 
   function startEdit(item: SensitiveLibraryTermItem) {
@@ -206,24 +200,12 @@ function TermsPanel() {
       </div>
       <ElementCapabilityBanner />
 
-      <div className="card" style={{ borderColor: '#facc15', color: '#854d0e', marginBottom: 12 }}>
-        已保存为草稿，需发布规则包后生效。
-        <a href="/app/admin/sensitive/publish-center" style={{ marginLeft: 8 }}>去发布中心</a>
-      </div>
-
-
-      {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
-      {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
-
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="sectionTitle">当前元素快照版本</div>
-        <div className="small" style={{ marginTop: 6 }}>
-          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未入快照'}`}
+      {(err || ok) && (
+        <div className="card" style={{ borderColor: err ? '#f3c1c1' : '#bfe3c2', color: err ? '#a40000' : '#1e6630', marginBottom: 12 }}>
+          {err || ok}
         </div>
-        <div className="small muted" style={{ marginTop: 4 }}>
-          变更仅更新草稿，需在版本快照切换后被机审读取。
-        </div>
-      </div>
+      )}
+
 
       <div className="card">
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -233,17 +215,11 @@ function TermsPanel() {
             <option value="true">启用</option>
             <option value="false">停用</option>
           </select>
-          <select value={published} onChange={(e) => setPublished(e.target.value)}>
-            <option value="">是否入快照</option>
-            <option value="true">已入快照</option>
-            <option value="false">未入快照</option>
-          </select>
           <button className="primary" onClick={() => load(1)}>筛选</button>
           <button
             onClick={() => {
               setQuery('')
               setEnabled('')
-              setPublished('')
               load(1)
             }}
           >
@@ -322,12 +298,14 @@ function TermsPanel() {
               <option key={level} value={level}>{level}</option>
             ))}
           </select>
-          <select multiple value={form.tagIds} onChange={(e) => setForm((prev) => ({ ...prev, tagIds: Array.from(e.target.selectedOptions).map((o) => o.value) }))} style={{ minWidth: 180, minHeight: 80 }}>
-            {tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-          <select multiple value={form.groupIds} onChange={(e) => setForm((prev) => ({ ...prev, groupIds: Array.from(e.target.selectedOptions).map((o) => o.value) }))} style={{ minWidth: 180, minHeight: 80 }}>
-            {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-          </select>
+          <TaxonomyBindingsEditor
+            tagIds={form.tagIds}
+            groupIds={form.groupIds}
+            tags={tags}
+            groups={groups}
+            onChangeTagIds={(tagIds) => setForm((prev) => ({ ...prev, tagIds }))}
+            onChangeGroupIds={(groupIds) => setForm((prev) => ({ ...prev, groupIds }))}
+          />
           <label className="row" style={{ gap: 6 }}>
             <input
               type="checkbox"
@@ -356,8 +334,9 @@ function TermsPanel() {
               <th style={{ width: 160 }}>风险维度</th>
               <th style={{ width: 160 }}>解释维度</th>
               <th style={{ width: 120 }}>等级</th>
-              <th style={{ width: 120 }}>已入快照</th>
               <th style={{ width: 120 }}>状态</th>
+              <th style={{ width: 180 }}>标签</th>
+              <th style={{ width: 180 }}>集合</th>
               <th style={{ width: 200 }}>操作</th>
             </tr>
           </thead>
@@ -375,9 +354,14 @@ function TermsPanel() {
                 <td>{item.dimension || '-'}</td>
                 <td>{item.reasonCode || '-'}</td>
                 <td><span className="badge">{item.level}</span></td>
-                <td><span className="badge">{activeTermIds.has(item.id) ? '已入快照' : '-'}</span></td>
                 <td>
                   <span className="badge">{item.enabled ? '启用' : '停用'}</span>
+                </td>
+                <td>
+                  <span className="small">{formatTagNames((item as any).tagIds)}</span>
+                </td>
+                <td>
+                  <span className="small">{formatGroupNames((item as any).groupIds)}</span>
                 </td>
                 <td>
                   <div className="row" style={{ gap: 8 }}>
@@ -389,7 +373,7 @@ function TermsPanel() {
             ))}
             {!loading && data && data.items.length === 0 && (
               <tr>
-                <td colSpan={9} style={{ padding: 16 }}>
+                <td colSpan={11} style={{ padding: 16 }}>
                   <div className="small">暂无数据。</div>
                 </td>
               </tr>

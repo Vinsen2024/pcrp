@@ -55,6 +55,7 @@ function hasPendingChange(rule: RuleView) {
 
 function displayRuleStatus(rule: RuleView) {
   const status = String(rule.ruleStatus || 'ACTIVE').toUpperCase()
+  if (status === 'DRAFT') return '草稿'
   if (status === 'READY') return '待发布'
   if (status === 'DISABLED') return '已暂停'
   return '运行中'
@@ -77,7 +78,7 @@ export function RuleListPage() {
   const [ruleType, setRuleType] = useState('')
   const [listType, setListType] = useState('')
   const [q, setQ] = useState('')
-  const [activeTab, setActiveTab] = useState<'all' | 'running' | 'pending' | 'disabled'>('all')
+  const [activeTab, setActiveTab] = useState<'all' | 'draft' | 'running' | 'pending' | 'disabled'>('all')
 
   const [showCreate, setShowCreate] = useState(false)
   const [createStep, setCreateStep] = useState<1 | 2>(1)
@@ -102,11 +103,11 @@ export function RuleListPage() {
   const [activeEffectiveAt, setActiveEffectiveAt] = useState<string | null>(null)
   const [showTesterOverlay, setShowTesterOverlay] = useState(false)
   const [selectedPendingRuleIds, setSelectedPendingRuleIds] = useState<string[]>([])
-  const [versionName, setVersionName] = useState(`过滤规则版本-${new Date().toISOString().slice(0, 19).replace('T', ' ')}`)
 
   const showListType = useMemo(() => ruleType === 'LIST' || ruleTrack === 'AUTHORITATIVE_METADATA', [ruleType, ruleTrack])
   const hasPendingChanges = useMemo(() => items.some((item) => hasPendingChange(item)), [items])
   const readyCount = useMemo(() => items.filter((item) => String(item.ruleStatus || '').toUpperCase() === 'READY').length, [items])
+  const draftCount = useMemo(() => items.filter((item) => String(item.ruleStatus || '').toUpperCase() === 'DRAFT').length, [items])
   const disabledOnlineCount = useMemo(
     () => items.filter((item) => String(item.ruleStatus || '').toUpperCase() === 'DISABLED' && item.isInActiveRuleset === true).length,
     [items],
@@ -118,6 +119,7 @@ export function RuleListPage() {
       const pending = Boolean(item.hasUnpublishedChanges) || status === 'READY' || (status === 'DISABLED' && item.isInActiveRuleset)
       return { item, status, pending }
     })
+    if (activeTab === 'draft') return normalized.filter(({ status }) => status === 'DRAFT').map(({ item }) => item)
     if (activeTab === 'running') return normalized.filter(({ status }) => status === 'ACTIVE').map(({ item }) => item)
     if (activeTab === 'pending') return normalized.filter(({ pending }) => pending).map(({ item }) => item)
     if (activeTab === 'disabled') return normalized.filter(({ status }) => status === 'DISABLED').map(({ item }) => item)
@@ -285,7 +287,8 @@ export function RuleListPage() {
           scope: newScope,
         })
       }
-      setMessage('规则草稿已创建。提示：需前往发布中心发布 RuleBundle 后才会生效。')
+      setMessage('规则草稿已创建。已切换到“草稿规则”标签，发布前可继续编辑。')
+      setActiveTab('draft')
       setShowCreate(false)
       setCreateStep(1)
       setNewRuleId('')
@@ -356,16 +359,10 @@ export function RuleListPage() {
       <div className="pageHeader">
         <div>
           <div className="title">过滤规则管理</div>
-          <div className="small">本页负责规则草稿管理与发布入口。规则变更需走统一规则集发布后才生效。</div>
+          <div className="small">Active Bundle：{activeExecutionHash || '未发布'} {activeEffectiveAt ? `· 生效于 ${activeEffectiveAt}` : ''}</div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button onClick={load}>刷新</button>
-          <input
-            value={versionName}
-            onChange={(e) => setVersionName(e.target.value)}
-            placeholder="发布版本名称（可修改）"
-            style={{ minWidth: 240 }}
-          />
           <button id="publish-ruleset-btn" onClick={() => navigate('/app/admin/sensitive/publish-center')}>
             前往发布中心
           </button>
@@ -375,22 +372,18 @@ export function RuleListPage() {
 
       <RuleStatusLegend />
 
-      <div className="card" style={{ marginBottom: 12, borderColor: '#dbeafe', background: '#f0f9ff' }}>
-        <div className="sectionTitle">规则执行版本（判定逻辑）</div>
-        <div className="small" style={{ marginTop: 6 }}>机审按此版本运行：{activeExecutionHash || '—'}</div>
-        <div className="small muted">effectiveAt: {activeEffectiveAt || '—'}</div>
-        <div className="small" style={{ marginTop: 6 }}>
-          规则与元素统一在 <Link to="/app/admin/sensitive/publish-center">发布中心</Link> 以 RuleBundle 发布与激活。
-        </div>
-      </div>
-
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <button className={activeTab === 'all' ? 'primary' : ''} onClick={() => setActiveTab('all')}>全部规则</button>
+          <button className={activeTab === 'draft' ? 'primary' : ''} onClick={() => setActiveTab('draft')}>草稿规则{draftCount ? `（${draftCount}）` : ''}</button>
           <button className={activeTab === 'running' ? 'primary' : ''} onClick={() => setActiveTab('running')}>运行中规则</button>
           <button className={activeTab === 'pending' ? 'primary' : ''} onClick={() => setActiveTab('pending')}>待发布规则</button>
           <button className={activeTab === 'disabled' ? 'primary' : ''} onClick={() => setActiveTab('disabled')}>已停用规则</button>
         </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="small">使用建议：先在“草稿规则”完成创建/修改，再切到“待发布规则”批量送发布，最后到发布中心生效。</div>
       </div>
 
       <RulePublishChecklist
@@ -420,11 +413,6 @@ export function RuleListPage() {
 
       {message && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{message}</div>}
       {error && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{error}</div>}
-      <div className="card" style={{ borderColor: '#facc15', color: '#854d0e', marginBottom: 12 }}>
-        已保存为草稿，需发布规则包后生效。
-        <a href="/app/admin/sensitive/publish-center" style={{ marginLeft: 8 }}>去发布中心</a>
-      </div>
-
       {showCreate && (
         <div className="card" style={{ marginBottom: 12 }}>
           <div className="sectionTitle">草稿入口：规则创建向导（两步）</div>
@@ -550,20 +538,20 @@ export function RuleListPage() {
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <select value={ruleTrack} onChange={(e) => setRuleTrack(e.target.value)}>
             {RULE_TRACK_OPTIONS.map((value) => (
-              <option key={value || 'ALL'} value={value}>{value || 'All Track'}</option>
+              <option key={value || 'ALL'} value={value}>{value || '全部轨道'}</option>
             ))}
           </select>
 
           <select value={ruleType} onChange={(e) => setRuleType(e.target.value)}>
             {RULE_TYPE_OPTIONS.map((value) => (
-              <option key={value || 'ALL'} value={value}>{value || 'All Type'}</option>
+              <option key={value || 'ALL'} value={value}>{value || '全部类型'}</option>
             ))}
           </select>
 
           {showListType && (
             <select value={listType} onChange={(e) => setListType(e.target.value)}>
               {LIST_TYPE_OPTIONS.map((value) => (
-                <option key={value || 'ALL'} value={value}>{value || 'All ListType'}</option>
+                <option key={value || 'ALL'} value={value}>{value || '全部清单类型'}</option>
               ))}
             </select>
           )}
