@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { RuleStatusLegend } from './RuleStatusLegend'
 import { RulePublishChecklist } from './RulePublishChecklist'
 import { RULE_SCOPE_FIELD_OPTIONS, type RuleScopeFieldKey } from '../review-new/modules/ruleScopeFields'
@@ -28,6 +28,40 @@ const TEXT_MATCH_MODE_OPTIONS = [
   { value: 'ORDERED_DISTANCE', label: '有序匹配+距离' },
 ] as const
 
+
+const RULE_TRACK_LABELS: Record<string, string> = {
+  ELEMENT_BASED: '元素规则',
+  AUTHORITATIVE_METADATA: '字段规则',
+}
+
+const RULE_TYPE_LABELS: Record<string, string> = {
+  TERM: '单词规则',
+  ENTITY: '主体规则',
+  THEME: '主题规则',
+  MATRIX: '组合规则',
+  LIST: '清单规则',
+}
+
+const LIST_TYPE_LABELS: Record<string, string> = {
+  BLACKLIST: '黑名单',
+  WHITELIST: '白名单',
+  BLOCKLIST: '拦截名单',
+  ALLOWLIST: '放行名单',
+}
+
+const MATCH_MODE_LABELS: Record<string, string> = {
+  WORD: '单词匹配',
+  PHRASE: '短语匹配',
+  UNORDERED_DISTANCE: '无序距离匹配',
+  ORDERED_DISTANCE: '有序距离匹配',
+  EXACT: '完全匹配',
+}
+
+function enumLabel(map: Record<string, string>, value?: string | null, fallback = '—') {
+  if (!value) return fallback
+  return map[value] || value
+}
+
 function statusTagStyle(status: string) {
   if (status === 'ACTIVE') return { background: '#dcfce7', color: '#166534' }
   if (status === 'READY') return { background: '#fef3c7', color: '#92400e' }
@@ -55,9 +89,18 @@ function hasPendingChange(rule: RuleView) {
 
 function displayRuleStatus(rule: RuleView) {
   const status = String(rule.ruleStatus || 'ACTIVE').toUpperCase()
+  if (status === 'DRAFT') return '草稿'
   if (status === 'READY') return '待发布'
   if (status === 'DISABLED') return '已暂停'
   return '运行中'
+}
+
+type CreateSelectorTarget = {
+  id: string
+  kind: 'ELEMENT' | 'TAG' | 'GROUP'
+  label: string
+  canonical: string
+  elementId?: string
 }
 
 function canDeleteRule(rule: RuleView) {
@@ -77,7 +120,7 @@ export function RuleListPage() {
   const [ruleType, setRuleType] = useState('')
   const [listType, setListType] = useState('')
   const [q, setQ] = useState('')
-  const [activeTab, setActiveTab] = useState<'all' | 'running' | 'pending' | 'disabled'>('all')
+  const [activeTab, setActiveTab] = useState<'all' | 'draft' | 'running' | 'pending' | 'disabled'>('all')
 
   const [showCreate, setShowCreate] = useState(false)
   const [createStep, setCreateStep] = useState<1 | 2>(1)
@@ -89,10 +132,10 @@ export function RuleListPage() {
   const [newReasonCode, setNewReasonCode] = useState('')
   const [newLevel, setNewLevel] = useState<'' | 'HIGH' | 'MEDIUM' | 'LOW'>('')
   const [selectorResults, setSelectorResults] = useState<{ elements: SelectorSearchItem[]; tags: SelectorSearchItem[]; groups: SelectorSearchItem[]; counts: { elements: number; tags: number; groups: number } }>({ elements: [], tags: [], groups: [], counts: { elements: 0, tags: 0, groups: 0 } })
+  const [selectedTargets, setSelectedTargets] = useState<CreateSelectorTarget[]>([])
   const [termSuggestLoading, setTermSuggestLoading] = useState(false)
     const [newSummary, setNewSummary] = useState('')
   const [newContexts, setNewContexts] = useState('')
-  const [selectedElementId, setSelectedElementId] = useState('')
   const [newSlop, setNewSlop] = useState('30')
 
   const [newListType, setNewListType] = useState<'BLOCKLIST' | 'ALLOWLIST'>('BLOCKLIST')
@@ -102,11 +145,11 @@ export function RuleListPage() {
   const [activeEffectiveAt, setActiveEffectiveAt] = useState<string | null>(null)
   const [showTesterOverlay, setShowTesterOverlay] = useState(false)
   const [selectedPendingRuleIds, setSelectedPendingRuleIds] = useState<string[]>([])
-  const [versionName, setVersionName] = useState(`过滤规则版本-${new Date().toISOString().slice(0, 19).replace('T', ' ')}`)
 
   const showListType = useMemo(() => ruleType === 'LIST' || ruleTrack === 'AUTHORITATIVE_METADATA', [ruleType, ruleTrack])
   const hasPendingChanges = useMemo(() => items.some((item) => hasPendingChange(item)), [items])
   const readyCount = useMemo(() => items.filter((item) => String(item.ruleStatus || '').toUpperCase() === 'READY').length, [items])
+  const draftCount = useMemo(() => items.filter((item) => String(item.ruleStatus || '').toUpperCase() === 'DRAFT').length, [items])
   const disabledOnlineCount = useMemo(
     () => items.filter((item) => String(item.ruleStatus || '').toUpperCase() === 'DISABLED' && item.isInActiveRuleset === true).length,
     [items],
@@ -118,6 +161,7 @@ export function RuleListPage() {
       const pending = Boolean(item.hasUnpublishedChanges) || status === 'READY' || (status === 'DISABLED' && item.isInActiveRuleset)
       return { item, status, pending }
     })
+    if (activeTab === 'draft') return normalized.filter(({ status }) => status === 'DRAFT').map(({ item }) => item)
     if (activeTab === 'running') return normalized.filter(({ status }) => status === 'ACTIVE').map(({ item }) => item)
     if (activeTab === 'pending') return normalized.filter(({ pending }) => pending).map(({ item }) => item)
     if (activeTab === 'disabled') return normalized.filter(({ status }) => status === 'DISABLED').map(({ item }) => item)
@@ -169,7 +213,7 @@ export function RuleListPage() {
     if (prefillCanonical) {
       setNewCanonical(prefillCanonical)
       setQ(prefillCanonical)
-      setMessage(`已为你预填创建 TERM 规则草稿：${prefillCanonical}`)
+      setMessage(`已为你预填创建单词规则草稿：${prefillCanonical}`)
     }
   }, [location.search])
 
@@ -212,12 +256,34 @@ export function RuleListPage() {
       .map((canonical) => ({ canonical }))
   }
 
+  function addTarget(target: CreateSelectorTarget) {
+    setSelectedTargets((prev) => (prev.some((item) => item.kind === target.kind && item.id === target.id) ? prev : [...prev, target]))
+  }
+
+  function removeTarget(target: CreateSelectorTarget) {
+    setSelectedTargets((prev) => prev.filter((item) => !(item.kind === target.kind && item.id === target.id)))
+  }
+
+  function resetCreateForm() {
+    setShowCreate(false)
+    setCreateStep(1)
+    setNewRuleId('')
+    setNewCanonical('')
+    setNewContexts('')
+    setNewSummary('')
+    setNewDimension('')
+    setNewReasonCode('')
+    setNewLevel('')
+    setSelectedTargets([])
+    setSelectorResults({ elements: [], tags: [], groups: [], counts: { elements: 0, tags: 0, groups: 0 } })
+  }
+
   async function handleCreate() {
     try {
       setError('')
       setMessage('')
       if (newScope.length === 0) {
-        setError('请至少选择一个过滤范围（scope）')
+        setError('请至少选择一个过滤范围')
         return
       }
       if (!newSummary.trim()) {
@@ -226,37 +292,39 @@ export function RuleListPage() {
       }
       if (newRuleKind === 'TEXT') {
         const useMatrix = ['UNORDERED_DISTANCE', 'ORDERED_DISTANCE'].includes(newTextMatchMode)
-        if (!newCanonical.trim()) {
-          setError('请选择/输入敏感元素')
+        if (selectedTargets.length === 0) {
+          setError('请先添加至少一个元素/标签/集合')
           return
         }
-        if (useMatrix && !newContexts.trim()) {
-          setError('距离匹配请至少填写一项上下文元素')
+        if (useMatrix && !newContexts.trim() && selectedTargets.length < 2) {
+          setError('距离匹配至少需要 2 条引用（或补充上下文元素）')
           return
         }
-        if (!selectedElementId) {
-          setError('请选择一个已存在元素；若未找到请先去元素库创建')
-          return
-        }
+
         if (!useMatrix) {
-          await createRule({
-            ruleId: newRuleId.trim() || undefined,
-            ruleType: 'TERM',
-            canonical: newCanonical.trim(),
-            elementId: selectedElementId,
-            summary: newSummary.trim() || undefined,
-            matchMode: newTextMatchMode,
-            dimension1: newDimension || undefined,
-            dimension2: newReasonCode || undefined,
-            level: newLevel || undefined,
-            scope: newScope,
-          })
+          for (let i = 0; i < selectedTargets.length; i += 1) {
+            const target = selectedTargets[i]
+            await createRule({
+              ruleId: selectedTargets.length === 1 ? (newRuleId.trim() || undefined) : undefined,
+              ruleType: 'TERM',
+              canonical: target.canonical,
+              elementId: target.elementId,
+              summary: selectedTargets.length === 1 ? (newSummary.trim() || undefined) : `${newSummary.trim()} · ${target.label}`,
+              matchMode: newTextMatchMode,
+              dimension1: newDimension || undefined,
+              dimension2: newReasonCode || undefined,
+              level: newLevel || undefined,
+              scope: newScope,
+            })
+          }
         } else {
+          const [first, ...rest] = selectedTargets
+          const contextFromSelection = rest.map((item) => ({ canonical: item.canonical }))
           await createRule({
             ruleId: newRuleId.trim() || undefined,
             ruleType: 'MATRIX',
-            anchors: [{ canonical: newCanonical.trim() }],
-            contexts: normalizeLines(newContexts),
+            anchors: [{ canonical: first.canonical }],
+            contexts: [...contextFromSelection, ...normalizeLines(newContexts)],
             slop: Number.isFinite(Number(newSlop)) ? Number(newSlop) : null,
             order: newTextMatchMode === 'ORDERED_DISTANCE' ? 'ORDERED' : 'ANY',
             summary: newSummary.trim() || undefined,
@@ -269,7 +337,7 @@ export function RuleListPage() {
         }
       } else {
         if (!newMatchKey.trim()) {
-          setError('字段规则请填写匹配值')
+          setError('字段匹配规则请填写匹配值')
           return
         }
         await createRule({
@@ -285,17 +353,9 @@ export function RuleListPage() {
           scope: newScope,
         })
       }
-      setMessage('规则草稿已创建。提示：需前往发布中心发布 RuleBundle 后才会生效。')
-      setShowCreate(false)
-      setCreateStep(1)
-      setNewRuleId('')
-      setNewCanonical('')
-      setNewContexts('')
-      setNewSummary('')
-      setNewDimension('')
-      setNewReasonCode('')
-      setNewLevel('')
-      setSelectorResults({ elements: [], tags: [], groups: [], counts: { elements: 0, tags: 0, groups: 0 } })
+      setMessage(selectedTargets.length > 1 ? `已创建 ${selectedTargets.length} 条规则草稿。` : '规则草稿已创建。已切换到“草稿规则”标签，发布前可继续编辑。')
+      setActiveTab('draft')
+      resetCreateForm()
       await load()
     } catch (err: any) {
       setError(err?.message || '创建失败')
@@ -308,11 +368,11 @@ export function RuleListPage() {
       setMessage('')
       if (action === 'ready') {
         await markRuleReady(rule.ruleId)
-        setMessage(`已将 ${rule.ruleId} 设为待发布（READY）。`)
+        setMessage(`已将 ${rule.ruleId} 设为待发布。`)
       }
       if (action === 'disable') {
         await disableRule(rule.ruleId)
-        setMessage(`已停用 ${rule.ruleId}（DISABLED，需发布规则集后才会从线上移除）。`)
+        setMessage(`已停用 ${rule.ruleId}（需发布规则包后才会从线上移除）。`)
       }
       if (action === 'deleteDraft') {
         await deleteRule(rule.ruleId)
@@ -356,16 +416,10 @@ export function RuleListPage() {
       <div className="pageHeader">
         <div>
           <div className="title">过滤规则管理</div>
-          <div className="small">本页负责规则草稿管理与发布入口。规则变更需走统一规则集发布后才生效。</div>
+          <div className="small">当前生效规则包：{activeExecutionHash ? `版本 ${activeExecutionHash.slice(0, 8)}` : '未发布'} {activeEffectiveAt ? `· 生效于 ${activeEffectiveAt}` : ''}</div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button onClick={load}>刷新</button>
-          <input
-            value={versionName}
-            onChange={(e) => setVersionName(e.target.value)}
-            placeholder="发布版本名称（可修改）"
-            style={{ minWidth: 240 }}
-          />
           <button id="publish-ruleset-btn" onClick={() => navigate('/app/admin/sensitive/publish-center')}>
             前往发布中心
           </button>
@@ -375,22 +429,18 @@ export function RuleListPage() {
 
       <RuleStatusLegend />
 
-      <div className="card" style={{ marginBottom: 12, borderColor: '#dbeafe', background: '#f0f9ff' }}>
-        <div className="sectionTitle">规则执行版本（判定逻辑）</div>
-        <div className="small" style={{ marginTop: 6 }}>机审按此版本运行：{activeExecutionHash || '—'}</div>
-        <div className="small muted">effectiveAt: {activeEffectiveAt || '—'}</div>
-        <div className="small" style={{ marginTop: 6 }}>
-          规则与元素统一在 <Link to="/app/admin/sensitive/publish-center">发布中心</Link> 以 RuleBundle 发布与激活。
-        </div>
-      </div>
-
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <button className={activeTab === 'all' ? 'primary' : ''} onClick={() => setActiveTab('all')}>全部规则</button>
+          <button className={activeTab === 'draft' ? 'primary' : ''} onClick={() => setActiveTab('draft')}>草稿规则{draftCount ? `（${draftCount}）` : ''}</button>
           <button className={activeTab === 'running' ? 'primary' : ''} onClick={() => setActiveTab('running')}>运行中规则</button>
           <button className={activeTab === 'pending' ? 'primary' : ''} onClick={() => setActiveTab('pending')}>待发布规则</button>
           <button className={activeTab === 'disabled' ? 'primary' : ''} onClick={() => setActiveTab('disabled')}>已停用规则</button>
         </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="small">使用建议：先在“草稿规则”完成创建/修改，再切到“待发布规则”批量送发布，最后到发布中心生效。</div>
       </div>
 
       <RulePublishChecklist
@@ -420,19 +470,14 @@ export function RuleListPage() {
 
       {message && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{message}</div>}
       {error && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{error}</div>}
-      <div className="card" style={{ borderColor: '#facc15', color: '#854d0e', marginBottom: 12 }}>
-        已保存为草稿，需发布规则包后生效。
-        <a href="/app/admin/sensitive/publish-center" style={{ marginLeft: 8 }}>去发布中心</a>
-      </div>
-
       {showCreate && (
         <div className="card" style={{ marginBottom: 12 }}>
           <div className="sectionTitle">草稿入口：规则创建向导（两步）</div>
           {createStep === 1 && (
             <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
               <select value={newRuleKind} onChange={(e) => setNewRuleKind(e.target.value as 'TEXT' | 'FIELD')}>
-                <option value="TEXT">文本规则</option>
-                <option value="FIELD">字段规则</option>
+                <option value="TEXT">元素匹配规则</option>
+                <option value="FIELD">字段匹配规则</option>
               </select>
               <button className="primary" onClick={() => setCreateStep(2)}>下一步</button>
             </div>
@@ -440,7 +485,7 @@ export function RuleListPage() {
           {createStep === 2 && (
             <div style={{ marginTop: 10 }}>
               <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                <input placeholder="ruleId（可选）" value={newRuleId} onChange={(e) => setNewRuleId(e.target.value)} style={{ minWidth: 220 }} />
+                <input placeholder="规则ID（可选）" value={newRuleId} onChange={(e) => setNewRuleId(e.target.value)} style={{ minWidth: 220 }} />
                 <input placeholder="规则名（必填）" value={newSummary} onChange={(e) => setNewSummary(e.target.value)} style={{ minWidth: 280 }} />
               </div>
               <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
@@ -469,9 +514,22 @@ export function RuleListPage() {
                     <select value={newTextMatchMode} onChange={(e) => setNewTextMatchMode(e.target.value as any)}>
                       {TEXT_MATCH_MODE_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                     </select>
-                    <input placeholder="检索元素/标签/集合" value={newCanonical} onChange={(e) => { setNewCanonical(e.target.value); setSelectedElementId('') }} style={{ minWidth: 260 }} />
+                    <input placeholder="检索元素/标签/集合" value={newCanonical} onChange={(e) => { setNewCanonical(e.target.value) }} style={{ minWidth: 260 }} />
                   </div>
                   <div className="small muted" style={{ marginTop: 6 }}>仅可选择已存在对象（元素/标签/集合）；保存草稿后需发布规则包方可生效。</div>
+                  <div style={{ marginTop: 8 }}>
+                    <div className="small" style={{ marginBottom: 6 }}>已添加引用（创建前可删除）</div>
+                    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      {selectedTargets.length === 0 && <span className="small muted">暂未添加</span>}
+                      {selectedTargets.map((target) => (
+                        <span key={`${target.kind}-${target.id}`} className="badge" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          {target.label}
+                          <button type="button" className="ghostButton" style={{ padding: '0 6px' }} onClick={() => removeTarget(target)}>×</button>
+                        </span>
+                      ))}
+                      {selectedTargets.length > 0 && <button type="button" className="ghostButton" onClick={() => setSelectedTargets([])}>清空</button>}
+                    </div>
+                  </div>
                   {termSuggestLoading && <div className="small muted" style={{ marginTop: 6 }}>元素检索中…</div>}
                   {!termSuggestLoading && newCanonical.trim() && (
                     <div style={{ marginTop: 8 }}>
@@ -483,17 +541,44 @@ export function RuleListPage() {
                             key={item.elementId || item.id}
                             type="button"
                             className="ghostButton"
-                            style={selectedElementId === item.elementId ? { borderColor: '#2563eb', color: '#1d4ed8' } : undefined}
                             onClick={() => {
-                              setSelectedElementId(String(item.elementId || ''))
-                              setNewCanonical(String(item.term || ''))
+                              const next: CreateSelectorTarget = {
+                                id: String(item.elementId || item.id),
+                                kind: 'ELEMENT',
+                                label: `[元素] ${String(item.term || item.name || item.id)}`,
+                                canonical: String(item.term || item.name || ''),
+                                elementId: String(item.elementId || ''),
+                              }
+                              addTarget(next)
                             }}
                           >
-                            [词] {item.term} · {item.elementId}
+                            + [词] {item.term} · {item.elementId}
                           </button>
                         ))}
-                        {selectorResults.tags.map((item) => <span key={`tag-${item.id}`} className="small" style={{ border: '1px solid #ddd', padding: '4px 8px', borderRadius: 6 }}>[标签] {item.name}</span>)}
-                        {selectorResults.groups.map((item) => <span key={`group-${item.id}`} className="small" style={{ border: '1px solid #ddd', padding: '4px 8px', borderRadius: 6 }}>[集合] {item.name}</span>)}
+                        {selectorResults.tags.map((item) => (
+                          <button
+                            key={`tag-${item.id}`}
+                            type="button"
+                            className="ghostButton"
+                            onClick={() => {
+                              addTarget({ id: String(item.id), kind: 'TAG', label: `[标签] ${String(item.name || item.id)}`, canonical: String(item.name || '') })
+                            }}
+                          >
+                            + [标签] {item.name}
+                          </button>
+                        ))}
+                        {selectorResults.groups.map((item) => (
+                          <button
+                            key={`group-${item.id}`}
+                            type="button"
+                            className="ghostButton"
+                            onClick={() => {
+                              addTarget({ id: String(item.id), kind: 'GROUP', label: `[集合] ${String(item.name || item.id)}`, canonical: String(item.name || '') })
+                            }}
+                          >
+                            + [集合] {item.name}
+                          </button>
+                        ))}
                       </div>
                     </div>
                   )}
@@ -501,11 +586,11 @@ export function RuleListPage() {
                     <div className="small muted" style={{ marginTop: 6 }}>
                       未找到词/标签/集合，请先创建后再引用。
                       <div style={{ marginTop: 6 }}>
-                        <Link to={`/app/admin/sensitive/terms?prefill=${encodeURIComponent(newCanonical.trim())}`}>去元素库新增词</Link>
+                        <button onClick={() => navigate(`/app/admin/sensitive/terms?prefill=${encodeURIComponent(newCanonical.trim())}`)} style={{ border: "none", background: "none", padding: 0, color: "#2563eb", textDecoration: "underline", cursor: "pointer" }}>去元素库新增词</button>
                         <span style={{ margin: '0 8px' }}>·</span>
-                        <Link to={`/app/admin/sensitive/taxonomy?tab=tags&prefill=${encodeURIComponent(newCanonical.trim())}`}>去标签页新增标签</Link>
+                        <button onClick={() => navigate(`/app/admin/sensitive/taxonomy?tab=tags&prefill=${encodeURIComponent(newCanonical.trim())}`)} style={{ border: "none", background: "none", padding: 0, color: "#2563eb", textDecoration: "underline", cursor: "pointer" }}>去标签页新增标签</button>
                         <span style={{ margin: '0 8px' }}>·</span>
-                        <Link to={`/app/admin/sensitive/taxonomy?tab=groups&prefill=${encodeURIComponent(newCanonical.trim())}`}>去集合页新增集合</Link>
+                        <button onClick={() => navigate(`/app/admin/sensitive/taxonomy?tab=groups&prefill=${encodeURIComponent(newCanonical.trim())}`)} style={{ border: "none", background: "none", padding: 0, color: "#2563eb", textDecoration: "underline", cursor: "pointer" }}>去集合页新增集合</button>
                       </div>
                     </div>
                   )}
@@ -520,13 +605,13 @@ export function RuleListPage() {
               {newRuleKind === 'FIELD' && (
                 <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
                   <select value={newListType} onChange={(e) => setNewListType(e.target.value as 'BLOCKLIST' | 'ALLOWLIST')}>
-                    {CREATE_LIST_TYPE_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+                    {CREATE_LIST_TYPE_OPTIONS.map((value) => <option key={value} value={value}>{enumLabel(LIST_TYPE_LABELS, value)}</option>)}
                   </select>
                   <input placeholder="字段值（完全匹配）" value={newMatchKey} onChange={(e) => setNewMatchKey(e.target.value)} style={{ minWidth: 260 }} />
                 </div>
               )}
               <div style={{ marginTop: 8 }}>
-                <div className="small muted" style={{ marginBottom: 6 }}>过滤范围（scope，至少一项）</div>
+                <div className="small muted" style={{ marginBottom: 6 }}>过滤范围（至少一项）</div>
                 <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
                   {RULE_SCOPE_FIELD_OPTIONS.map((item) => (
                     <label key={item.key} className="small" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -550,25 +635,25 @@ export function RuleListPage() {
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <select value={ruleTrack} onChange={(e) => setRuleTrack(e.target.value)}>
             {RULE_TRACK_OPTIONS.map((value) => (
-              <option key={value || 'ALL'} value={value}>{value || 'All Track'}</option>
+              <option key={value || 'ALL'} value={value}>{value ? enumLabel(RULE_TRACK_LABELS, value) : '全部轨道'}</option>
             ))}
           </select>
 
           <select value={ruleType} onChange={(e) => setRuleType(e.target.value)}>
             {RULE_TYPE_OPTIONS.map((value) => (
-              <option key={value || 'ALL'} value={value}>{value || 'All Type'}</option>
+              <option key={value || 'ALL'} value={value}>{value ? enumLabel(RULE_TYPE_LABELS, value) : '全部类型'}</option>
             ))}
           </select>
 
           {showListType && (
             <select value={listType} onChange={(e) => setListType(e.target.value)}>
               {LIST_TYPE_OPTIONS.map((value) => (
-                <option key={value || 'ALL'} value={value}>{value || 'All ListType'}</option>
+                <option key={value || 'ALL'} value={value}>{value ? enumLabel(LIST_TYPE_LABELS, value) : '全部清单类型'}</option>
               ))}
             </select>
           )}
 
-          <input placeholder="搜索 ruleId / summary" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 260 }} />
+          <input placeholder="搜索规则ID / 规则名称" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 260 }} />
 
           <button className="primary" onClick={load}>筛选</button>
           <button onClick={() => { setRuleTrack(''); setRuleType(''); setListType(''); setQ('') }}>重置</button>
@@ -587,9 +672,9 @@ export function RuleListPage() {
                 <th>规则名</th>
                 <th>规则类型</th>
                 <th>匹配方式</th>
-                <th>元素(数量)</th>
+                <th>命中对象数</th>
                 <th>状态</th>
-                <th>创建信息</th>
+                <th>维护信息</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -612,10 +697,10 @@ export function RuleListPage() {
                       <div className="small muted">{item.summary}</div>
                     </td>
                     <td>
-                      <div><span className="tag" style={{ marginRight: 6 }}>{item.ruleType}</span></div>
-                      <div className="small muted">{item.ruleTrack}</div>
+                      <div><span className="tag" style={{ marginRight: 6 }}>{enumLabel(RULE_TYPE_LABELS, item.ruleType)}</span></div>
+                      <div className="small muted">{enumLabel(RULE_TRACK_LABELS, item.ruleTrack)}</div>
                     </td>
-                    <td>{item.matchMode || '—'}</td>
+                    <td>{enumLabel(MATCH_MODE_LABELS, item.matchMode)}</td>
                     <td>{item.elementCount == null ? '—' : item.elementCount}</td>
                     <td>
                       <div className="small">
@@ -632,7 +717,7 @@ export function RuleListPage() {
                     </td>
                     <td>
                       <div className="small">创建时间：{item.createdAt || '—'}</div>
-                      <div className="small muted">创建人：{item.createdByName || (item.createdBy == null ? '—' : `user#${item.createdBy}`)}</div>
+                      <div className="small muted">创建人：{item.createdByName || (item.createdBy == null ? '—' : `用户#${item.createdBy}`)}</div>
                     </td>
                     <td>
                       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -641,7 +726,29 @@ export function RuleListPage() {
                         </button>
 
                         {canEdit(item) && <button className="ghostButton" onClick={() => handleAction('ready', item)}>去发布</button>}
-                        <button className="ghostButton" onClick={async () => { const coverage = await getRuleCoverage(item.ruleId, 10); window.alert(`覆盖数: ${coverage.coveredCount}\n样例: ${JSON.stringify((coverage.sampleElements || []).slice(0, 3))}`) }}>覆盖分析</button>
+                        <button
+                          className="ghostButton"
+                          onClick={async () => {
+                            if (!item.isInActiveRuleset) {
+                              window.alert('该规则当前不在生效版本中，暂时无法做覆盖分析。\n请先发布该规则（或切换生效版本）后再试。')
+                              return
+                            }
+                            try {
+                              const coverage = await getRuleCoverage(item.ruleId, 10)
+                              window.alert(`覆盖数量：${coverage.coveredCount}\n样例（最多3条）：${JSON.stringify((coverage.sampleElements || []).slice(0, 3))}`)
+                            } catch (err: any) {
+                              const rawMessage = String(err?.message || '')
+                              const lower = rawMessage.toLowerCase()
+                              if ((lower.includes('not found') && lower.includes('active') && (lower.includes('bundle') || lower.includes('ruleset'))) || lower.includes('rule not found in active bundle')) {
+                                window.alert('当前生效规则包中未包含该规则，暂时无法做覆盖分析。\n请先将该规则发布（或切换到包含该规则的生效版本）后再试。')
+                                return
+                              }
+                              window.alert(`覆盖分析失败：${rawMessage || '请稍后重试'}`)
+                            }
+                          }}
+                        >
+                          覆盖分析
+                        </button>
                         {activeTab === 'pending' && (
                           <button
                             className="ghostButton"

@@ -2,22 +2,24 @@
 FROM node:20-bullseye-slim AS builder
 WORKDIR /app
 
-RUN apt-get update -y \
+RUN sed -i '/bullseye-updates/d' /etc/apt/sources.list \
+ && apt-get update -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -y \
  && apt-get install -y --no-install-recommends openssl ca-certificates curl \
  && rm -rf /var/lib/apt/lists/*
 
-RUN npm config set registry https://registry.npmmirror.com \
- && npm config set fetch-retries 5 \
- && npm config set fetch-retry-mintimeout 20000 \
- && npm config set fetch-retry-maxtimeout 120000
+ARG NPM_REGISTRY=https://registry.npmjs.org
+ENV npm_config_registry=${NPM_REGISTRY} \
+    npm_config_fetch_retries=5 \
+    npm_config_fetch_retry_mintimeout=20000 \
+    npm_config_fetch_retry_maxtimeout=120000
 
 # install deps (web + server)
+COPY package*.json ./
 COPY services/audit-core/web/package*.json services/audit-core/web/
 COPY services/audit-core/server/package*.json services/audit-core/server/
 COPY services/audit-core/server/prisma services/audit-core/server/prisma
 
-RUN npm --prefix services/audit-core/web install --legacy-peer-deps
-RUN npm --prefix services/audit-core/server install --legacy-peer-deps --ignore-scripts
+RUN npm install --legacy-peer-deps --ignore-scripts --no-audit --no-fund --registry=${NPM_REGISTRY}
 
 # copy sources
 COPY services/audit-core/web services/audit-core/web
@@ -49,7 +51,8 @@ FROM node:20-bullseye-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 
-RUN apt-get update -y \
+RUN sed -i '/bullseye-updates/d' /etc/apt/sources.list \
+ && apt-get update -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -y \
  && apt-get install -y --no-install-recommends openssl ca-certificates curl \
  && rm -rf /var/lib/apt/lists/*
 
@@ -57,19 +60,23 @@ RUN apt-get update -y \
 WORKDIR /app/services/audit-core/server
 
 # prod deps
+ARG NPM_REGISTRY=https://registry.npmjs.org
 COPY --from=builder /app/services/audit-core/server/package*.json ./
 COPY --from=builder /app/services/audit-core/server/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/services/audit-core/server/prisma ./prisma
 RUN sed -i 's/\r$//' ./prisma/init-db.sh && chmod +x ./prisma/init-db.sh
 
-ENV npm_config_ignore_scripts=true
-RUN npm config set registry https://registry.npmmirror.com \
- && npm install --omit=dev --legacy-peer-deps --no-audit --no-fund
+ENV npm_config_ignore_scripts=true \
+    npm_config_registry=${NPM_REGISTRY} \
+    npm_config_fetch_retries=5 \
+    npm_config_fetch_retry_mintimeout=20000 \
+    npm_config_fetch_retry_maxtimeout=120000
+RUN npm install --omit=dev --legacy-peer-deps --no-audit --no-fund --registry=${NPM_REGISTRY}
 
 # prisma engines
-COPY --from=builder /app/services/audit-core/server/node_modules/.prisma ./node_modules/.prisma
-COPY --from=builder /app/services/audit-core/server/node_modules/@prisma ./node_modules/@prisma
-COPY --from=builder /app/services/audit-core/server/node_modules/prisma ./node_modules/prisma
+COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
+COPY --from=builder /app/node_modules/prisma ./node_modules/prisma
 RUN mkdir -p ./node_modules/.bin \
  && ln -sf ../prisma/build/index.js ./node_modules/.bin/prisma
 

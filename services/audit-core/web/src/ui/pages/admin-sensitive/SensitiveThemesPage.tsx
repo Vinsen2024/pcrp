@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPatch, apiPost, apiPut } from '../../../api/client'
-import type { SensitiveLevel, SensitiveLibraryReleaseItem, SensitiveThemeItem } from '../../../types/dto'
+import type { SensitiveLevel, SensitiveThemeItem } from '../../../types/dto'
 import { DIMENSION_OPTIONS, getReasonOptions } from './riskDimensions'
 import { ElementCapabilityBanner } from './ElementCapabilityBanner'
 import { ElementRuleReferencesCard } from './ElementRuleReferencesCard'
+import { useTaxonomyOptions } from '../../components/admin-sensitive/useTaxonomyOptions'
+import { TaxonomyBindingsEditor } from '../../components/admin-sensitive/TaxonomyBindingsEditor'
 
 const LEVEL_OPTIONS: SensitiveLevel[] = ['HIGH', 'MEDIUM', 'LOW']
 
@@ -20,6 +22,8 @@ type ThemeFormState = {
   aliasesText: string
   variantsText: string
   synonymsText: string
+  tagIds: string[]
+  groupIds: string[]
 }
 
 const emptyForm: ThemeFormState = {
@@ -33,6 +37,8 @@ const emptyForm: ThemeFormState = {
   aliasesText: '',
   variantsText: '',
   synonymsText: '',
+  tagIds: [],
+  groupIds: [],
 }
 
 export function SensitiveThemesPage() {
@@ -41,15 +47,29 @@ export function SensitiveThemesPage() {
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
   const [enabledFilter, setEnabledFilter] = useState('')
-  const [publishedFilter, setPublishedFilter] = useState('')
   const [query, setQuery] = useState('')
-  const [activeRelease, setActiveRelease] = useState<SensitiveLibraryReleaseItem | null>(null)
-  const [activeLoading, setActiveLoading] = useState(false)
 
   const [form, setForm] = useState<ThemeFormState>(emptyForm)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
+  const { tags, groups } = useTaxonomyOptions()
 
+  const tagNameMap = useMemo(() => new Map(tags.map((item) => [item.id, item.name])), [tags])
+  const groupNameMap = useMemo(() => new Map(groups.map((item) => [item.id, item.name])), [groups])
+  const formatBindings = (tagIds?: string[], groupIds?: string[]) => {
+    const tags = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
+    const groups = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
+    return `标签: ${tags.length ? tags.join(' / ') : '—'}；集合: ${groups.length ? groups.join(' / ') : '—'}`
+  }
+
+  const formatTagNames = (tagIds?: string[]) => {
+    const tagNames = (Array.isArray(tagIds) ? tagIds : []).map((id) => tagNameMap.get(String(id)) || String(id))
+    return tagNames.length ? tagNames.join(' / ') : '—'
+  }
+  const formatGroupNames = (groupIds?: string[]) => {
+    const groupNames = (Array.isArray(groupIds) ? groupIds : []).map((id) => groupNameMap.get(String(id)) || String(id))
+    return groupNames.length ? groupNames.join(' / ') : '—'
+  }
   const sortedItems = useMemo(
     () => [...items].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')),
     [items],
@@ -63,10 +83,6 @@ export function SensitiveThemesPage() {
       return (item.description || '').toLowerCase().includes(trimmed)
     })
   }, [query, sortedItems])
-  const activeThemeIds = useMemo(
-    () => new Set((activeRelease?.themes || []).map((item) => item.id)),
-    [activeRelease],
-  )
 
   async function load() {
     setLoading(true)
@@ -74,7 +90,6 @@ export function SensitiveThemesPage() {
     try {
       const params = new URLSearchParams()
       if (enabledFilter) params.set('enabled', enabledFilter)
-      if (publishedFilter) params.set('published', publishedFilter)
       const resp = await apiGet<ThemesResponse>(`/api/admin/sensitive/themes?${params.toString()}`)
       setItems(resp.items)
     } catch (error: any) {
@@ -87,22 +102,7 @@ export function SensitiveThemesPage() {
   useEffect(() => {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabledFilter, publishedFilter])
-
-  useEffect(() => {
-    const loadActive = async () => {
-      setActiveLoading(true)
-      try {
-        const resp = await apiGet<{ ok: true; item: SensitiveLibraryReleaseItem | null }>('/api/admin/sensitive/releases/active')
-        setActiveRelease(resp.item)
-      } catch {
-        setActiveRelease(null)
-      } finally {
-        setActiveLoading(false)
-      }
-    }
-    loadActive()
-  }, [])
+  }, [enabledFilter])
 
   function resetForm() {
     setEditingId(null)
@@ -122,6 +122,8 @@ export function SensitiveThemesPage() {
       aliasesText: (item.aliases || []).join('\n'),
       variantsText: (item.variants || []).join('\n'),
       synonymsText: (item.synonyms || []).join('\n'),
+      tagIds: Array.isArray((item as any).tagIds) ? (item as any).tagIds : [],
+      groupIds: Array.isArray((item as any).groupIds) ? (item as any).groupIds : [],
     })
     setOk('')
     setErr('')
@@ -139,6 +141,8 @@ export function SensitiveThemesPage() {
       aliasesText: form.aliasesText,
       variantsText: form.variantsText,
       synonymsText: form.synonymsText,
+      tagIds: form.tagIds,
+      groupIds: form.groupIds,
     }
     if (!payload.code || !payload.name) {
       setErr('请填写 code 与 name')
@@ -196,17 +200,6 @@ export function SensitiveThemesPage() {
 
       {err && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{err}</div>}
       {ok && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{ok}</div>}
-
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="sectionTitle">当前元素快照版本</div>
-        <div className="small" style={{ marginTop: 6 }}>
-          {activeLoading ? '加载中…' : `configVersion：${activeRelease?.configVersion || '未入快照'}`}
-        </div>
-        <div className="small muted" style={{ marginTop: 4 }}>
-          变更仅更新草稿，需在版本快照切换后被机审读取。
-        </div>
-      </div>
-
       <ElementRuleReferencesCard elementId={editingId ? `THEME:${editingId}` : null} />
 
       <div className="card" style={{ marginBottom: 12 }}>
@@ -220,11 +213,6 @@ export function SensitiveThemesPage() {
             <option value="">全部状态</option>
             <option value="true">启用</option>
             <option value="false">停用</option>
-          </select>
-          <select value={publishedFilter} onChange={(e) => setPublishedFilter(e.target.value)}>
-            <option value="">是否入快照</option>
-            <option value="true">已入快照</option>
-            <option value="false">未入快照</option>
           </select>
         </div>
       </div>
@@ -300,6 +288,14 @@ export function SensitiveThemesPage() {
             <input type="checkbox" checked={form.enabled} onChange={(e) => setForm((prev) => ({ ...prev, enabled: e.target.checked }))} />
             启用
           </label>
+          <TaxonomyBindingsEditor
+            tagIds={form.tagIds}
+            groupIds={form.groupIds}
+            tags={tags}
+            groups={groups}
+            onChangeTagIds={(tagIds) => setForm((prev) => ({ ...prev, tagIds }))}
+            onChangeGroupIds={(groupIds) => setForm((prev) => ({ ...prev, groupIds }))}
+          />
         </div>
         <div className="row" style={{ gap: 8, marginTop: 10 }}>
           <button className="primary" disabled={saving} onClick={save}>{saving ? '保存中…' : editingId ? '保存修改' : '新增主题'}</button>
@@ -320,8 +316,9 @@ export function SensitiveThemesPage() {
                 <th style={{ width: 140 }}>风险维度</th>
                 <th style={{ width: 140 }}>解释维度</th>
                 <th style={{ width: 120 }}>敏感等级</th>
-                <th style={{ width: 120 }}>已入快照</th>
-                <th style={{ width: 120 }}>状态</th>
+                  <th style={{ width: 120 }}>状态</th>
+                <th style={{ width: 180 }}>标签</th>
+                <th style={{ width: 180 }}>集合</th>
                 <th style={{ width: 180 }}>操作</th>
               </tr>
             </thead>
@@ -339,8 +336,9 @@ export function SensitiveThemesPage() {
                   <td>{item.dimension || '-'}</td>
                   <td>{item.reasonCode || '-'}</td>
                   <td><span className={`badge level-${item.level.toLowerCase()}`}>{item.level}</span></td>
-                  <td><span className="badge">{activeThemeIds.has(item.id) ? '已入快照' : '-'}</span></td>
                   <td>{item.enabled ? '启用' : '停用'}</td>
+                  <td><span className="small">{formatTagNames((item as any).tagIds)}</span></td>
+                  <td><span className="small">{formatGroupNames((item as any).groupIds)}</span></td>
                   <td>
                     <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                       <button onClick={() => startEdit(item)}>编辑</button>
