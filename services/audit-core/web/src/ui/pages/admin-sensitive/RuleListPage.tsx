@@ -517,6 +517,19 @@ export function RuleListPage() {
                     <input placeholder="检索元素/标签/集合" value={newCanonical} onChange={(e) => { setNewCanonical(e.target.value) }} style={{ minWidth: 260 }} />
                   </div>
                   <div className="small muted" style={{ marginTop: 6 }}>仅可选择已存在对象（元素/标签/集合）；保存草稿后需发布规则包方可生效。</div>
+                  <div style={{ marginTop: 8 }}>
+                    <div className="small" style={{ marginBottom: 6 }}>已添加引用（创建前可删除）</div>
+                    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      {selectedTargets.length === 0 && <span className="small muted">暂未添加</span>}
+                      {selectedTargets.map((target) => (
+                        <span key={`${target.kind}-${target.id}`} className="badge" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          {target.label}
+                          <button type="button" className="ghostButton" style={{ padding: '0 6px' }} onClick={() => removeTarget(target)}>×</button>
+                        </span>
+                      ))}
+                      {selectedTargets.length > 0 && <button type="button" className="ghostButton" onClick={() => setSelectedTargets([])}>清空</button>}
+                    </div>
+                  </div>
                   {termSuggestLoading && <div className="small muted" style={{ marginTop: 6 }}>元素检索中…</div>}
                   {!termSuggestLoading && newCanonical.trim() && (
                     <div style={{ marginTop: 8 }}>
@@ -537,7 +550,6 @@ export function RuleListPage() {
                                 elementId: String(item.elementId || ''),
                               }
                               addTarget(next)
-                              setNewCanonical('')
                             }}
                           >
                             + [词] {item.term} · {item.elementId}
@@ -550,7 +562,6 @@ export function RuleListPage() {
                             className="ghostButton"
                             onClick={() => {
                               addTarget({ id: String(item.id), kind: 'TAG', label: `[标签] ${String(item.name || item.id)}`, canonical: String(item.name || '') })
-                              setNewCanonical('')
                             }}
                           >
                             + [标签] {item.name}
@@ -563,25 +574,11 @@ export function RuleListPage() {
                             className="ghostButton"
                             onClick={() => {
                               addTarget({ id: String(item.id), kind: 'GROUP', label: `[集合] ${String(item.name || item.id)}`, canonical: String(item.name || '') })
-                              setNewCanonical('')
                             }}
                           >
                             + [集合] {item.name}
                           </button>
                         ))}
-                      </div>
-                      <div style={{ marginTop: 8 }}>
-                        <div className="small" style={{ marginBottom: 6 }}>已添加引用（创建前可删除）</div>
-                        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                          {selectedTargets.length === 0 && <span className="small muted">暂未添加</span>}
-                          {selectedTargets.map((target) => (
-                            <span key={`${target.kind}-${target.id}`} className="badge" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                              {target.label}
-                              <button type="button" className="ghostButton" style={{ padding: '0 6px' }} onClick={() => removeTarget(target)}>×</button>
-                            </span>
-                          ))}
-                          {selectedTargets.length > 0 && <button type="button" className="ghostButton" onClick={() => setSelectedTargets([])}>清空</button>}
-                        </div>
                       </div>
                     </div>
                   )}
