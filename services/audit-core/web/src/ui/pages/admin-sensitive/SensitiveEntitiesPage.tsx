@@ -340,6 +340,7 @@ export function SensitiveEntitiesPage() {
                     {item.aliasesCount > 0 && (
                       <div className="small muted">aliases: {item.aliases.slice(0, 3).join(' / ')}{item.aliasesCount > 3 ? '…' : ''}</div>
                     )}
+                    <div className="small muted">{formatBindings((item as any).tagIds, (item as any).groupIds)}</div>
                   </td>
                   <td>{item.aliasesCount}</td>
                   <td>{item.dimension || '-'}</td>
