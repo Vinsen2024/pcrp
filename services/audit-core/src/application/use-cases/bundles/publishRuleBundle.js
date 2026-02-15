@@ -1,6 +1,6 @@
 import { buildRuleBundlePayload } from './buildRuleBundlePayload.js';
 
-function buildImpactDigestText({ version, fingerprint, impactReport }) {
+function buildImpactDigestText({ version, fingerprint, impactReport, previewOnly = false }) {
   const summary = impactReport?.summary || {};
   const impacted = Array.isArray(impactReport?.rulesImpacted) ? impactReport.rulesImpacted : [];
   const grouped = impacted.reduce((acc, item) => {
@@ -15,7 +15,7 @@ function buildImpactDigestText({ version, fingerprint, impactReport }) {
     return `${type}: ${top.join(', ')}${more}`;
   });
   return [
-    `bundle v${version} ${fingerprint}`,
+    previewOnly ? `bundle preview ${fingerprint}` : `bundle v${version} ${fingerprint}`,
     `changedElements=${summary.changedElementCount || 0}, changedRules=${summary.changedRuleCount || 0}, impactedRules=${summary.impactedRuleCount || 0}`,
     `rulesImpacted=${parts.join(' | ') || 'none'}`,
   ].join('\n');
@@ -26,6 +26,7 @@ export async function publishRuleBundle({ deps, req }) {
   if (!tenantId) return { status: 400, error: 'tenantId is required' };
 
   const includeImpact = String(req?.query?.includeImpact || req?.body?.includeImpact || '0') === '1' || req?.body?.includeImpact === true;
+  const previewOnly = String(req?.query?.preview || req?.body?.preview || '0') === '1' || req?.body?.preview === true;
   const allowNoOp = req?.body?.allowNoOp !== false;
   const { payload, fingerprint, counts, publishReport, impactReport } = await buildRuleBundlePayload({ deps, tenantId });
   if (Array.isArray(publishReport?.validation?.missingRefs) && publishReport.validation.missingRefs.length > 0) {
@@ -49,6 +50,29 @@ export async function publishRuleBundle({ deps, req }) {
     };
   }
 
+  const impactDigestText = buildImpactDigestText({
+    version: null,
+    fingerprint,
+    impactReport,
+    previewOnly,
+  });
+
+  if (previewOnly) {
+    return {
+      ok: true,
+      preview: true,
+      fingerprint,
+      counts,
+      publishReport: {
+        ...publishReport,
+        flags: { noOp: Boolean(impactReport?.noOp) },
+        reason: impactReport?.noOp ? 'no-op preview: runtime result not expected to change' : 'preview generated with effective diffs',
+      },
+      impactReport: includeImpact ? impactReport : { summary: impactReport.summary, noOp: impactReport.noOp },
+      impactDigestText,
+    };
+  }
+
   const created = await deps.ruleBundleRepo.publish({
     tenantId,
     actorId: req?.user?.id || null,
@@ -57,10 +81,11 @@ export async function publishRuleBundle({ deps, req }) {
     payloadJson: payload,
   });
 
-  const impactDigestText = buildImpactDigestText({
+  const publishImpactDigestText = buildImpactDigestText({
     version: created.version,
     fingerprint,
     impactReport,
+    previewOnly: false,
   });
 
   return {
@@ -76,7 +101,7 @@ export async function publishRuleBundle({ deps, req }) {
       reason: impactReport?.noOp ? 'no-op publish: runtime result not expected to change' : 'bundle published with effective diffs',
     },
     impactReport: includeImpact ? impactReport : { summary: impactReport.summary, noOp: impactReport.noOp },
-    impactDigestText,
+    impactDigestText: publishImpactDigestText,
   };
 }
 

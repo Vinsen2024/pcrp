@@ -31,6 +31,13 @@ export async function publishBundle(note?: string, includeImpact = false, allowN
   return apiPost(`/api/bundles/publish${includeImpact ? '?includeImpact=1' : ''}`, { note: note || null, includeImpact, allowNoOp })
 }
 
+export async function previewBundle(note?: string, includeImpact = true, allowNoOp = true): Promise<{ preview: true; fingerprint: string; counts?: Record<string, number>; publishReport?: any; impactReport?: any; impactDigestText?: string }> {
+  const params = new URLSearchParams()
+  if (includeImpact) params.set('includeImpact', '1')
+  params.set('preview', '1')
+  return apiPost(`/api/bundles/publish?${params.toString()}`, { note: note || null, includeImpact, allowNoOp, preview: true })
+}
+
 export async function activateBundle(id: string): Promise<{ ok: true; activeBundleId: string }> {
   return apiPost(`/api/bundles/${encodeURIComponent(id)}/activate`, {})
 }
