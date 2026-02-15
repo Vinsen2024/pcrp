@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { getActiveBundle } from '../../../api/bundles'
-import { getRuleCoverage } from '../../../api/machineReviewRules'
 import {
+  disableRule,
   deleteRule,
+  getRuleCoverage,
   getRuleDetail,
   markRuleReady,
   type RuleView,
@@ -30,6 +31,45 @@ function parseMessage(error: unknown, fallback: string) {
 function formatScopeLabels(scope?: RuleScopeFieldKey[]) {
   if (!Array.isArray(scope) || scope.length === 0) return '—'
   return scope.map((key) => RULE_SCOPE_FIELD_LABELS[key] || key).join('、')
+}
+
+function getRuleStatusLabel(item: RuleView | null, activeBundleVersion: string) {
+  const status = String(item?.ruleStatus || 'ACTIVE').toUpperCase()
+  if (status === 'DRAFT') return '草稿'
+  if (item?.isInActiveRuleset) return `已在生效规则包（${activeBundleVersion}）`
+  if (status === 'READY') return '待发布'
+  if (status === 'DISABLED') return '已停用（待发布）'
+  return '未生效'
+}
+
+function getMatchModeLabel(mode: string) {
+  const upper = String(mode || '').toUpperCase()
+  if (upper === 'WORD') return '词匹配'
+  if (upper === 'PHRASE') return '短语匹配'
+  if (upper === 'ORDERED_DISTANCE') return '有序邻近'
+  if (upper === 'UNORDERED_DISTANCE') return '无序邻近'
+  return upper || '—'
+}
+
+function getOrderLabel(order: string) {
+  return String(order || '').toUpperCase() === 'ORDERED' ? '有序' : '无序'
+}
+
+function getElementKindLabel(kind: string) {
+  const upper = String(kind || '').toUpperCase()
+  if (upper === 'TERM') return '术语'
+  if (upper === 'ENTITY') return '实体'
+  if (upper === 'THEME') return '主题'
+  if (upper === 'COOCCURRENCE') return '共现'
+  return upper || '—'
+}
+
+function getRoleLabel(role?: string | null) {
+  const upper = String(role || '').toUpperCase()
+  if (upper === 'ANCHOR') return '锚点'
+  if (upper === 'CONTEXT') return '上下文'
+  if (upper === 'PRIMARY') return '主元素'
+  return upper || '—'
 }
 
 function extractSelector(ruleEvidence?: Record<string, unknown> | null) {
@@ -90,6 +130,12 @@ function canDeleteRuleItem(item: RuleView | null) {
   if (!item) return false
   const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
   return ['DRAFT', 'READY'].includes(status) && !item.isInActiveRuleset && !item.lastPublishedAt
+}
+
+function canDisableRule(item: RuleView | null) {
+  if (!item) return false
+  const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
+  return ['TERM', 'MATRIX'].includes(item.ruleType) && status !== 'DISABLED'
 }
 
 export function RuleDetailPage() {
@@ -180,14 +226,7 @@ export function RuleDetailPage() {
   const matrixInfo = useMemo(() => extractMatrix(item?.ruleEvidence), [item?.ruleEvidence])
   const actionInfo = useMemo(() => extractAction(item?.ruleEvidence, item), [item?.ruleEvidence, item])
 
-  const statusText = useMemo(() => {
-    const status = String(item?.ruleStatus || 'ACTIVE').toUpperCase()
-    if (status === 'DRAFT') return 'Draft'
-    if (item?.isInActiveRuleset) return `In Active Bundle (${activeBundleVersion})`
-    if (status === 'READY') return 'Ready（待发布）'
-    if (status === 'DISABLED') return 'Disabled（待发布）'
-    return 'Not In Active Bundle'
-  }, [item, activeBundleVersion])
+  const statusText = useMemo(() => getRuleStatusLabel(item, activeBundleVersion), [item, activeBundleVersion])
 
   function normalizeLines(text: string) {
     return text
@@ -270,6 +309,21 @@ export function RuleDetailPage() {
     }
   }
 
+  async function handleDisable() {
+    if (!item || !canDisableRule(item)) return
+    setSaving(true)
+    setError('')
+    try {
+      await disableRule(item.ruleId)
+      setMessage('已停用该规则，请前往发布中心完成发布。')
+      await loadDetail()
+    } catch (err) {
+      setError(parseMessage(err, '停用失败'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function runCoverage() {
     if (!item) return
     try {
@@ -294,6 +348,8 @@ export function RuleDetailPage() {
           <button onClick={runCoverage}>覆盖分析</button>
           <Link to="/app/admin/sensitive/publish-center"><button>去发布中心</button></Link>
           {canEdit(item) && <button className="primary" onClick={handleSaveDraft} disabled={saving}>保存草稿</button>}
+          {canDisableRule(item) && <button onClick={handleDisable} disabled={saving}>停用规则</button>}
+          {canDeleteRuleItem(item) && <button onClick={handleDelete} disabled={saving}>删除草稿</button>}
           <Link to="/app/admin/sensitive/rules"><button>返回列表</button></Link>
         </div>
       </div>
@@ -309,15 +365,14 @@ export function RuleDetailPage() {
               <div>
                 <div className="sectionTitle">规则编辑区</div>
                 <details open style={{ marginTop: 8 }}>
-                  <summary className="small" style={{ cursor: 'pointer', fontWeight: 700 }}>A) Selector（选择器）</summary>
-                  <div className="small" style={{ marginTop: 6 }}>selector.type：{draftSelectorInfo.type}</div>
-                  <div className="small">selector.idsCount：{draftSelectorInfo.ids.length}</div>
-                  <div className="small">selector.query：{Object.keys(draftSelectorInfo.query).length > 0 ? JSON.stringify(draftSelectorInfo.query) : '—'}</div>
+                  <summary className="small" style={{ cursor: 'pointer', fontWeight: 700 }}>A）选择条件</summary>
+                  <div className="small" style={{ marginTop: 6 }}>选择器类型：{draftSelectorInfo.type}</div>
+                  <div className="small">选择器引用数量：{draftSelectorInfo.ids.length}</div>
                   {selectorErrorRefs.length > 0 && (
                     <div style={{ marginTop: 8 }}>
-                      <div className="small" style={{ color: '#a40000' }}>INVALID_SELECTOR_REF（点击展开详情）</div>
+                      <div className="small" style={{ color: '#a40000' }}>存在无效选择器引用（点击展开详情）</div>
                       <details style={{ marginTop: 4 }}>
-                        <summary className="small" style={{ cursor: 'pointer' }}>展开 missing refs</summary>
+                        <summary className="small" style={{ cursor: 'pointer' }}>查看缺失引用</summary>
                         <div className="small" style={{ color: '#a40000' }}>{selectorErrorRefs.join('、')}</div>
                       </details>
                       <div className="row" style={{ gap: 8 }}>
@@ -329,68 +384,67 @@ export function RuleDetailPage() {
                 </details>
 
                 <details open style={{ marginTop: 10 }}>
-                  <summary className="small" style={{ cursor: 'pointer', fontWeight: 700 }}>B) Operator（matchMode / distance / order）</summary>
+                  <summary className="small" style={{ cursor: 'pointer', fontWeight: 700 }}>B）匹配规则</summary>
                   <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                     <select value={matchMode} onChange={(e) => setMatchMode(e.target.value as typeof matchMode)} disabled={!canEdit(item)}>
-                      <option value="WORD">WORD</option>
-                      <option value="PHRASE">PHRASE</option>
-                      <option value="ORDERED_DISTANCE">ORDERED_DISTANCE</option>
-                      <option value="UNORDERED_DISTANCE">UNORDERED_DISTANCE</option>
+                      <option value="WORD">词匹配</option>
+                      <option value="PHRASE">短语匹配</option>
+                      <option value="ORDERED_DISTANCE">有序邻近</option>
+                      <option value="UNORDERED_DISTANCE">无序邻近</option>
                     </select>
-                    <input value={distance} onChange={(e) => setDistance(e.target.value)} placeholder="distance/slop" disabled={!canEdit(item)} />
+                    <input value={distance} onChange={(e) => setDistance(e.target.value)} placeholder="邻近距离（slop）" disabled={!canEdit(item)} />
                     <select value={order} onChange={(e) => setOrder(e.target.value as typeof order)} disabled={!canEdit(item)}>
-                      <option value="UNORDERED">UNORDERED</option>
-                      <option value="ORDERED">ORDERED</option>
+                      <option value="UNORDERED">无序</option>
+                      <option value="ORDERED">有序</option>
                     </select>
                   </div>
                   {item.ruleType === 'MATRIX' && (
                     <div className="small" style={{ marginTop: 6 }}>
-                      leftSelector：{JSON.stringify(matrixInfo.leftSelector || {})} / rightSelector：{JSON.stringify(matrixInfo.rightSelector || {})}
+                      左侧选择器：{matrixInfo.leftSelector ? '已配置' : '未配置'} / 右侧选择器：{matrixInfo.rightSelector ? '已配置' : '未配置'}
                     </div>
                   )}
                 </details>
 
                 <details open style={{ marginTop: 10 }}>
-                  <summary className="small" style={{ cursor: 'pointer', fontWeight: 700 }}>C) Action（actionType）</summary>
-                  <div className="small" style={{ marginTop: 6 }}>actionType：{actionInfo.actionType}</div>
-                  <div className="small">scope：{formatScopeLabels(item.scope)}</div>
+                  <summary className="small" style={{ cursor: 'pointer', fontWeight: 700 }}>C）处理动作</summary>
+                  <div className="small" style={{ marginTop: 6 }}>动作类型：{actionInfo.actionType}</div>
+                  <div className="small">生效范围：{formatScopeLabels(item.scope)}</div>
                 </details>
 
                 <div style={{ marginTop: 10 }}>
                   <input value={summary} onChange={(e) => setSummary(e.target.value)} disabled={!canEdit(item)} placeholder="规则名 / 摘要" style={{ width: '100%' }} />
                   {item.ruleType === 'TERM' && (
                     <div className="row" style={{ gap: 8, marginTop: 8 }}>
-                      <input value={termCanonical} onChange={(e) => setTermCanonical(e.target.value)} disabled={!canEdit(item)} placeholder="canonical" />
+                      <input value={termCanonical} onChange={(e) => setTermCanonical(e.target.value)} disabled={!canEdit(item)} placeholder="术语（标准写法）" />
                       <select value={termLanguage} onChange={(e) => setTermLanguage(e.target.value)} disabled={!canEdit(item)}>
-                        <option value="ZH">ZH</option>
-                        <option value="EN">EN</option>
+                        <option value="ZH">中文</option>
+                        <option value="EN">英文</option>
                       </select>
                     </div>
                   )}
                   {item.ruleType === 'MATRIX' && (
                     <div style={{ marginTop: 8 }}>
-                      <textarea rows={3} value={anchorsText} onChange={(e) => setAnchorsText(e.target.value)} disabled={!canEdit(item)} placeholder="anchors，每行一个" style={{ width: '100%' }} />
-                      <textarea rows={3} value={contextsText} onChange={(e) => setContextsText(e.target.value)} disabled={!canEdit(item)} placeholder="contexts，每行一个" style={{ width: '100%', marginTop: 8 }} />
+                      <textarea rows={3} value={anchorsText} onChange={(e) => setAnchorsText(e.target.value)} disabled={!canEdit(item)} placeholder="锚点术语（每行一个）" style={{ width: '100%' }} />
+                      <textarea rows={3} value={contextsText} onChange={(e) => setContextsText(e.target.value)} disabled={!canEdit(item)} placeholder="上下文术语（每行一个）" style={{ width: '100%', marginTop: 8 }} />
                     </div>
                   )}
                 </div>
 
                 <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
-                  <button onClick={handleReady} disabled={saving}>去发布</button>
-                  {canDeleteRuleItem(item) && <button onClick={handleDelete} disabled={saving}>删除草稿</button>}
+                  {canEdit(item) && <button onClick={handleReady} disabled={saving}>加入待发布</button>}
                 </div>
               </div>
 
               <div>
                 <div className="sectionTitle">即时预览 / 解释</div>
                 <div style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: 10, marginTop: 8 }}>
-                  <div style={{ fontWeight: 700, marginBottom: 6 }}>Selector Preview</div>
-                  <div className="small">type：{previewSelectorInfo.type}</div>
-                  <div className="small">idsCount：{previewSelectorInfo.ids.length}</div>
-                  <div className="small">query 摘要：{Object.keys(previewSelectorInfo.query).length ? JSON.stringify(previewSelectorInfo.query) : '—'}</div>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>选择器预览</div>
+                  <div className="small">选择器类型：{previewSelectorInfo.type}</div>
+                  <div className="small">引用元素数量：{previewSelectorInfo.ids.length}</div>
+                  <div className="small">匹配模式：{getMatchModeLabel(matchMode)}（{matchMode.includes('DISTANCE') ? `${getOrderLabel(order)} · 距离 ${distance || '—'}` : '无需距离参数'}）</div>
                   <div className="small muted">线上解释（保存后更新）</div>
                   <details style={{ marginTop: 6 }}>
-                    <summary className="small">展开 ids（默认前 10）</summary>
+                    <summary className="small">查看引用元素 ID（默认前 10）</summary>
                     <div className="small" style={{ marginTop: 4 }}>
                       {(showAllPreviewIds ? previewSelectorInfo.ids : previewSelectorInfo.ids.slice(0, 10)).join('、') || '—'}
                     </div>
@@ -402,17 +456,17 @@ export function RuleDetailPage() {
                   </details>
                 </div>
                 <div style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: 10, marginTop: 10 }}>
-                  <div style={{ fontWeight: 700, marginBottom: 6 }}>Execution Hint</div>
-                  <div className="small">当前 Active Bundle：{activeBundleVersion}</div>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>生效提示</div>
+                  <div className="small">当前生效规则包：{activeBundleVersion}</div>
                   <div className="small">线上生效：{item.isInActiveRuleset ? '是' : '否（发布后生效）'}</div>
-                  <div className="small">唯一说明：规则修改仅保存草稿，需在发布中心统一发布。</div>
+                  <div className="small">说明：规则修改仅保存草稿，需在发布中心统一发布。</div>
                 </div>
               </div>
             </div>
           </div>
 
           <details className="card" style={{ marginBottom: 12 }}>
-            <summary className="sectionTitle" style={{ cursor: 'pointer' }}>引用元素（Elements resolved）· {references.length}</summary>
+            <summary className="sectionTitle" style={{ cursor: 'pointer' }}>引用元素 · {references.length}</summary>
             {references.length === 0 ? (
               <div className="small muted" style={{ marginTop: 8 }}>暂无引用元素</div>
             ) : (
@@ -421,7 +475,7 @@ export function RuleDetailPage() {
                   <tr>
                     <th>元素名</th>
                     <th>类型</th>
-                    <th>role</th>
+                    <th>角色</th>
                     <th>跳转</th>
                   </tr>
                 </thead>
@@ -438,8 +492,8 @@ export function RuleDetailPage() {
                     return (
                       <tr key={`${ref.elementId}-${ref.role}`}>
                         <td>{ref.canonical || ref.elementId}</td>
-                        <td>{kind || '—'}</td>
-                        <td>{ref.role || '—'}</td>
+                        <td>{getElementKindLabel(kind)}</td>
+                        <td>{getRoleLabel(ref.role)}</td>
                         <td><a href={target}>查看</a></td>
                       </tr>
                     )
@@ -450,20 +504,22 @@ export function RuleDetailPage() {
           </details>
 
           <details className="card">
-            <summary className="sectionTitle" style={{ cursor: 'pointer' }}>Impact / Coverage 摘要</summary>
-            <div className="small" style={{ marginTop: 8 }}>coveredCount：{coverage?.coveredCount ?? '未计算'}</div>
-            <div className="small">sample：{coverage?.sampleElements?.slice(0, 3).map((it) => `${it.elementId}(${it.type})`).join('、') || '—'}</div>
+            <summary className="sectionTitle" style={{ cursor: 'pointer' }}>影响范围摘要</summary>
+            <div className="small" style={{ marginTop: 8 }}>覆盖元素数：{coverage?.coveredCount ?? '未计算'}</div>
+            <div className="small">样例元素：{coverage?.sampleElements?.slice(0, 3).map((it) => `${it.elementId}（${getElementKindLabel(it.type)}）`).join('、') || '—'}</div>
             <details style={{ marginTop: 8 }}>
-              <summary className="small">展开详情</summary>
+              <summary className="small">查看覆盖详情（JSON）</summary>
               <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{JSON.stringify(coverage || {}, null, 2)}</pre>
             </details>
           </details>
 
-          <details style={{ marginTop: 12 }}>
-            <summary className="sectionTitle" style={{ cursor: 'pointer' }}>审计信息（默认折叠）</summary>
-            <div className="small" style={{ marginTop: 8 }}>severity/level：{actionInfo.level}</div>
-            <div className="small">dimension：{actionInfo.dimension}</div>
-          </details>
+          {(actionInfo.level !== '—' || actionInfo.dimension !== '—') && (
+            <details style={{ marginTop: 12 }}>
+              <summary className="sectionTitle" style={{ cursor: 'pointer' }}>审计信息</summary>
+              {actionInfo.level !== '—' && <div className="small" style={{ marginTop: 8 }}>风险等级：{actionInfo.level}</div>}
+              {actionInfo.dimension !== '—' && <div className="small">风险维度：{actionInfo.dimension}</div>}
+            </details>
+          )}
         </>
       )}
     </div>

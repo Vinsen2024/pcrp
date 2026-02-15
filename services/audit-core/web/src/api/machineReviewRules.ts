@@ -1,4 +1,4 @@
-import { apiGet, apiPatch, apiPost } from './client'
+import { apiDelete, apiGet, apiPatch, apiPost } from './client'
 import { getToken } from '../utils/auth'
 import type { RuleScopeFieldKey } from '../ui/pages/review-new/modules/ruleScopeFields'
 
@@ -82,11 +82,8 @@ export async function updateRule(ruleId: string, payload: Record<string, unknown
 }
 
 export async function deleteRule(ruleId: string): Promise<void> {
-  const resp = await fetch(`/api/machine-review/rules/${encodeURIComponent(ruleId)}`, { method: 'DELETE' })
-  const payload = await resp.json().catch(() => ({}))
-  if (!resp.ok || payload?.error) {
-    throw new Error(payload?.error || `delete failed: ${resp.status}`)
-  }
+  const resp = await apiDelete<{ ok?: boolean; error?: string }>(`/api/machine-review/rules/${encodeURIComponent(ruleId)}`)
+  if (resp?.error) throw new Error(resp.error)
 }
 
 export async function markRuleReady(ruleId: string): Promise<RuleView> {
