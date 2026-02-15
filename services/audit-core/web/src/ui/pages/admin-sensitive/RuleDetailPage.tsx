@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { getActiveBundle } from '../../../api/bundles'
-import { getRuleCoverage } from '../../../api/machineReviewRules'
 import {
+  disableRule,
   deleteRule,
+  getRuleCoverage,
   getRuleDetail,
   markRuleReady,
   type RuleView,
@@ -129,6 +130,12 @@ function canDeleteRuleItem(item: RuleView | null) {
   if (!item) return false
   const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
   return ['DRAFT', 'READY'].includes(status) && !item.isInActiveRuleset && !item.lastPublishedAt
+}
+
+function canDisableRule(item: RuleView | null) {
+  if (!item) return false
+  const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
+  return ['TERM', 'MATRIX'].includes(item.ruleType) && status !== 'DISABLED'
 }
 
 export function RuleDetailPage() {
@@ -302,6 +309,21 @@ export function RuleDetailPage() {
     }
   }
 
+  async function handleDisable() {
+    if (!item || !canDisableRule(item)) return
+    setSaving(true)
+    setError('')
+    try {
+      await disableRule(item.ruleId)
+      setMessage('已停用该规则，请前往发布中心完成发布。')
+      await loadDetail()
+    } catch (err) {
+      setError(parseMessage(err, '停用失败'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function runCoverage() {
     if (!item) return
     try {
@@ -326,6 +348,8 @@ export function RuleDetailPage() {
           <button onClick={runCoverage}>覆盖分析</button>
           <Link to="/app/admin/sensitive/publish-center"><button>去发布中心</button></Link>
           {canEdit(item) && <button className="primary" onClick={handleSaveDraft} disabled={saving}>保存草稿</button>}
+          {canDisableRule(item) && <button onClick={handleDisable} disabled={saving}>停用规则</button>}
+          {canDeleteRuleItem(item) && <button onClick={handleDelete} disabled={saving}>删除草稿</button>}
           <Link to="/app/admin/sensitive/rules"><button>返回列表</button></Link>
         </div>
       </div>
@@ -407,8 +431,7 @@ export function RuleDetailPage() {
                 </div>
 
                 <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
-                  <button onClick={handleReady} disabled={saving}>去发布</button>
-                  {canDeleteRuleItem(item) && <button onClick={handleDelete} disabled={saving}>删除草稿</button>}
+                  {canEdit(item) && <button onClick={handleReady} disabled={saving}>加入待发布</button>}
                 </div>
               </div>
 

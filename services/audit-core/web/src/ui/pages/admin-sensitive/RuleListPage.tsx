@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { RuleStatusLegend } from './RuleStatusLegend'
-import { RulePublishChecklist } from './RulePublishChecklist'
 import { RULE_SCOPE_FIELD_OPTIONS, type RuleScopeFieldKey } from '../review-new/modules/ruleScopeFields'
 import {
   createRule,
@@ -148,13 +147,10 @@ export function RuleListPage() {
 
   const showListType = useMemo(() => ruleType === 'LIST' || ruleTrack === 'AUTHORITATIVE_METADATA', [ruleType, ruleTrack])
   const hasPendingChanges = useMemo(() => items.some((item) => hasPendingChange(item)), [items])
-  const readyCount = useMemo(() => items.filter((item) => String(item.ruleStatus || '').toUpperCase() === 'READY').length, [items])
   const draftCount = useMemo(() => items.filter((item) => String(item.ruleStatus || '').toUpperCase() === 'DRAFT').length, [items])
-  const disabledOnlineCount = useMemo(
-    () => items.filter((item) => String(item.ruleStatus || '').toUpperCase() === 'DISABLED' && item.isInActiveRuleset === true).length,
-    [items],
-  )
-  const showManagementOnlyHint = message.includes('MANAGEMENT_ONLY')
+  const runningCount = useMemo(() => items.filter((item) => String(item.ruleStatus || '').toUpperCase() === 'ACTIVE').length, [items])
+  const pendingCount = useMemo(() => items.filter((item) => hasPendingChange(item)).length, [items])
+  const disabledCount = useMemo(() => items.filter((item) => String(item.ruleStatus || '').toUpperCase() === 'DISABLED').length, [items])
   const tabbedItems = useMemo(() => {
     const normalized = (items || []).map((item) => {
       const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
@@ -380,8 +376,8 @@ export function RuleListPage() {
       }
       await load()
     } catch (err: any) {
-      setError(err?.message || '操作失败')
-      dispatchToast(action === 'disable' ? '停用失败，请确认规则存在于当前执行版本或先创建草稿。' : (err?.message || '操作失败'), 'error')
+      const actionText = action === 'ready' ? '送发布' : action === 'disable' ? '停用' : '删除'
+      dispatchToast(`${actionText}失败：${err?.message || '请稍后重试'}`, 'error')
     }
   }
 
@@ -430,27 +426,15 @@ export function RuleListPage() {
       <RuleStatusLegend />
 
       <div className="card" style={{ marginBottom: 12 }}>
-        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-          <button className={activeTab === 'all' ? 'primary' : ''} onClick={() => setActiveTab('all')}>全部规则</button>
-          <button className={activeTab === 'draft' ? 'primary' : ''} onClick={() => setActiveTab('draft')}>草稿规则{draftCount ? `（${draftCount}）` : ''}</button>
-          <button className={activeTab === 'running' ? 'primary' : ''} onClick={() => setActiveTab('running')}>运行中规则</button>
-          <button className={activeTab === 'pending' ? 'primary' : ''} onClick={() => setActiveTab('pending')}>待发布规则</button>
-          <button className={activeTab === 'disabled' ? 'primary' : ''} onClick={() => setActiveTab('disabled')}>已停用规则</button>
+        <div className="sectionTitle">规则看板</div>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+          <button className={activeTab === 'all' ? 'primary' : ''} onClick={() => setActiveTab('all')}>全部 {items.length}</button>
+          <button className={activeTab === 'running' ? 'primary' : ''} onClick={() => setActiveTab('running')}>运行中 {runningCount}</button>
+          <button className={activeTab === 'draft' ? 'primary' : ''} onClick={() => setActiveTab('draft')}>草稿 {draftCount}</button>
+          <button className={activeTab === 'pending' ? 'primary' : ''} onClick={() => setActiveTab('pending')}>待发布 {pendingCount}</button>
+          <button className={activeTab === 'disabled' ? 'primary' : ''} onClick={() => setActiveTab('disabled')}>已停用 {disabledCount}</button>
         </div>
       </div>
-
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="small">使用建议：先在“草稿规则”完成创建/修改，再切到“待发布规则”批量送发布，最后到发布中心生效。</div>
-      </div>
-
-      <RulePublishChecklist
-        mode="list"
-        visible={hasPendingChanges}
-        hasPendingChanges={hasPendingChanges}
-        readyCount={readyCount}
-        disabledOnlineCount={disabledOnlineCount}
-        showManagementOnlyHint={showManagementOnlyHint}
-      />
 
       {activeTab === 'pending' && (
         <div className="row" style={{ marginBottom: 8, gap: 8 }}>
@@ -468,8 +452,8 @@ export function RuleListPage() {
 
       {!hasPendingChanges && <div className="small muted" style={{ marginBottom: 8 }}>暂无待发布变更</div>}
 
-      {message && <div className="card" style={{ borderColor: '#bfe3c2', color: '#1e6630' }}>{message}</div>}
-      {error && <div className="card" style={{ borderColor: '#f3c1c1', color: '#a40000' }}>{error}</div>}
+      {message && <div className="small" style={{ marginBottom: 8, color: '#1e6630' }}>{message}</div>}
+      {error && <div className="small" style={{ marginBottom: 8, color: '#a40000' }}>{error}</div>}
       {showCreate && (
         <div className="card" style={{ marginBottom: 12 }}>
           <div className="sectionTitle">草稿入口：规则创建向导（两步）</div>
@@ -681,6 +665,9 @@ export function RuleListPage() {
             <tbody>
               {tabbedItems.map((item) => {
                 const status = String(item.ruleStatus || 'ACTIVE').toUpperCase()
+                const primaryName = item.ruleName || item.summary || item.ruleId
+                const showSummary = Boolean(item.summary && item.summary !== primaryName)
+                const typeLabel = enumLabel(RULE_TYPE_LABELS, item.ruleType)
                 return (
                   <tr key={item.ruleId}>
                     {activeTab === 'pending' && (
@@ -693,12 +680,12 @@ export function RuleListPage() {
                       </td>
                     )}
                     <td>
-                      <div style={{ fontWeight: 700 }}>{item.ruleName || item.summary || item.ruleId}</div>
-                      <div className="small muted">{item.summary}</div>
+                      <div style={{ fontWeight: 700 }}>{primaryName}</div>
+                      <div className="small muted">规则ID：{item.ruleId}</div>
+                      {showSummary && <div className="small muted">摘要：{item.summary}</div>}
                     </td>
                     <td>
-                      <div><span className="tag" style={{ marginRight: 6 }}>{enumLabel(RULE_TYPE_LABELS, item.ruleType)}</span></div>
-                      <div className="small muted">{enumLabel(RULE_TRACK_LABELS, item.ruleTrack)}</div>
+                      <span className="tag">{typeLabel}</span>
                     </td>
                     <td>{enumLabel(MATCH_MODE_LABELS, item.matchMode)}</td>
                     <td>{item.elementCount == null ? '—' : item.elementCount}</td>
@@ -716,8 +703,9 @@ export function RuleListPage() {
                       )}
                     </td>
                     <td>
+                      <div className="small">规则来源：{enumLabel(RULE_TRACK_LABELS, item.ruleTrack)}</div>
                       <div className="small">创建时间：{item.createdAt || '—'}</div>
-                      <div className="small muted">创建人：{item.createdByName || (item.createdBy == null ? '—' : `用户#${item.createdBy}`)}</div>
+                      <div className="small muted">创建人：{item.createdByName || '—'}</div>
                     </td>
                     <td>
                       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -725,7 +713,7 @@ export function RuleListPage() {
                           查看
                         </button>
 
-                        {canEdit(item) && <button className="ghostButton" onClick={() => handleAction('ready', item)}>去发布</button>}
+                        {canEdit(item) && <button className="ghostButton" onClick={() => handleAction('ready', item)}>加入待发布</button>}
                         <button
                           className="ghostButton"
                           onClick={async () => {
@@ -763,7 +751,15 @@ export function RuleListPage() {
 
                         {canDisable(item) && <button className="ghostButton" onClick={() => handleAction('disable', item)}>停用</button>}
                         {canDeleteRule(item) && (
-                          <button className="ghostButton" onClick={() => handleAction('deleteDraft', item)}>删除</button>
+                          <button
+                            className="ghostButton"
+                            onClick={() => {
+                              if (!window.confirm(`确认删除规则 ${item.ruleId} 吗？`)) return
+                              handleAction('deleteDraft', item)
+                            }}
+                          >
+                            删除
+                          </button>
                         )}
                       </div>
                     </td>

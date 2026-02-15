@@ -335,13 +335,15 @@ function mergeRulesWithDrafts(activeRules, drafts) {
   return Array.from(mergedMap.values()).sort((a, b) => String(a.ruleId).localeCompare(String(b.ruleId)));
 }
 
-function attachPresentationFields(rule) {
+function attachPresentationFields(rule, creatorMap = new Map()) {
+  const creator = rule?.createdBy ? creatorMap.get(Number(rule.createdBy)) : null;
+  const creatorName = creator?.displayName || creator?.username || null;
   return {
     ...rule,
     ruleName: String(rule?.summary || rule?.ruleId || ''),
     matchMode: extractMatchMode(rule),
     elementCount: extractElementCount(rule),
-    createdByName: rule?.createdBy ? `user#${rule.createdBy}` : null,
+    createdByName: creatorName,
   };
 }
 
@@ -376,7 +378,18 @@ export async function listMachineReviewRules({ deps, req, query }) {
     ? await deps.machineReviewRuleDraftRepo.listByTenant({ tenantId })
     : [];
   const allRules = mergeRulesWithDrafts(activeRules, drafts);
-  const items = applyFilters(allRules, query || req?.query || {}).map(attachPresentationFields);
+  const filteredRules = applyFilters(allRules, query || req?.query || {});
+  const creatorIds = Array.from(
+    new Set(filteredRules.map((rule) => Number(rule?.createdBy)).filter((id) => Number.isFinite(id)))
+  );
+  const creators = creatorIds.length && deps?.userRepo?.findMany
+    ? await deps.userRepo.findMany({
+      where: { tenantId, id: { in: creatorIds } },
+      select: { id: true, username: true, displayName: true },
+    })
+    : [];
+  const creatorMap = new Map((creators || []).map((user) => [Number(user.id), user]));
+  const items = filteredRules.map((rule) => attachPresentationFields(rule, creatorMap));
   return {
     items,
     activeRuleset: {
