@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { activateBundle, getActiveBundle, listBundles, publishBundle } from '../../../api/bundles'
+import { activateBundle, getActiveBundle, listBundles, previewBundle, publishBundle } from '../../../api/bundles'
 import type { RuleBundleSummary } from '../../../types/dto'
 
 function formatTime(value?: string | null) {
@@ -28,6 +28,7 @@ export function PublishCenterPage() {
   const [activeBundle, setActiveBundle] = useState<RuleBundleSummary | null>(null)
   const [bundleHistory, setBundleHistory] = useState<RuleBundleSummary[]>([])
   const [lastPublishReport, setLastPublishReport] = useState<any>(null)
+  const [previewReport, setPreviewReport] = useState<any>(null)
   const [allowNoOp, setAllowNoOp] = useState(true)
 
   const inactiveHistory = useMemo(() => bundleHistory.filter((item) => !item.isActive), [bundleHistory])
@@ -43,6 +44,9 @@ export function PublishCenterPage() {
 
   const includedCounts = useMemo(() => toCountPairs(lastPublishReport?.publishReport?.includedCounts), [lastPublishReport])
   const impactSummaryPairs = useMemo(() => toCountPairs(lastPublishReport?.publishReport?.impactSummary), [lastPublishReport])
+  const previewIncludedCounts = useMemo(() => toCountPairs(previewReport?.publishReport?.includedCounts), [previewReport])
+  const previewImpactSummaryPairs = useMemo(() => toCountPairs(previewReport?.publishReport?.impactSummary), [previewReport])
+  const previewImpactedRules = useMemo(() => (previewReport?.impactReport?.rulesImpacted || []) as Array<{ ruleId?: string; impactType?: string; reason?: string }>, [previewReport])
 
   async function reload() {
     setLoading(true)
@@ -62,7 +66,27 @@ export function PublishCenterPage() {
     reload()
   }, [])
 
+  async function handlePreview() {
+    setPublishing(true)
+    setError('')
+    setMessage('')
+    try {
+      const preview = await previewBundle(undefined, true, allowNoOp)
+      setPreviewReport(preview)
+      setMessage('已生成发布预览，请确认影响后再执行发布。')
+    } catch (err: any) {
+      setError(err?.message || '预览生成失败')
+      if (err?.payload) setPreviewReport(err.payload)
+    } finally {
+      setPublishing(false)
+    }
+  }
+
   async function handlePublish() {
+    if (!previewReport) {
+      setError('请先生成发布预览，再确认发布。')
+      return
+    }
     setPublishing(true)
     setError('')
     setMessage('')
@@ -74,6 +98,7 @@ export function PublishCenterPage() {
         impactDigestText: (created as any).impactDigestText || '',
       })
       setMessage(`规则包发布成功：v${created.version}`)
+      setPreviewReport(null)
       await reload()
     } catch (err: any) {
       setError(err?.message || '发布失败')
@@ -107,7 +132,8 @@ export function PublishCenterPage() {
             <input type="checkbox" checked={allowNoOp} onChange={(e) => setAllowNoOp(e.target.checked)} />
             允许无变化发布
           </label>
-          <button className="primary" disabled={publishing} onClick={handlePublish}>{publishing ? '发布中…' : '发布新规则包'}</button>
+          <button disabled={publishing} onClick={handlePreview}>{publishing ? '处理中…' : '1. 生成发布预览'}</button>
+          <button className="primary" disabled={publishing || !previewReport} onClick={handlePublish}>{publishing ? '发布中…' : '2. 确认发布'}</button>
           <button onClick={reload}>刷新</button>
         </div>
       </div>
@@ -136,6 +162,74 @@ export function PublishCenterPage() {
           <Link to="/app/admin/sensitive/terms">继续维护元素库</Link>
         </div>
       </div>
+
+      {previewReport && (
+        <div className="card" style={{ borderColor: '#fde68a', background: '#fffbeb' }}>
+          <div className="sectionTitle">本次发布预览（发布前确认）</div>
+          <div className="small" style={{ marginTop: 8 }}>
+            {previewReport.publishReport?.noOp ? '预览结果：本次无变化发布，不会影响机审结果。' : '预览结果：本次会影响机审结果，请核对影响规则后再发布。'}
+          </div>
+
+          <div className="grid2" style={{ marginTop: 8 }}>
+            <div>
+              <div className="small" style={{ fontWeight: 700 }}>纳入发布数量</div>
+              {previewIncludedCounts.length > 0 ? (
+                <div className="small" style={{ marginTop: 4 }}>
+                  {previewIncludedCounts.map((item) => (
+                    <div key={item.key}>{item.key}：{item.value}</div>
+                  ))}
+                </div>
+              ) : (
+                <div className="small muted" style={{ marginTop: 4 }}>—</div>
+              )}
+            </div>
+            <div>
+              <div className="small" style={{ fontWeight: 700 }}>影响摘要</div>
+              {previewImpactSummaryPairs.length > 0 ? (
+                <div className="small" style={{ marginTop: 4 }}>
+                  {previewImpactSummaryPairs.map((item) => (
+                    <div key={item.key}>{item.key}：{item.value}</div>
+                  ))}
+                </div>
+              ) : (
+                <div className="small muted" style={{ marginTop: 4 }}>—</div>
+              )}
+            </div>
+          </div>
+
+          <div className="small" style={{ marginTop: 8 }}>
+            校验问题：缺失引用 {previewReport.publishReport?.validation?.missingRefs?.length || 0} 条，
+            无效规则 {previewReport.publishReport?.validation?.invalidRules?.length || 0} 条，
+            已停用目标 {previewReport.publishReport?.validation?.disabledTargets?.length || 0} 条。
+          </div>
+
+          <details style={{ marginTop: 8 }}>
+            <summary className="small" style={{ cursor: 'pointer' }}>查看将受影响的规则（最多展示前 50 条）</summary>
+            {previewImpactedRules.length === 0 ? (
+              <div className="small muted" style={{ marginTop: 6 }}>暂无影响规则。</div>
+            ) : (
+              <table style={{ marginTop: 8 }}>
+                <thead>
+                  <tr>
+                    <th>规则ID</th>
+                    <th>影响类型</th>
+                    <th>说明</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {previewImpactedRules.slice(0, 50).map((row, index) => (
+                    <tr key={`${row.ruleId || 'unknown'}-${index}`}>
+                      <td>{row.ruleId || '—'}</td>
+                      <td>{row.impactType || '—'}</td>
+                      <td>{row.reason || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </details>
+        </div>
+      )}
 
       {lastPublishReport && (
         <div className="card" style={{ borderColor: '#bfdbfe', background: '#eff6ff' }}>
