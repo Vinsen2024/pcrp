@@ -71,13 +71,40 @@ function ensureSafeEnvAndDbPush() {
   if (prismaMajor > 0 && prismaMajor < 7) pushArgs.push("--skip-generate");
   const cmd = pushArgs.join(" ");
   const genCmd = "npx prisma generate --schema=prisma/schema.prisma --no-hints";
-  console.log(`[assessment-seed] running: ${cmd}`);
-  try {
-    const output = execSync(cmd, {
+  const tenantIdBackfillSql = [
+    'UPDATE "MachineReviewJob" SET "tenantId" = 0 WHERE "tenantId" IS NULL;',
+    'UPDATE "MachineReviewFinding" f SET "tenantId" = j."tenantId" FROM "MachineReviewJob" j WHERE f."tenantId" IS NULL AND f."jobId" = j."id";',
+    'UPDATE "MachineReviewFinding" SET "tenantId" = 0 WHERE "tenantId" IS NULL;',
+    'UPDATE "RiskSignal" SET "tenantId" = 0 WHERE "tenantId" IS NULL;',
+  ].join("\n");
+
+  const runDbPush = () =>
+    execSync(cmd, {
       cwd: new URL("..", import.meta.url),
       stdio: "pipe",
       encoding: "utf-8",
     });
+
+  const runTenantIdBackfill = () => {
+    const executeCmd = prismaMajor > 0 && prismaMajor < 7
+      ? "npx prisma db execute --stdin --schema=prisma/schema.prisma"
+      : "npx prisma db execute --stdin";
+    console.log("[assessment-seed] detect tenantId NULL data; running one-time SQL backfill before retry...");
+    return execSync(executeCmd, {
+      cwd: new URL("..", import.meta.url),
+      stdio: "pipe",
+      encoding: "utf-8",
+      input: tenantIdBackfillSql,
+    });
+  };
+
+  const isTenantIdNotNullConstraintError = (text) =>
+    /Made the column `tenantId` on table `MachineReview(Finding|Job)` required/i.test(text || "") ||
+    /Made the column `tenantId` on table `RiskSignal` required/i.test(text || "");
+
+  console.log(`[assessment-seed] running: ${cmd}`);
+  try {
+    const output = runDbPush();
     if (output) console.log(output);
 
     console.log(`[assessment-seed] running: ${genCmd}`);
@@ -90,9 +117,35 @@ function ensureSafeEnvAndDbPush() {
   } catch (error) {
     const stdout = error?.stdout ? String(error.stdout) : "";
     const stderr = error?.stderr ? String(error.stderr) : "";
+    const combined = `${stdout}\n${stderr}`;
     if (stdout) console.log(stdout);
     if (stderr) console.error(stderr);
-    throw new Error("Prisma db push 执行失败，请先检查 DATABASE_URL 与 schema 配置");
+
+    if (isTenantIdNotNullConstraintError(combined)) {
+      try {
+        const backfillOutput = runTenantIdBackfill();
+        if (backfillOutput) console.log(backfillOutput);
+        console.log("[assessment-seed] retrying prisma db push after tenantId backfill...");
+        const retryOutput = runDbPush();
+        if (retryOutput) console.log(retryOutput);
+
+        console.log(`[assessment-seed] running: ${genCmd}`);
+        const genOutput = execSync(genCmd, {
+          cwd: new URL("..", import.meta.url),
+          stdio: "pipe",
+          encoding: "utf-8",
+        });
+        if (genOutput) console.log(genOutput);
+        return;
+      } catch (retryError) {
+        const retryStdout = retryError?.stdout ? String(retryError.stdout) : "";
+        const retryStderr = retryError?.stderr ? String(retryError.stderr) : "";
+        if (retryStdout) console.log(retryStdout);
+        if (retryStderr) console.error(retryStderr);
+      }
+    }
+
+    throw new Error("Prisma db push 执行失败：请检查 DATABASE_URL/schema，或先处理 MachineReview*/RiskSignal 的 tenantId 空值历史数据");
   }
 }
 
