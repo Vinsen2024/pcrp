@@ -86,7 +86,9 @@ function ensureSafeEnvAndDbPush() {
     });
 
   const runTenantIdBackfill = () => {
-    const executeCmd = "npx prisma db execute --stdin --schema=prisma/schema.prisma";
+    const executeCmd = prismaMajor > 0 && prismaMajor < 7
+      ? "npx prisma db execute --stdin --schema=prisma/schema.prisma"
+      : "npx prisma db execute --stdin";
     console.log("[assessment-seed] detect tenantId NULL data; running one-time SQL backfill before retry...");
     return execSync(executeCmd, {
       cwd: new URL("..", import.meta.url),
