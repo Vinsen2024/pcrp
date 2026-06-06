@@ -135,6 +135,26 @@ async function main() {
     });
   }
 
+  // --- init admin user early (needed by reviewDecision seed) ---
+  const adminUsername = process.env.INIT_ADMIN_USERNAME || "admin";
+  const adminPassword = process.env.INIT_ADMIN_PASSWORD || "admin123";
+  let seedAdminUser = await prisma.user.findUnique({ where: { username: adminUsername } });
+  if (!seedAdminUser) {
+    const passwordHash = await bcrypt.hash(adminPassword, 10);
+    seedAdminUser = await prisma.user.create({
+      data: { username: adminUsername, passwordHash, role: "ADMIN", tenantId: demoTenant.id },
+    });
+    console.log(`✅ Seed admin created: ${adminUsername} / ${adminPassword}`);
+  } else {
+    if (!seedAdminUser.tenantId) {
+      await prisma.user.update({
+        where: { id: seedAdminUser.id },
+        data: { tenantId: demoTenant.id },
+      });
+    }
+    console.log("ℹ️ Admin already exists, skip");
+  }
+
   const books = [
     { isbn: "9787111122334", title: "示例图书A", author: "作者A", publisher: "出版社A", publishDate: "2024-01", binding: "精装", coverUrl: "https://placehold.co/160x220/png?text=Cover+A" },
     { isbn: "9787111456789", title: "示例图书B", author: "作者B", publisher: "出版社B", publishDate: "2023-11", binding: "平装", coverUrl: "https://placehold.co/160x220/png?text=Cover+B" },
@@ -415,16 +435,22 @@ async function main() {
       }
     });
 
-    await prisma.reviewDecision.create({
-      data: {
-        isbn: doneTask.isbn,
-        decision: "PASS_AFTER_HANDLE",
-        passType: "ONCE",
-        actions: JSON.stringify({ redact: [{ page: 13, text: "xxx" }], tear: [14, 15], stamp: true }),
-        remark: "测试数据：处置后通过",
-        reviewer: "审读员A"
-      }
-    });
+    const doneBook = await prisma.book.findUnique({ where: { isbn: doneTask.isbn } });
+    if (doneBook && seedAdminUser) {
+      await prisma.reviewDecision.create({
+        data: {
+          taskId: doneTask.id,
+          bookId: doneBook.id,
+          decisionType: "PASS_WITH_ACTION",
+          scopeType: "GLOBAL",
+          actionDetails: JSON.stringify({ redact: [{ page: 13, text: "xxx" }], tear: [14, 15], stamp: true }),
+          remark: "测试数据：处置后通过",
+          status: "SUBMITTED",
+          decidedBy: seedAdminUser.id,
+          decidedAt: new Date()
+        }
+      });
+    }
 
     await prisma.riskSignal.createMany({
       data: [
@@ -641,24 +667,13 @@ async function main() {
     await prisma.reviewTask.createMany({ data: seedTasks });
   }
 
-  // --- init admin user (username/password login) ---
-  const adminUsername = process.env.INIT_ADMIN_USERNAME || "admin";
-  const adminPassword = process.env.INIT_ADMIN_PASSWORD || "admin123";
+  // Admin user already created above; ensure tenantId is set
   const existingAdmin = await prisma.user.findUnique({ where: { username: adminUsername } });
-  if (!existingAdmin) {
-    const passwordHash = await bcrypt.hash(adminPassword, 10);
-    await prisma.user.create({
-      data: { username: adminUsername, passwordHash, role: "ADMIN", tenantId: demoTenant.id },
+  if (existingAdmin && !existingAdmin.tenantId) {
+    await prisma.user.update({
+      where: { id: existingAdmin.id },
+      data: { tenantId: demoTenant.id },
     });
-    console.log(`✅ Seed admin created: ${adminUsername} / ${adminPassword}`);
-  } else {
-    if (!existingAdmin.tenantId) {
-      await prisma.user.update({
-        where: { id: existingAdmin.id },
-        data: { tenantId: demoTenant.id },
-      });
-    }
-    console.log("ℹ️ Admin already exists, skip");
   }
 
   const assessmentSeedAdmin = await prisma.user.findUnique({ where: { username: adminUsername } });

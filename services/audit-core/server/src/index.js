@@ -4,6 +4,7 @@ import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
 import { createServer } from "http";
+import "dotenv/config";
 
 import { prisma } from "./services/prisma.js";
 import createApiRouter from "../../src/entrypoints/http/apiRouter.js";

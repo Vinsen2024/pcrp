@@ -1,4 +1,5 @@
 node_modules/
 apps/web/node_modules/
 .DS_Store
-services/audit-core/apps/server/prisma/*.db
+.env
+services/audit-core/server/prisma/*.db
